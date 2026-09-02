@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -7,12 +7,16 @@ import { DemoBadge } from '../components/ui/DemoBadge';
 import { LeadTable } from '../components/leads/LeadTable';
 import type { Lead } from '../types';
 import { apiAdapter } from '../services/apiAdapter';
+import { aiService } from '../services/aiService';
+import type { DiscoveryResponse } from '../services/aiService';
 import {
   Compass,
   CheckCircle2,
   Loader2,
   ArrowRight,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles,
+  Cpu
 } from 'lucide-react';
 
 export const LeadDiscoveryPage: React.FC = () => {
@@ -21,40 +25,119 @@ export const LeadDiscoveryPage: React.FC = () => {
   const [scanStepIndex, setScanStepIndex] = useState(0);
   const [hasCompleted, setHasCompleted] = useState(false);
   const [discoveredLeads, setDiscoveredLeads] = useState<Lead[]>([]);
+  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [discoveryResult, setDiscoveryResult] = useState<DiscoveryResponse | null>(null);
 
   // Criteria Filters
   const [service, setService] = useState('SharePoint Implementation & M365');
   const [industry, setIndustry] = useState('Business Services & Healthcare');
   const [minFit, setMinFit] = useState(70);
 
-  const scanProgressSteps = [
-    'Scanning 20 public requirement records from compliant sources...',
-    'Extracting SharePoint, M365 and workflow migration requirements...',
-    'Matching offerings against Ideal Customer Profile (ICP)...',
-    'Enriching company records and checking data availability...',
-    'Calculating explainable Opportunity Fit & Outreach Readiness scores...',
-    'Discovery complete! 7 relevant opportunities ranked.'
-  ];
+  // Custom requirement text input for real AI analysis
+  const [customRequirements, setCustomRequirements] = useState(
+    "Looking for a reliable and experienced SharePoint implementation partner to support an upcoming project focused on collaboration, document management and workflow automation. Key requirements include SharePoint Online setup, custom application development, Microsoft 365 integration, migration from legacy systems, user training and post-go-live support. We are looking to move forward quickly."
+  );
+
+  // Check if AI backend is available on mount
+  useEffect(() => {
+    aiService.isAvailable().then(setAiAvailable);
+  }, []);
+
+  const scanProgressSteps = aiAvailable
+    ? [
+        'Sending requirement texts to Gemini AI for analysis...',
+        'Extracting buying intent signals and evidence snippets...',
+        'Matching against your Ideal Customer Profile (ICP)...',
+        'Calculating explainable Opportunity Fit scores with AI reasoning...',
+        'Assessing Outreach Readiness and data confidence...',
+        'AI Discovery complete! Leads ranked by opportunity fit.'
+      ]
+    : [
+        'Scanning 20 public requirement records from compliant sources...',
+        'Extracting SharePoint, M365 and workflow migration requirements...',
+        'Matching offerings against Ideal Customer Profile (ICP)...',
+        'Enriching company records and checking data availability...',
+        'Calculating explainable Opportunity Fit & Outreach Readiness scores...',
+        'Discovery complete! 7 relevant opportunities ranked.'
+      ];
 
   const handleRunDiscovery = async () => {
     setIsScanning(true);
     setHasCompleted(false);
+    setAiError(null);
     setScanStepIndex(0);
 
-    let step = 0;
-    const interval = setInterval(() => {
-      step++;
-      setScanStepIndex(step);
-      if (step >= scanProgressSteps.length - 1) {
+    if (aiAvailable) {
+      // ── REAL AI DISCOVERY ──
+      // Show progress animation while waiting for Gemini
+      let step = 0;
+      const interval = setInterval(() => {
+        step++;
+        if (step < scanProgressSteps.length - 1) {
+          setScanStepIndex(step);
+        }
+      }, 1500);
+
+      try {
+        const requirementTexts = customRequirements
+          .split('\n---\n')
+          .map((t) => t.trim())
+          .filter((t) => t.length > 0);
+
+        const result = await aiService.runDiscovery({
+          companyName: 'Futurrizon IT Solutions',
+          companyDescription:
+            'IT consultancy delivering SharePoint Online architecture, M365 migrations, and enterprise Power Platform automation.',
+          services: [
+            { name: 'SharePoint Online Implementation', description: 'Custom intranet portals and setup', keywords: ['SharePoint'] },
+            { name: 'Microsoft 365 Migration', description: 'Legacy system migration to M365', keywords: ['Migration', 'M365'] },
+            { name: 'Workflow Automation', description: 'Power Automate and Power Apps solutions', keywords: ['Power Platform'] },
+          ],
+          icp: {
+            targetIndustries: industry.split(' & '),
+            targetCompanySizes: ['51-200', '201-500', '501-1000'],
+            targetLocations: ['United Kingdom', 'United States', 'Europe'],
+            buyerTitles: ['CIO', 'Head of IT', 'Director of IT', 'VP of Technology'],
+            excludedIndustries: [],
+            keywords: ['SharePoint', 'Microsoft 365', 'Migration', 'Intranet', 'Power Automate'],
+          },
+          requirementTexts,
+          minOpportunityFit: minFit,
+        });
+
         clearInterval(interval);
-        setTimeout(async () => {
-          setIsScanning(false);
-          setHasCompleted(true);
-          const leads = await apiAdapter.getLeads({ minScore: minFit });
-          setDiscoveredLeads(leads);
-        }, 800);
+        setScanStepIndex(scanProgressSteps.length - 1);
+        setDiscoveryResult(result);
+        setDiscoveredLeads(result.leads);
+        setIsScanning(false);
+        setHasCompleted(true);
+      } catch (err: any) {
+        clearInterval(interval);
+        setIsScanning(false);
+        setAiError(err.message || 'AI Discovery failed');
+        // Fallback to demo data
+        const leads = await apiAdapter.getLeads({ minScore: minFit });
+        setDiscoveredLeads(leads);
+        setHasCompleted(true);
       }
-    }, 900);
+    } else {
+      // ── DEMO MODE FALLBACK ──
+      let step = 0;
+      const interval = setInterval(() => {
+        step++;
+        setScanStepIndex(step);
+        if (step >= scanProgressSteps.length - 1) {
+          clearInterval(interval);
+          setTimeout(async () => {
+            setIsScanning(false);
+            setHasCompleted(true);
+            const leads = await apiAdapter.getLeads({ minScore: minFit });
+            setDiscoveredLeads(leads);
+          }, 800);
+        }
+      }, 900);
+    }
   };
 
   return (
@@ -145,15 +228,64 @@ export const LeadDiscoveryPage: React.FC = () => {
           </div>
         </div>
 
+        {/* AI Backend Status Indicator */}
+        <div className="pt-2 border-t border-border-hairline">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs">
+              <Cpu className="w-3.5 h-3.5" />
+              <span className="font-semibold text-text-primary">AI Engine Status:</span>
+              {aiAvailable === null ? (
+                <Badge variant="muted" size="sm">Checking...</Badge>
+              ) : aiAvailable ? (
+                <Badge variant="success" size="sm" icon={<Sparkles className="w-3 h-3" />}>
+                  Gemini AI Connected — Live Analysis
+                </Badge>
+              ) : (
+                <Badge variant="muted" size="sm">
+                  Demo Mode — Seeded Data
+                </Badge>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Custom Requirement Text Input (only when AI is available) */}
+        {aiAvailable && (
+          <div className="pt-2 border-t border-border-hairline space-y-2">
+            <label className="text-xs font-semibold text-text-primary block">
+              <Sparkles className="w-3.5 h-3.5 inline-block mr-1.5 text-brand" />
+              Paste Requirement Texts for Real-Time AI Analysis
+            </label>
+            <p className="text-[11px] text-text-muted">
+              Paste one or more requirement texts below. Separate multiple requirements with a line containing only "---".
+            </p>
+            <textarea
+              value={customRequirements}
+              onChange={(e) => setCustomRequirements(e.target.value)}
+              rows={5}
+              className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring text-xs text-text-primary resize-y font-sans leading-relaxed"
+              placeholder="Paste a requirement text here, e.g.: 'Looking for a SharePoint implementation partner for our upcoming migration project...'"
+            />
+          </div>
+        )}
+
+        {/* AI Error Banner */}
+        {aiError && (
+          <div className="p-3 bg-danger-tint border border-danger/25 rounded-card flex items-start gap-2 text-xs">
+            <span className="text-danger font-semibold shrink-0">AI Error:</span>
+            <span className="text-text-secondary">{aiError} — Showing demo data as fallback.</span>
+          </div>
+        )}
+
         <div className="pt-3 flex justify-end">
           <Button
             variant="brand"
             size="lg"
             isLoading={isScanning}
             onClick={handleRunDiscovery}
-            leftIcon={<Compass className="w-4 h-4" />}
+            leftIcon={aiAvailable ? <Sparkles className="w-4 h-4" /> : <Compass className="w-4 h-4" />}
           >
-            Run AI Discovery Scan
+            {aiAvailable ? 'Run AI Discovery (Gemini)' : 'Run AI Discovery Scan'}
           </Button>
         </div>
       </Card>

@@ -2,6 +2,7 @@ export const APP_NAME = "AI Sales Agent Platform";
 export const COMPANY_NAME = "Futurrizon Technologies";
 export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE !== 'false';
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.salesagent.demo";
+export const AI_API_BASE_URL = import.meta.env.VITE_AI_API_BASE_URL || "http://localhost:8000/api/v1";
 
 export const PRODUCT_PROMISE_STATEMENT =
   "Discover, qualify, enrich and engage high-quality prospects from one intelligent sales platform.";
