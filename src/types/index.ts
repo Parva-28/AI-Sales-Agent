@@ -60,6 +60,7 @@ export interface Lead {
   demo_data?: boolean;
   isDuplicate?: boolean;
   duplicateOfId?: string;
+  assignedRepId?: string;
   recommendedApproach?: {
     openingMessage: string;
     suggestedQuestions: string[];
@@ -160,4 +161,71 @@ export interface DiscoveryJobResult {
   outreach_ready: number;
   filtered_out: number;
   completed_at: string;
+}
+
+// --- Role-Based Workspace Access (Demo Auth) ---
+
+export type UserRole = 'individual' | 'business' | 'admin';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  orgName: string;
+  title: string;
+}
+
+export interface AuthState {
+  isAuthenticated: boolean;
+  user: AuthUser | null;
+}
+
+// --- Business Workspace: Team & Org Management ---
+
+export type RepStatus = 'active' | 'invited';
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: 'rep' | 'manager';
+  status: RepStatus;
+  joinedDate: string;
+}
+
+export interface OrgBilling {
+  planTier: 'Business Growth' | 'Business Enterprise';
+  seatsUsed: number;
+  seatsTotal: number;
+  voiceMinutesUsed: number;
+  voiceMinutesPool: number;
+  renewalDate: string;
+}
+
+// --- Admin Workspace: Platform-Wide Tenant Oversight ---
+
+export type TenantPlan = 'Individual Free' | 'Individual Pro' | 'Business Growth' | 'Business Enterprise';
+export type TenantStatus = 'active' | 'trial' | 'suspended';
+
+export interface TenantAccount {
+  id: string;
+  orgName: string;
+  ownerEmail: string;
+  accountType: 'individual' | 'business';
+  plan: TenantPlan;
+  seats: number;
+  voiceMinutesUsed: number;
+  voiceMinutesQuota: number;
+  apiCallsThisMonth: number;
+  status: TenantStatus;
+  createdDate: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actor: string;
+  action: string;
+  target: string;
+  timestamp: string;
 }

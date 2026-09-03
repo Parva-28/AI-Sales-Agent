@@ -313,23 +313,23 @@ export const LeadDiscoveryPage: React.FC = () => {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 bg-surface border border-border-hairline rounded-card text-xs">
             <div>
               <span className="text-text-muted block text-[11px]">Posts Analyzed</span>
-              <span className="num-mono font-bold text-base text-text-primary">20</span>
+              <span className="num-mono font-bold text-base text-text-primary">{discoveryResult?.job.records_scanned ?? 20}</span>
             </div>
             <div>
               <span className="text-text-muted block text-[11px]">Relevant Ops</span>
-              <span className="num-mono font-bold text-base text-text-primary">7</span>
+              <span className="num-mono font-bold text-base text-text-primary">{discoveryResult?.job.relevant_opportunities ?? 7}</span>
             </div>
             <div>
               <span className="text-text-muted block text-[11px]">High-Intent Ops</span>
-              <span className="num-mono font-bold text-base text-evidence">5</span>
+              <span className="num-mono font-bold text-base text-evidence">{discoveryResult?.job.high_intent_opportunities ?? 5}</span>
             </div>
             <div>
               <span className="text-text-muted block text-[11px]">Outreach Ready</span>
-              <span className="num-mono font-bold text-base text-brand">4</span>
+              <span className="num-mono font-bold text-base text-brand">{discoveryResult?.job.outreach_ready ?? 4}</span>
             </div>
             <div>
               <span className="text-text-muted block text-[11px]">Filtered Out</span>
-              <span className="num-mono font-bold text-base text-text-muted">13</span>
+              <span className="num-mono font-bold text-base text-text-muted">{discoveryResult?.job.filtered_out ?? 13}</span>
             </div>
           </div>
 

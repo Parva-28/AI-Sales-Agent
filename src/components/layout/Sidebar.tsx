@@ -16,16 +16,36 @@ import {
   ChevronRight,
   Mic,
   MapPin,
-  FileSpreadsheet
+  FileSpreadsheet,
+  LogOut,
+  Building2
 } from 'lucide-react';
 import { APP_NAME, COMPANY_NAME } from '../../config/constants';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { apiAdapter } from '../../services/apiAdapter';
+import { authAdapter } from '../../services/authAdapter';
+import type { UserRole } from '../../types';
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  individual: 'Individual Workspace',
+  business: 'Business Workspace',
+  admin: 'Platform Admin'
+};
+
+const getInitials = (name: string) =>
+  name
+    .split(' ')
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
 export const Sidebar: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
+  const currentUser = authAdapter.getCurrentUser();
+  const role = currentUser?.role ?? null;
 
   const handleResetDemo = () => {
     if (confirm("Reset demo data back to initial seeded state?")) {
@@ -34,19 +54,27 @@ export const Sidebar: React.FC = () => {
     }
   };
 
-  const navItems = [
+  const handleSignOut = () => {
+    authAdapter.signOut();
+    window.location.href = "/signin";
+  };
+
+  const navItems: { label: string; path: string; icon: typeof LayoutDashboard; full?: boolean; badge?: string; roles?: UserRole[] }[] = [
     { label: 'Overview', path: '/dashboard', icon: LayoutDashboard, full: true },
     { label: 'Lead Discovery', path: '/discover', icon: Compass, full: true },
     { label: 'Leads', path: '/leads', icon: Users, full: true },
     { label: 'Voice Campaigns', path: '/campaigns', icon: PhoneCall, full: true },
     { label: 'Analytics', path: '/analytics', icon: BarChart3, full: true },
+    { label: 'Team & Org', path: '/team', icon: Building2, roles: ['business', 'admin'] },
     { label: 'Market Intelligence', path: '/market-intelligence', icon: Globe2, badge: 'Preview' },
     { label: 'Imports & Exports', path: '/imports-exports', icon: FileSpreadsheet, full: true },
     { label: 'Integrations (CRM)', path: '/integrations', icon: Boxes, badge: 'Roadmap' },
-    { label: 'Admin', path: '/admin', icon: ShieldCheck, badge: 'Roadmap' },
+    { label: 'Admin', path: '/admin', icon: ShieldCheck, roles: ['admin'] },
     { label: 'Roadmap', path: '/roadmap', icon: MapPin, full: true },
     { label: 'Settings', path: '/settings', icon: Settings, full: true }
   ];
+
+  const visibleNavItems = navItems.filter((item) => !item.roles || (role && item.roles.includes(role)));
 
   return (
     <aside
@@ -88,7 +116,7 @@ export const Sidebar: React.FC = () => {
 
       {/* Navigation List */}
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const isActive = location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path));
 
@@ -145,37 +173,58 @@ export const Sidebar: React.FC = () => {
             </div>
 
             {/* User Profile */}
-            <div className="flex items-center gap-2.5 px-1 py-0.5">
-              <div className="w-7 h-7 rounded-full bg-brand-tint text-brand font-semibold text-xs flex items-center justify-center shrink-0 border border-brand/20">
-                FT
+            {currentUser && (
+              <div className="flex items-center gap-2.5 px-1 py-0.5">
+                <div className="w-7 h-7 rounded-full bg-brand-tint text-brand font-semibold text-xs flex items-center justify-center shrink-0 border border-brand/20">
+                  {getInitials(currentUser.name)}
+                </div>
+                <div className="flex flex-col truncate">
+                  <span className="text-xs font-semibold text-text-primary truncate">{currentUser.name}</span>
+                  <span className="text-[10px] text-text-muted truncate">{ROLE_LABELS[currentUser.role]} · {currentUser.orgName}</span>
+                </div>
               </div>
-              <div className="flex flex-col truncate">
-                <span className="text-xs font-semibold text-text-primary truncate">Futurrizon IT</span>
-                <span className="text-[10px] text-text-muted truncate">Enterprise Pro Plan</span>
-              </div>
-            </div>
+            )}
 
-            {/* Reset Demo Button */}
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full text-xs text-text-secondary hover:text-danger hover:border-danger/30"
-              leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
-              onClick={handleResetDemo}
-            >
-              Reset Demo
-            </Button>
+            {/* Reset Demo / Sign Out */}
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1 text-xs text-text-secondary hover:text-danger hover:border-danger/30"
+                leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                onClick={handleResetDemo}
+              >
+                Reset Demo
+              </Button>
+              <button
+                onClick={handleSignOut}
+                className="p-2 text-text-muted hover:text-danger hover:bg-surface border border-border-hairline rounded-ctrl transition-colors focus-ring shrink-0"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </>
         )}
 
         {collapsed && (
-          <button
-            onClick={handleResetDemo}
-            className="w-full p-2 text-text-muted hover:text-danger hover:bg-surface rounded-ctrl transition-colors flex justify-center"
-            title="Reset Demo Data"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
+          <div className="flex flex-col gap-1.5 items-center">
+            <button
+              onClick={handleResetDemo}
+              className="w-full p-2 text-text-muted hover:text-danger hover:bg-surface rounded-ctrl transition-colors flex justify-center"
+              title="Reset Demo Data"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleSignOut}
+              className="w-full p-2 text-text-muted hover:text-danger hover:bg-surface rounded-ctrl transition-colors flex justify-center"
+              title="Sign Out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         )}
       </div>
     </aside>

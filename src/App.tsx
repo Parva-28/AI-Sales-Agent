@@ -1,5 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { MainLayout } from './components/layout/MainLayout';
+import { RequireAuth } from './components/layout/RequireAuth';
+import { RequireRole } from './components/layout/RequireRole';
 import { SignInPage } from './pages/SignInPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -13,6 +15,7 @@ import { ImportsExportsPage } from './pages/ImportsExportsPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AdminPage } from './pages/AdminPage';
+import { TeamManagementPage } from './pages/TeamManagementPage';
 import { MarketIntelligencePage } from './pages/MarketIntelligencePage';
 import { RoadmapPage } from './pages/RoadmapPage';
 
@@ -24,22 +27,33 @@ export function App() {
         <Route path="/signin" element={<SignInPage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
 
-        {/* Persistent Shell Layout Routes */}
-        <Route element={<MainLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<OverviewPage />} />
-          <Route path="/discover" element={<LeadDiscoveryPage />} />
-          <Route path="/leads" element={<LeadsPage />} />
-          <Route path="/leads/:leadId" element={<LeadDetailPage />} />
-          <Route path="/campaigns" element={<VoiceCampaignSetupPage />} />
-          <Route path="/calls/:callId" element={<CallOutcomePage />} />
-          <Route path="/analytics" element={<AnalyticsPage />} />
-          <Route path="/imports-exports" element={<ImportsExportsPage />} />
-          <Route path="/integrations" element={<IntegrationsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/market-intelligence" element={<MarketIntelligencePage />} />
-          <Route path="/roadmap" element={<RoadmapPage />} />
+        {/* Authenticated Shell Layout Routes */}
+        <Route element={<RequireAuth />}>
+          <Route element={<MainLayout />}>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<OverviewPage />} />
+            <Route path="/discover" element={<LeadDiscoveryPage />} />
+            <Route path="/leads" element={<LeadsPage />} />
+            <Route path="/leads/:leadId" element={<LeadDetailPage />} />
+            <Route path="/campaigns" element={<VoiceCampaignSetupPage />} />
+            <Route path="/calls/:callId" element={<CallOutcomePage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/imports-exports" element={<ImportsExportsPage />} />
+            <Route path="/integrations" element={<IntegrationsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/market-intelligence" element={<MarketIntelligencePage />} />
+            <Route path="/roadmap" element={<RoadmapPage />} />
+
+            {/* Business & Admin Workspace */}
+            <Route element={<RequireRole allowedRoles={['business', 'admin']} />}>
+              <Route path="/team" element={<TeamManagementPage />} />
+            </Route>
+
+            {/* Admin-Only Workspace */}
+            <Route element={<RequireRole allowedRoles={['admin']} />}>
+              <Route path="/admin" element={<AdminPage />} />
+            </Route>
+          </Route>
         </Route>
 
         {/* Fallback */}

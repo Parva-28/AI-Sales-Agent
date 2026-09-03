@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import discovery, scoring, recommendations
+from app.routers import discovery, scoring, recommendations, voice
 
 # ── Create FastAPI Application ──
 app = FastAPI(
@@ -30,6 +30,7 @@ app.add_middleware(
 app.include_router(discovery.router, prefix="/api/v1", tags=["Discovery"])
 app.include_router(scoring.router, prefix="/api/v1", tags=["Scoring"])
 app.include_router(recommendations.router, prefix="/api/v1", tags=["Recommendations"])
+app.include_router(voice.router, prefix="/api/v1", tags=["Voice"])
 
 
 # ── Health Check ──
@@ -37,14 +38,18 @@ app.include_router(recommendations.router, prefix="/api/v1", tags=["Recommendati
 async def health_check():
     """Health check endpoint to verify the API is running."""
     from app.services.gemini_service import gemini_service
+    from app.services.voice_service import voice_service
     provider = gemini_service._detect_provider()
     is_configured = provider != "none"
+    voice_configured, voice_missing = voice_service.is_configured()
     return {
         "status": "healthy",
         "version": "1.0.0",
         "ai_provider": provider,
         "ai_model": settings.ai_model or "default",
         "ai_configured": is_configured,
+        "voice_configured": voice_configured,
+        "voice_missing": voice_missing,
     }
 
 

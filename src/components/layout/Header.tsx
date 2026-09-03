@@ -2,8 +2,16 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Search, Bell, Compass, SlidersHorizontal } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { Badge } from '../ui/Badge';
 import { DemoBadge } from '../ui/DemoBadge';
 import { ScenarioControllerModal } from './ScenarioControllerModal';
+import { authAdapter } from '../../services/authAdapter';
+
+const ROLE_BADGE_LABEL: Record<string, string> = {
+  individual: 'Individual',
+  business: 'Business',
+  admin: 'Admin'
+};
 
 export const Header: React.FC = () => {
   const navigate = useNavigate();
@@ -19,10 +27,11 @@ export const Header: React.FC = () => {
     if (pathname.startsWith('/campaigns')) return { title: 'Voice Campaigns', desc: 'Configure consultative AI voice qualification flows' };
     if (pathname.startsWith('/calls/')) return { title: 'Call Outcome & Transcript', desc: 'Transcript, AI sentiment analysis & CRM payload' };
     if (pathname.startsWith('/analytics')) return { title: 'Analytics & Funnel Performance', desc: 'Conversion funnel & intent score distribution' };
+    if (pathname.startsWith('/team')) return { title: 'Team & Org Management', desc: 'Rep roster, lead assignment & org-wide performance' };
     if (pathname.startsWith('/market-intelligence')) return { title: 'Market Intelligence', desc: 'Evidence-backed signals & technology stack detection' };
     if (pathname.startsWith('/integrations')) return { title: 'Integrations & CRM Sync', desc: 'Supported API connectors & webhook payload schema' };
     if (pathname.startsWith('/settings')) return { title: 'Settings', desc: 'Workspace configuration, language & AI parameters' };
-    if (pathname.startsWith('/admin')) return { title: 'Admin & Compliance Monitoring', desc: 'Voice minute quotas, user access & audit logging' };
+    if (pathname.startsWith('/admin')) return { title: 'Platform Administration', desc: 'Tenant accounts, plan tiers, usage billing & audit log' };
     if (pathname.startsWith('/imports-exports')) return { title: 'Imports & Exports', desc: 'CSV file upload, column mapping & duplicate prevention' };
     if (pathname.startsWith('/roadmap')) return { title: 'Product Roadmap & Architecture', desc: 'Capabilities built now vs. enterprise expansion phase' };
     if (pathname.startsWith('/onboarding')) return { title: 'Workspace Onboarding', desc: 'Configure company profile, services & ICP parameters' };
@@ -30,6 +39,7 @@ export const Header: React.FC = () => {
   };
 
   const currentInfo = getPageTitle(location.pathname);
+  const currentRole = authAdapter.getRole();
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +62,11 @@ export const Header: React.FC = () => {
             </p>
           </div>
           <DemoBadge label="Hackathon Prototype" />
+          {currentRole && (
+            <Badge variant="outline" size="sm">
+              {ROLE_BADGE_LABEL[currentRole]} View
+            </Badge>
+          )}
         </div>
 
         {/* Action Controls */}

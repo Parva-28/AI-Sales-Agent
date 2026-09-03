@@ -17,7 +17,7 @@ from app.models.schemas import (
     OutreachReadiness,
     CompanyInfo,
 )
-from app.services.gemini_service import gemini_service
+from app.services.gemini_service import gemini_service, ensure_str_list
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -93,36 +93,40 @@ async def run_discovery(request: DiscoveryRequest):
 def _parse_raw_lead(raw: dict) -> LeadResponse:
     """Parse a raw dict from Gemini into a validated LeadResponse."""
     # Handle nested company info
-    company_raw = raw.get("company", {})
+    # NOTE: use `or default` rather than `.get(key, default)` throughout this
+    # function — the LLM often returns an explicit JSON `null` (not a missing
+    # key) when it can't infer a field, and `.get(key, default)` only applies
+    # the default when the key is absent, not when its value is None.
+    company_raw = raw.get("company") or {}
     company = CompanyInfo(
-        name=company_raw.get("name", "Unknown Company"),
-        website=company_raw.get("website", ""),
-        industry=company_raw.get("industry", ""),
-        company_size=company_raw.get("company_size", ""),
-        location=company_raw.get("location", ""),
+        name=company_raw.get("name") or "Unknown Company",
+        website=company_raw.get("website") or "",
+        industry=company_raw.get("industry") or "",
+        company_size=company_raw.get("company_size") or "",
+        location=company_raw.get("location") or "",
     )
 
     # Handle opportunity fit
-    fit_raw = raw.get("opportunity_fit", {})
+    fit_raw = raw.get("opportunity_fit") or {}
     opportunity_fit = OpportunityFit(
-        buying_intent=fit_raw.get("buying_intent", 50),
-        icp_match=fit_raw.get("icp_match", 50),
-        urgency=fit_raw.get("urgency", 50),
-        freshness=fit_raw.get("freshness", 50),
-        total=fit_raw.get("total", 50),
-        label=fit_raw.get("label", ""),
+        buying_intent=fit_raw.get("buying_intent") if fit_raw.get("buying_intent") is not None else 50,
+        icp_match=fit_raw.get("icp_match") if fit_raw.get("icp_match") is not None else 50,
+        urgency=fit_raw.get("urgency") if fit_raw.get("urgency") is not None else 50,
+        freshness=fit_raw.get("freshness") if fit_raw.get("freshness") is not None else 50,
+        total=fit_raw.get("total") if fit_raw.get("total") is not None else 50,
+        label=fit_raw.get("label") or "",
         confidence=fit_raw.get("confidence"),
-        reasoning=fit_raw.get("reasoning", ""),
+        reasoning=fit_raw.get("reasoning") or "",
     )
 
     # Handle outreach readiness
-    reach_raw = raw.get("outreach_readiness", {})
+    reach_raw = raw.get("outreach_readiness") or {}
     outreach_readiness = OutreachReadiness(
-        score=reach_raw.get("score", 30),
-        business_email_available=reach_raw.get("business_email_available", False),
-        business_phone_verified=reach_raw.get("business_phone_verified", False),
-        source_messaging_available=reach_raw.get("source_messaging_available", False),
-        timezone_identified=reach_raw.get("timezone_identified", False),
+        score=reach_raw.get("score") if reach_raw.get("score") is not None else 30,
+        business_email_available=bool(reach_raw.get("business_email_available")),
+        business_phone_verified=bool(reach_raw.get("business_phone_verified")),
+        source_messaging_available=bool(reach_raw.get("source_messaging_available")),
+        timezone_identified=bool(reach_raw.get("timezone_identified")),
     )
 
     return LeadResponse(
@@ -136,7 +140,7 @@ def _parse_raw_lead(raw: dict) -> LeadResponse:
         source_platform=raw.get("source_platform") or "AI Discovery",
         original_requirement_url=raw.get("original_requirement_url") or "",
         requirement_text=raw.get("requirement_text") or "",
-        evidence_snippets=raw.get("evidence_snippets") or [],
+        evidence_snippets=ensure_str_list(raw.get("evidence_snippets")),
         opportunity_fit=opportunity_fit,
         outreach_readiness=outreach_readiness,
         data_confidence=raw.get("data_confidence") or "medium",

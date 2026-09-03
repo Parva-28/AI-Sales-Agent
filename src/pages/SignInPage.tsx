@@ -1,17 +1,46 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { APP_NAME, COMPANY_NAME, PRODUCT_PROMISE_STATEMENT } from '../config/constants';
+import { authAdapter } from '../services/authAdapter';
+import type { UserRole } from '../types';
 import { Button } from '../components/ui/Button';
-import { ArrowRight, Lock } from 'lucide-react';
+import { ArrowRight, Lock, User, Building2, ShieldCheck, Check } from 'lucide-react';
+
+const ROLE_OPTIONS: { role: UserRole; label: string; description: string; icon: React.ReactNode }[] = [
+  {
+    role: 'individual',
+    label: 'Individual',
+    description: 'Solo workspace — your own leads, calls & campaigns.',
+    icon: <User className="w-4 h-4" />
+  },
+  {
+    role: 'business',
+    label: 'Business',
+    description: 'Team workspace — manage reps, assign leads, org analytics.',
+    icon: <Building2 className="w-4 h-4" />
+  },
+  {
+    role: 'admin',
+    label: 'Admin',
+    description: 'Platform oversight — tenants, billing, system health.',
+    icon: <ShieldCheck className="w-4 h-4" />
+  }
+];
 
 export const SignInPage: React.FC = () => {
   const navigate = useNavigate();
+  const [selectedRole, setSelectedRole] = useState<UserRole>('individual');
   const [email, setEmail] = useState('demo.operator@futurrizon.example');
   const [password, setPassword] = useState('••••••••••••');
 
+  const enterWorkspace = () => {
+    authAdapter.signIn(selectedRole);
+    navigate('/dashboard');
+  };
+
   const handleSignIn = (e: React.FormEvent) => {
     e.preventDefault();
-    navigate('/dashboard');
+    enterWorkspace();
   };
 
   return (
@@ -30,8 +59,49 @@ export const SignInPage: React.FC = () => {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-surface py-8 px-6 border border-border-hairline rounded-modal shadow-elevated space-y-6">
-          <form onSubmit={handleSignIn} className="space-y-4">
-            <div>
+          {/* Role Selector */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-text-primary">
+              Choose your workspace
+            </label>
+            <div className="space-y-2">
+              {ROLE_OPTIONS.map((opt) => {
+                const isSelected = selectedRole === opt.role;
+                return (
+                  <button
+                    key={opt.role}
+                    type="button"
+                    onClick={() => setSelectedRole(opt.role)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-ctrl border text-left transition-colors focus-ring ${
+                      isSelected
+                        ? 'bg-brand-tint border-brand/40'
+                        : 'bg-canvas border-border-hairline hover:border-brand/30'
+                    }`}
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-ctrl flex items-center justify-center shrink-0 ${
+                        isSelected ? 'bg-brand text-white' : 'bg-surface text-text-muted border border-border-hairline'
+                      }`}
+                    >
+                      {opt.icon}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-xs font-semibold text-text-primary">{opt.label}</span>
+                      </span>
+                      <span className="block text-[11px] text-text-secondary leading-snug mt-0.5">
+                        {opt.description}
+                      </span>
+                    </span>
+                    {isSelected && <Check className="w-4 h-4 text-brand shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <form onSubmit={handleSignIn} className="space-y-4 pt-2 border-t border-border-hairline">
+            <div className="pt-4">
               <label className="block text-xs font-semibold text-text-primary mb-1">
                 Work Email Address
               </label>
@@ -58,7 +128,7 @@ export const SignInPage: React.FC = () => {
             </div>
 
             <Button type="submit" variant="brand" size="lg" className="w-full">
-              Sign In to Workspace
+              Sign In as {ROLE_OPTIONS.find((o) => o.role === selectedRole)?.label}
             </Button>
           </form>
 
@@ -76,7 +146,7 @@ export const SignInPage: React.FC = () => {
             size="lg"
             className="w-full"
             rightIcon={<ArrowRight className="w-4 h-4" />}
-            onClick={() => navigate('/dashboard')}
+            onClick={enterWorkspace}
           >
             1-Click Demo Login
           </Button>

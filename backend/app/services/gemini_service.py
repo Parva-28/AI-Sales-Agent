@@ -3,6 +3,7 @@ Unified AI service — supports Google Gemini, OpenRouter, Groq, and OpenAI.
 Automatically detects configured API keys and routes requests seamlessly.
 """
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -16,6 +17,29 @@ logger = logging.getLogger(__name__)
 
 # Resolve prompt template directory
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+
+
+def ensure_str_list(value: Any) -> List[str]:
+    """Coerce a value into a flat list of non-empty strings.
+
+    LLM output occasionally slips a nested list or a stray non-string item into
+    what was asked for as a flat array of strings — this tolerates that instead
+    of letting a Pydantic validation error crash the whole request.
+    """
+    if not isinstance(value, list):
+        return []
+    result: List[str] = []
+    for item in value:
+        if isinstance(item, str):
+            if item.strip():
+                result.append(item)
+        elif isinstance(item, list):
+            joined = "; ".join(str(x) for x in item if x)
+            if joined:
+                result.append(joined)
+        elif item is not None:
+            result.append(str(item))
+    return result
 
 
 class UnifiedLLMService:
@@ -87,6 +111,7 @@ class UnifiedLLMService:
         model: str,
         prompt: str,
         extra_headers: Optional[Dict[str, str]] = None,
+        extra_payload: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Execute a completion via OpenAI-compatible endpoint (OpenRouter, Groq, OpenAI)."""
         headers = {
@@ -106,8 +131,11 @@ class UnifiedLLMService:
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.2,
+            "max_tokens": 4096,
             "response_format": {"type": "json_object"} if "json" in prompt.lower() else None,
         }
+        if extra_payload:
+            payload.update(extra_payload)
         # Remove None values
         payload = {k: v for k, v in payload.items() if v is not None}
 
@@ -118,7 +146,14 @@ class UnifiedLLMService:
                 raise RuntimeError(f"AI API Error ({resp.status_code}): {resp.text}")
 
             data = resp.json()
-            return data["choices"][0]["message"]["content"]
+            content = data["choices"][0]["message"]["content"]
+            if not content:
+                logger.error("OpenAI-compatible API returned empty content: %s", data)
+                raise RuntimeError(
+                    f"AI API returned an empty response (finish_reason: {data['choices'][0].get('finish_reason')}). "
+                    "The model likely ran out of its output budget — try again or reduce prompt complexity."
+                )
+            return content
 
     async def _call_gemini(self, prompt: str) -> str:
         """Execute a completion via Google Generative AI SDK."""
@@ -179,12 +214,16 @@ class UnifiedLLMService:
 
         elif provider == "groq":
             key = settings.groq_api_key or settings.gemini_api_key
-            model = settings.ai_model or "llama-3.3-70b-versatile"
+            model = settings.ai_model or "openai/gpt-oss-20b"
             return await self._call_openai_compatible(
                 api_url="https://api.groq.com/openai/v1/chat/completions",
                 api_key=key,
                 model=model,
                 prompt=prompt,
+                # gpt-oss models spend completion tokens on hidden reasoning before
+                # emitting content; "low" keeps that overhead small so the JSON
+                # response fits comfortably within the token budget.
+                extra_payload={"reasoning_effort": "low"} if "gpt-oss" in model else None,
             )
 
         elif provider == "openai":
@@ -204,6 +243,41 @@ class UnifiedLLMService:
             raise RuntimeError(
                 "No valid AI API key detected. Please configure GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY in backend/.env"
             )
+
+    def _unwrap_single_object(self, result: dict | list) -> dict:
+        """Some models occasionally wrap a single expected object in a 1-item
+        list. Unwrap it so callers can rely on getting a dict back."""
+        if isinstance(result, list):
+            for item in result:
+                if isinstance(item, dict):
+                    return item
+            return {}
+        return result
+
+    async def _generate_json(self, prompt: str, retries: int = 2) -> dict | list:
+        """Generate a completion and parse it as JSON, retrying on malformed output.
+
+        LLMs occasionally produce syntactically invalid JSON on deeply nested
+        schemas (e.g. a misplaced closing brace) — this is non-deterministic, so
+        a retry with a fresh generation almost always succeeds.
+        """
+        last_err: Exception | None = None
+        for attempt in range(retries + 1):
+            try:
+                raw_text = await self._generate(prompt)
+                return self._parse_json_response(raw_text)
+            except Exception as e:
+                last_err = e
+                logger.warning("JSON generation attempt %d/%d failed: %s", attempt + 1, retries + 1, e)
+                is_last_attempt = attempt == retries
+                if not is_last_attempt:
+                    # A rate limit needs an actual pause before retrying — an
+                    # instant retry just hits the same exhausted token bucket.
+                    # Malformed JSON is a generation fluke, not a bucket state,
+                    # so it's worth retrying immediately.
+                    if "429" in str(e) or "rate_limit" in str(e).lower():
+                        await asyncio.sleep(3 * (attempt + 1))
+        raise last_err  # type: ignore[misc]
 
     async def analyze_requirements(
         self,
@@ -236,8 +310,7 @@ class UnifiedLLMService:
             min_opportunity_fit=min_opportunity_fit,
         )
 
-        raw_text = await self._generate(prompt)
-        leads = self._parse_json_response(raw_text)
+        leads = await self._generate_json(prompt)
 
         # Handle object wrapping (e.g. {"leads": [...]})
         if isinstance(leads, dict) and "leads" in leads:
@@ -285,8 +358,7 @@ class UnifiedLLMService:
             source_platform=source_platform,
         )
 
-        raw_text = await self._generate(prompt)
-        return self._parse_json_response(raw_text)
+        return self._unwrap_single_object(await self._generate_json(prompt))
 
     async def generate_approach(
         self,
@@ -324,8 +396,7 @@ class UnifiedLLMService:
             today_date=date.today().isoformat(),
         )
 
-        raw_text = await self._generate(prompt)
-        return self._parse_json_response(raw_text)
+        return self._unwrap_single_object(await self._generate_json(prompt))
 
 
 # Export singleton

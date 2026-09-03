@@ -194,3 +194,43 @@ class RecommendationResponse(BaseModel):
     """AI-generated consultative approach recommendation."""
     recommended_approach: RecommendedApproach
     market_intelligence: Optional[MarketIntelligence] = None
+
+
+# ───────────────────────────────────────────────
+# Voice Agent Request/Response
+# ───────────────────────────────────────────────
+
+class VoiceLeadContext(BaseModel):
+    """Lead context handed to the voice agent so it can speak knowledgeably."""
+    prospect_name: str
+    company_name: str
+    job_title: str = ""
+    requirement_text: str = ""
+    qualifying_questions: List[str] = []
+
+
+class VoiceTranscriptTurn(BaseModel):
+    """One line of a voice call transcript."""
+    speaker: Literal["agent", "prospect"]
+    text: str
+
+
+class VoiceStartRequest(BaseModel):
+    """Request to generate the opening line of a voice call (no audio yet)."""
+    lead_context: VoiceLeadContext
+    language: Literal["en", "hi"] = "en"
+
+
+class VoiceChatResponse(BaseModel):
+    """Response for both /voice/start and /voice/chat — one conversation turn."""
+    prospect_transcript: Optional[str] = None
+    agent_reply_text: str
+    agent_audio_base64: str = ""
+    is_objection: bool = False
+    call_should_end: bool = False
+
+
+class VoiceStatusResponse(BaseModel):
+    """Whether the voice pipeline (Sarvam + an LLM provider) is ready to use."""
+    configured: bool
+    missing: List[str] = []

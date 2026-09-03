@@ -12,6 +12,7 @@ import { MissingContactFallback } from '../components/leads/MissingContactFallba
 import { Modal } from '../components/ui/Modal';
 import type { Lead } from '../types';
 import { apiAdapter } from '../services/apiAdapter';
+import { aiService } from '../services/aiService';
 import {
   Building2,
   MapPin,
@@ -25,7 +26,8 @@ import {
   ArrowLeft,
   Mail,
   Phone,
-  Globe
+  Globe,
+  RefreshCw
 } from 'lucide-react';
 
 export const LeadDetailPage: React.FC = () => {
@@ -36,6 +38,9 @@ export const LeadDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCrmModalOpen, setIsCrmModalOpen] = useState(false);
+  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
 
   const fetchLead = async () => {
     setLoading(true);
@@ -48,6 +53,43 @@ export const LeadDetailPage: React.FC = () => {
   useEffect(() => {
     fetchLead();
   }, [leadId]);
+
+  useEffect(() => {
+    aiService.isAvailable().then(setAiAvailable);
+  }, []);
+
+  const handleRegenerateWithLiveAI = async () => {
+    if (!lead) return;
+    setIsRegenerating(true);
+    setRegenerateError(null);
+    try {
+      const onboarding = await apiAdapter.getOnboarding();
+      const services = onboarding.services.map((s) => ({ name: s.name, description: s.description, keywords: s.keywords }));
+
+      const [scoring, recommendation] = await Promise.all([
+        aiService.scoreLead(lead, onboarding.icp, services),
+        aiService.getRecommendation(lead)
+      ]);
+
+      setLead((prev) =>
+        prev
+          ? {
+              ...prev,
+              opportunityFit: scoring.opportunityFit,
+              outreachReadiness: scoring.outreachReadiness,
+              dataConfidence: scoring.dataConfidence,
+              evidenceSnippets: scoring.evidenceSnippets.length ? scoring.evidenceSnippets : prev.evidenceSnippets,
+              recommendedApproach: recommendation.recommendedApproach,
+              marketIntelligence: recommendation.marketIntelligence ?? prev.marketIntelligence
+            }
+          : prev
+      );
+    } catch (err: any) {
+      setRegenerateError(err.message || 'Live AI regeneration failed');
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
 
   if (loading || !lead) {
     return (
@@ -73,6 +115,23 @@ export const LeadDetailPage: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <DemoBadge label="Benchmarked Lead Profile" />
+          {aiAvailable && (
+            <Badge variant="success" size="sm" icon={<Sparkles className="w-3 h-3" />}>
+              Live AI Connected
+            </Badge>
+          )}
+          {aiAvailable && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRegenerateWithLiveAI}
+              isLoading={isRegenerating}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5 text-brand" />}
+              className="text-xs"
+            >
+              Regenerate with Live AI
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -84,6 +143,13 @@ export const LeadDetailPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {regenerateError && (
+        <div className="p-3 bg-danger-tint border border-danger/25 rounded-card flex items-start gap-2 text-xs">
+          <span className="text-danger font-semibold shrink-0">AI Error:</span>
+          <span className="text-text-secondary">{regenerateError} — showing existing scores.</span>
+        </div>
+      )}
 
       {/* Duplicate Warning Banner if Flagged */}
       {lead.status === 'duplicate_review' && (

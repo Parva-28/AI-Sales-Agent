@@ -13,7 +13,7 @@ from app.models.schemas import (
     RecommendedApproach,
     MarketIntelligence,
 )
-from app.services.gemini_service import gemini_service
+from app.services.gemini_service import gemini_service, ensure_str_list
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -43,13 +43,16 @@ async def recommend_approach(request: RecommendationRequest):
         )
 
         # Parse recommended approach
-        approach_raw = raw_result.get("recommended_approach", {})
+        # NOTE: `or default` rather than `.get(key, default)` — the LLM often
+        # returns an explicit JSON `null` for a field it can't infer, and
+        # `.get(key, default)` only applies the default when the key is absent.
+        approach_raw = raw_result.get("recommended_approach") or {}
         recommended_approach = RecommendedApproach(
-            opening_message=approach_raw.get("opening_message", ""),
-            suggested_questions=approach_raw.get("suggested_questions", []),
-            likely_objections=approach_raw.get("likely_objections", []),
-            next_action=approach_raw.get("next_action", ""),
-            best_contact_time=approach_raw.get("best_contact_time", ""),
+            opening_message=approach_raw.get("opening_message") or "",
+            suggested_questions=ensure_str_list(approach_raw.get("suggested_questions")),
+            likely_objections=ensure_str_list(approach_raw.get("likely_objections")),
+            next_action=approach_raw.get("next_action") or "",
+            best_contact_time=approach_raw.get("best_contact_time") or "",
         )
 
         # Parse market intelligence (optional)
@@ -57,12 +60,12 @@ async def recommend_approach(request: RecommendationRequest):
         market_intelligence = None
         if intel_raw:
             market_intelligence = MarketIntelligence(
-                tech_stack=intel_raw.get("tech_stack", []),
-                current_need=intel_raw.get("current_need", ""),
-                hiring_signal=intel_raw.get("hiring_signal", ""),
-                funding_signal=intel_raw.get("funding_signal", ""),
-                competitor_insight=intel_raw.get("competitor_insight", []),
-                last_verified_date=intel_raw.get("last_verified_date", ""),
+                tech_stack=ensure_str_list(intel_raw.get("tech_stack")),
+                current_need=intel_raw.get("current_need") or "",
+                hiring_signal=intel_raw.get("hiring_signal") or "",
+                funding_signal=intel_raw.get("funding_signal") or "",
+                competitor_insight=ensure_str_list(intel_raw.get("competitor_insight")),
+                last_verified_date=intel_raw.get("last_verified_date") or "",
             )
 
         return RecommendationResponse(

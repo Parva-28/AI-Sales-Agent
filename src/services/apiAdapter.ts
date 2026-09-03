@@ -1,9 +1,9 @@
-import type { Lead, CallRecord, OverviewMetrics, DiscoveryJobResult, OnboardingState } from '../types';
+import type { Lead, CallRecord, OverviewMetrics, DiscoveryJobResult, OnboardingState, TeamMember, OrgBilling, TenantAccount, TenantPlan, AuditLogEntry } from '../types';
 import { INITIAL_LEADS } from '../mocks/seedLeads';
 import { COMPLETED_DEMO_CALL } from '../mocks/mockCalls';
 import { VERTICAL_ANCHOR } from '../config/constants';
 
-const STORAGE_KEY = 'ai_sales_agent_demo_state_v1';
+const STORAGE_KEY = 'ai_sales_agent_demo_state_v3';
 
 export interface DemoState {
   leads: Lead[];
@@ -11,7 +11,45 @@ export interface DemoState {
   onboarding: OnboardingState;
   discoveryRan: boolean;
   selectedScenario: 'default' | 'before_discovery' | 'ranked_leads' | 'before_call' | 'completed_call';
+  team: TeamMember[];
+  billing: OrgBilling;
+  tenants: TenantAccount[];
+  auditLog: AuditLogEntry[];
 }
+
+const DEFAULT_TEAM: TeamMember[] = [
+  { id: 'rep_001', name: 'Marcus Chen', email: 'marcus.chen@futurrizon-it.example', role: 'manager', status: 'active', joinedDate: '2025-11-03' },
+  { id: 'rep_002', name: 'Aisha Rahman', email: 'aisha.rahman@futurrizon-it.example', role: 'rep', status: 'active', joinedDate: '2026-01-14' },
+  { id: 'rep_003', name: 'Diego Fernandez', email: 'diego.fernandez@futurrizon-it.example', role: 'rep', status: 'active', joinedDate: '2026-02-02' },
+  { id: 'rep_004', name: 'Naomi Foster', email: 'naomi.foster@futurrizon-it.example', role: 'rep', status: 'invited', joinedDate: '2026-08-28' }
+];
+
+const DEFAULT_BILLING: OrgBilling = {
+  planTier: 'Business Growth',
+  seatsUsed: 4,
+  seatsTotal: 10,
+  voiceMinutesUsed: 142,
+  voiceMinutesPool: 500,
+  renewalDate: '2026-10-01'
+};
+
+const DEFAULT_TENANTS: TenantAccount[] = [
+  { id: 'tenant_001', orgName: 'Futurrizon IT Solutions', ownerEmail: 'priya.nandakumar@futurrizon-it.example', accountType: 'business', plan: 'Business Growth', seats: 10, voiceMinutesUsed: 142, voiceMinutesQuota: 500, apiCallsThisMonth: 8420, status: 'active', createdDate: '2025-11-03' },
+  { id: 'tenant_002', orgName: 'Blake Digital Consulting', ownerEmail: 'jordan@independent-consulting.example', accountType: 'individual', plan: 'Individual Pro', seats: 1, voiceMinutesUsed: 38, voiceMinutesQuota: 100, apiCallsThisMonth: 1210, status: 'active', createdDate: '2026-01-22' },
+  { id: 'tenant_003', orgName: 'Northwind Cloud Advisory', ownerEmail: 'ops@northwindcloud.example', accountType: 'business', plan: 'Business Enterprise', seats: 25, voiceMinutesUsed: 2140, voiceMinutesQuota: 3000, apiCallsThisMonth: 34110, status: 'active', createdDate: '2025-06-18' },
+  { id: 'tenant_004', orgName: 'Ferra Analytics', ownerEmail: 'hello@ferraanalytics.example', accountType: 'individual', plan: 'Individual Free', seats: 1, voiceMinutesUsed: 12, voiceMinutesQuota: 25, apiCallsThisMonth: 340, status: 'trial', createdDate: '2026-08-20' },
+  { id: 'tenant_005', orgName: 'Summit Ridge Consulting', ownerEmail: 'admin@summitridge.example', accountType: 'business', plan: 'Business Growth', seats: 8, voiceMinutesUsed: 305, voiceMinutesQuota: 500, apiCallsThisMonth: 6290, status: 'active', createdDate: '2026-08-14' },
+  { id: 'tenant_006', orgName: 'Lonestar Systems Group', ownerEmail: 'billing@lonestarsystems.example', accountType: 'individual', plan: 'Individual Free', seats: 1, voiceMinutesUsed: 25, voiceMinutesQuota: 25, apiCallsThisMonth: 90, status: 'suspended', createdDate: '2026-04-09' }
+];
+
+const DEFAULT_AUDIT_LOG: AuditLogEntry[] = [
+  { id: 'audit_006', actor: 'Sam Whitfield', action: 'Suspended tenant for failed payment', target: 'Lonestar Systems Group', timestamp: '2026-08-30T14:12:00Z' },
+  { id: 'audit_005', actor: 'System', action: 'Auto-upgraded plan tier', target: 'Northwind Cloud Advisory → Business Enterprise', timestamp: '2026-08-25T09:40:00Z' },
+  { id: 'audit_004', actor: 'Sam Whitfield', action: 'Approved trial extension', target: 'Ferra Analytics', timestamp: '2026-08-20T11:05:00Z' },
+  { id: 'audit_003', actor: 'System', action: 'New tenant onboarded', target: 'Summit Ridge Consulting', timestamp: '2026-08-14T16:30:00Z' },
+  { id: 'audit_002', actor: 'Sam Whitfield', action: 'Reset voice minute quota', target: 'Futurrizon IT Solutions', timestamp: '2026-08-10T08:55:00Z' },
+  { id: 'audit_001', actor: 'System', action: 'Flagged approaching seat limit', target: 'Blake Digital Consulting', timestamp: '2026-08-05T13:20:00Z' }
+];
 
 const DEFAULT_ONBOARDING: OnboardingState = {
   companyName: VERTICAL_ANCHOR.companyName,
@@ -76,7 +114,11 @@ class ApiAdapter {
         calls: [COMPLETED_DEMO_CALL],
         onboarding: DEFAULT_ONBOARDING,
         discoveryRan: true,
-        selectedScenario: 'default'
+        selectedScenario: 'default',
+        team: DEFAULT_TEAM,
+        billing: DEFAULT_BILLING,
+        tenants: DEFAULT_TENANTS,
+        auditLog: DEFAULT_AUDIT_LOG
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       return initial;
@@ -89,7 +131,11 @@ class ApiAdapter {
         calls: [COMPLETED_DEMO_CALL],
         onboarding: DEFAULT_ONBOARDING,
         discoveryRan: true,
-        selectedScenario: 'default'
+        selectedScenario: 'default',
+        team: DEFAULT_TEAM,
+        billing: DEFAULT_BILLING,
+        tenants: DEFAULT_TENANTS,
+        auditLog: DEFAULT_AUDIT_LOG
       };
     }
   }
@@ -248,6 +294,164 @@ class ApiAdapter {
   async getOnboarding(): Promise<OnboardingState> {
     const state = this.getState();
     return this.delay(state.onboarding, 150);
+  }
+
+  // --- Business Workspace: Team & Org ---
+
+  async getTeamMembers(): Promise<TeamMember[]> {
+    const state = this.getState();
+    return this.delay(state.team, 200);
+  }
+
+  async inviteTeamMember(input: { name: string; email: string }): Promise<TeamMember> {
+    const state = this.getState();
+    const member: TeamMember = {
+      id: `rep_${Date.now()}`,
+      name: input.name,
+      email: input.email,
+      role: 'rep',
+      status: 'invited',
+      joinedDate: new Date().toISOString().slice(0, 10)
+    };
+    state.team.push(member);
+    this.saveState(state);
+    return this.delay(member, 300);
+  }
+
+  async removeTeamMember(id: string): Promise<void> {
+    const state = this.getState();
+    state.team = state.team.filter((m) => m.id !== id);
+    // Unassign any leads held by the removed rep so nothing points at a dangling id
+    state.leads = state.leads.map((l) => (l.assignedRepId === id ? { ...l, assignedRepId: undefined } : l));
+    this.saveState(state);
+    return this.delay(undefined, 200);
+  }
+
+  async assignLeadToRep(leadId: string, repId: string | null): Promise<Lead> {
+    const state = this.getState();
+    const index = state.leads.findIndex((l) => l.id === leadId);
+    if (index === -1) throw new Error("Lead not found");
+
+    state.leads[index].assignedRepId = repId ?? undefined;
+    this.saveState(state);
+    return this.delay(state.leads[index], 200);
+  }
+
+  async getOrgBilling(): Promise<OrgBilling> {
+    const state = this.getState();
+    return this.delay(state.billing, 150);
+  }
+
+  async getOrgAnalyticsRollup(): Promise<{
+    perRep: { repId: string; repName: string; leadsAssigned: number; callsCompleted: number; qualifiedRate: number }[];
+    unassignedLeadCount: number;
+  }> {
+    const state = this.getState();
+
+    const perRep = state.team.map((rep) => {
+      const repLeads = state.leads.filter((l) => l.assignedRepId === rep.id);
+      const repLeadIds = new Set(repLeads.map((l) => l.id));
+      const repCalls = state.calls.filter((c) => repLeadIds.has(c.lead_id));
+      const completedCalls = repCalls.filter((c) => c.status === 'completed');
+      const qualifiedCalls = completedCalls.filter((c) => c.outcome.includes('Qualified'));
+
+      return {
+        repId: rep.id,
+        repName: rep.name,
+        leadsAssigned: repLeads.length,
+        callsCompleted: completedCalls.length,
+        qualifiedRate: completedCalls.length > 0 ? Math.round((qualifiedCalls.length / completedCalls.length) * 100) : 0
+      };
+    });
+
+    const unassignedLeadCount = state.leads.filter((l) => !l.assignedRepId).length;
+
+    return this.delay({ perRep, unassignedLeadCount }, 250);
+  }
+
+  // --- Admin Workspace: Platform-Wide Tenant Oversight ---
+
+  private appendAuditEntry(state: DemoState, actor: string, action: string, target: string): void {
+    state.auditLog.unshift({
+      id: `audit_${Date.now()}`,
+      actor,
+      action,
+      target,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  async getTenants(): Promise<TenantAccount[]> {
+    const state = this.getState();
+    return this.delay(state.tenants, 200);
+  }
+
+  async updateTenantPlan(tenantId: string, plan: TenantPlan): Promise<TenantAccount> {
+    const state = this.getState();
+    const index = state.tenants.findIndex((t) => t.id === tenantId);
+    if (index === -1) throw new Error("Tenant not found");
+
+    state.tenants[index].plan = plan;
+    this.appendAuditEntry(state, 'Sam Whitfield', 'Changed plan tier', `${state.tenants[index].orgName} → ${plan}`);
+    this.saveState(state);
+    return this.delay(state.tenants[index], 250);
+  }
+
+  async suspendTenant(tenantId: string): Promise<TenantAccount> {
+    const state = this.getState();
+    const index = state.tenants.findIndex((t) => t.id === tenantId);
+    if (index === -1) throw new Error("Tenant not found");
+
+    state.tenants[index].status = 'suspended';
+    this.appendAuditEntry(state, 'Sam Whitfield', 'Suspended tenant', state.tenants[index].orgName);
+    this.saveState(state);
+    return this.delay(state.tenants[index], 250);
+  }
+
+  async reactivateTenant(tenantId: string): Promise<TenantAccount> {
+    const state = this.getState();
+    const index = state.tenants.findIndex((t) => t.id === tenantId);
+    if (index === -1) throw new Error("Tenant not found");
+
+    state.tenants[index].status = 'active';
+    this.appendAuditEntry(state, 'Sam Whitfield', 'Reactivated tenant', state.tenants[index].orgName);
+    this.saveState(state);
+    return this.delay(state.tenants[index], 250);
+  }
+
+  async getAuditLog(): Promise<AuditLogEntry[]> {
+    const state = this.getState();
+    return this.delay(state.auditLog, 200);
+  }
+
+  async getPlatformUsageSummary(): Promise<{
+    totalTenants: number;
+    totalVoiceMinutes: number;
+    totalApiCalls: number;
+    mrrEstimate: string;
+  }> {
+    const state = this.getState();
+    const planMrr: Record<TenantPlan, number> = {
+      'Individual Free': 0,
+      'Individual Pro': 49,
+      'Business Growth': 499,
+      'Business Enterprise': 1999
+    };
+    const totalVoiceMinutes = state.tenants.reduce((sum, t) => sum + t.voiceMinutesUsed, 0);
+    const totalApiCalls = state.tenants.reduce((sum, t) => sum + t.apiCallsThisMonth, 0);
+    const mrr = state.tenants
+      .filter((t) => t.status !== 'suspended')
+      .reduce((sum, t) => sum + planMrr[t.plan], 0);
+
+    return this.delay(
+      {
+        totalTenants: state.tenants.length,
+        totalVoiceMinutes,
+        totalApiCalls,
+        mrrEstimate: `$${mrr.toLocaleString()}`
+      },
+      200
+    );
   }
 
   resetDemo(): void {

@@ -10,7 +10,6 @@ export const MainLayout: React.FC = () => {
   const getModuleMeta = (path: string) => {
     if (path.startsWith('/market-intelligence')) return { type: 'preview' as const, name: 'Market Intelligence' };
     if (path.startsWith('/integrations')) return { type: 'roadmap' as const, name: 'CRM Integrations' };
-    if (path.startsWith('/admin')) return { type: 'roadmap' as const, name: 'Admin & RBAC' };
     return null;
   };
 

@@ -108,6 +108,28 @@ function toSnakeCase(obj: Record<string, any>): Record<string, any> {
   return result;
 }
 
+/**
+ * The backend scores each Opportunity Fit dimension on its own 0-100 scale and
+ * weight-averages them into `total` (see backend/app/prompts/scoring_prompt.txt).
+ * The rest of the frontend — the seeded demo leads, the score breakdown cards,
+ * and the drawer's progress bars — was built assuming each dimension is already
+ * pre-weighted (0-35 / 0-30 / 0-20 / 0-15, summing to `total`). This converts a
+ * live backend score into that pre-weighted scale once, at the API boundary,
+ * so every live result matches the seeded demo data's convention. `total` is
+ * left untouched — it's already the correct, backend-computed weighted score.
+ */
+function normalizeOpportunityFitScale<T extends { buyingIntent: number; icpMatch: number; urgency: number; freshness: number }>(
+  fit: T
+): T {
+  return {
+    ...fit,
+    buyingIntent: Math.round((fit.buyingIntent / 100) * 35),
+    icpMatch: Math.round((fit.icpMatch / 100) * 30),
+    urgency: Math.round((fit.urgency / 100) * 20),
+    freshness: Math.round((fit.freshness / 100) * 15),
+  };
+}
+
 function toCamelCase(obj: Record<string, any>): Record<string, any> {
   const result: Record<string, any> = {};
   for (const [key, value] of Object.entries(obj)) {
@@ -212,7 +234,8 @@ class AIService {
     }
 
     const data = await res.json();
-    return toCamelCase(data) as ScoringResponse;
+    const scored = toCamelCase(data) as ScoringResponse;
+    return { ...scored, opportunityFit: normalizeOpportunityFitScale(scored.opportunityFit) };
   }
 
   /**
@@ -273,7 +296,7 @@ function transformLeadFromAPI(raw: any): Lead {
     discoveryDate: raw.discovery_date || new Date().toISOString().slice(0, 10),
     requirementText: raw.requirement_text || '',
     evidenceSnippets: raw.evidence_snippets || [],
-    opportunityFit: {
+    opportunityFit: normalizeOpportunityFitScale({
       buyingIntent: raw.opportunity_fit?.buying_intent ?? 50,
       icpMatch: raw.opportunity_fit?.icp_match ?? 50,
       urgency: raw.opportunity_fit?.urgency ?? 50,
@@ -281,7 +304,7 @@ function transformLeadFromAPI(raw: any): Lead {
       total: raw.opportunity_fit?.total ?? 50,
       label: raw.opportunity_fit?.label,
       confidence: raw.opportunity_fit?.confidence,
-    },
+    }),
     outreachReadiness: {
       score: raw.outreach_readiness?.score ?? 30,
       business_email_available: raw.outreach_readiness?.business_email_available ?? false,

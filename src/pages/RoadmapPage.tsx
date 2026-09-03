@@ -17,7 +17,11 @@ export const RoadmapPage: React.FC = () => {
     "Call Outcome View (Transcript Timeline, Sentiment, CRM Payload JSON)",
     "Onboarding 5-Step Setup Wizard with 4-Step Processing Pulse",
     "Analytics Funnel, Score Distribution & Source Performance Charts",
-    "Multilingual Proof of Concept (English fully shipped, Hindi POC script)"
+    "Multilingual Proof of Concept (English fully shipped, Hindi POC script)",
+    "Role-Based Demo Workspaces (Individual / Business / Admin)",
+    "Business Workspace: Rep Roster, Lead Assignment & Org Analytics Rollup",
+    "Platform Admin: Tenant Directory, Plan Tier Control & Usage Billing",
+    "Platform Admin: Live Audit Log of Governance Actions"
   ];
 
   const upcomingRoadmap = [
@@ -28,7 +32,7 @@ export const RoadmapPage: React.FC = () => {
     "Bidirectional Native CRM Sync (HubSpot & Salesforce App Exchange)",
     "Native Mobile App for On-the-Go Sales Rep Escalations",
     "Campaign Scheduling & Automatic Retry Orchestration",
-    "Enterprise RBAC, SAML SSO & OAuth2 User Management",
+    "Server-Enforced RBAC, SAML SSO & OAuth2 User Management (today's role switch is a client-side demo, not backend-enforced auth)",
     "Automated Billing, Usage Metering & Stripe Integration",
     "Real-time Fraud Detection & SOC-2 / ISO-27001 Security Certification"
   ];

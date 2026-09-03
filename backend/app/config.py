@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
 
+    # ── Sarvam AI (Voice: STT + TTS) ──
+    sarvam_api_key: str = ""
+    sarvam_stt_model: str = "saaras:v3"
+    sarvam_tts_model: str = "bulbul:v3"
+    sarvam_tts_speaker: str = "priya"
+
     # ── Future: Twilio (Phase 4) ──
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""

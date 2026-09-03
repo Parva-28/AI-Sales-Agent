@@ -1,27 +1,34 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { DemoBadge } from '../components/ui/DemoBadge';
 import { VoiceCallSimulator } from '../components/voice/VoiceCallSimulator';
 import { INITIAL_LEADS } from '../mocks/seedLeads';
+import { voiceService } from '../services/voiceService';
 import type { Lead } from '../types';
 import {
   PhoneCall,
   ShieldCheck,
-  Edit3
+  Edit3,
+  Sparkles
 } from 'lucide-react';
 
 export const VoiceCampaignSetupPage: React.FC = () => {
   const [selectedLead] = useState<Lead>(INITIAL_LEADS[0]); // Elena Carter
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
   const [scriptStarted, setScriptStarted] = useState(false);
+  const [voiceReady, setVoiceReady] = useState<boolean | null>(null);
 
   const [questions, setQuestions] = useState([
     "What is your target timeline for retiring legacy document systems?",
     "Do you have existing budget allocated for SharePoint Online consulting?",
     "Are you open to a 30-minute technical scope consultation this week?"
   ]);
+
+  useEffect(() => {
+    voiceService.getStatus().then((status) => setVoiceReady(status.configured));
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -37,6 +44,15 @@ export const VoiceCampaignSetupPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {voiceReady === null ? (
+            <Badge variant="muted" size="sm">Checking Voice Engine…</Badge>
+          ) : voiceReady ? (
+            <Badge variant="success" size="sm" icon={<Sparkles className="w-3 h-3" />}>
+              Live Voice AI Ready
+            </Badge>
+          ) : (
+            <Badge variant="muted" size="sm">Simulated Mode — Sarvam/Groq not configured</Badge>
+          )}
           <DemoBadge label="Outbound Call Test" />
         </div>
       </div>
@@ -114,9 +130,11 @@ export const VoiceCampaignSetupPage: React.FC = () => {
               <ShieldCheck className="w-4 h-4 text-evidence shrink-0 mt-0.5" />
               <div>
                 <span className="font-semibold text-text-primary block">
-                  Hackathon Compliance & Consent Notice
+                  {voiceReady ? 'Live Call Consent Notice' : 'Hackathon Compliance & Consent Notice'}
                 </span>
-                Outbound calls run deterministically in-memory for this hackathon video demonstration. Consent notices and team-owned test numbers are active.
+                {voiceReady
+                  ? 'This call uses your microphone and a real AI voice pipeline (Sarvam + Groq). Only proceed with consenting participants.'
+                  : 'Outbound calls run deterministically in-memory for this hackathon video demonstration. Consent notices and team-owned test numbers are active.'}
               </div>
             </div>
           </div>
@@ -139,7 +157,7 @@ export const VoiceCampaignSetupPage: React.FC = () => {
                     className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring"
                   >
                     <option value="en">English (UK/US)</option>
-                    <option value="hi">Hindi (Proof of Concept)</option>
+                    <option value="hi">{voiceReady ? 'Hindi (with English code-switching)' : 'Hindi (Proof of Concept)'}</option>
                   </select>
                 </div>
 
@@ -161,14 +179,14 @@ export const VoiceCampaignSetupPage: React.FC = () => {
                   leftIcon={<PhoneCall className="w-4 h-4" />}
                   onClick={() => setScriptStarted(true)}
                 >
-                  Launch Qualification Simulator
+                  {voiceReady ? 'Launch Live Qualification Call' : 'Launch Qualification Simulator'}
                 </Button>
               </div>
             </Card>
           </div>
         </div>
       ) : (
-        <VoiceCallSimulator lead={selectedLead} />
+        <VoiceCallSimulator lead={selectedLead} qualifyingQuestions={questions} initialLanguage={language} />
       )}
     </div>
   );
