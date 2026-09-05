@@ -68,6 +68,7 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
   // Live-engine-only state
   const [isConnectingLive, setIsConnectingLive] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [isProcessingTurn, setIsProcessingTurn] = useState(false);
   const [liveObjectionFlagged, setLiveObjectionFlagged] = useState(false);
   const [liveCallReadyToEnd, setLiveCallReadyToEnd] = useState(false);
@@ -90,9 +91,15 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
       }
       const audio = new Audio(`data:audio/wav;base64,${base64}`);
       currentAudioRef.current = audio;
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
-      audio.play().catch(() => resolve());
+      const finish = () => {
+        if (currentAudioRef.current === audio) setIsSpeaking(false);
+        resolve();
+      };
+      audio.onplaying = () => setIsSpeaking(true);
+      audio.onended = finish;
+      audio.onerror = finish;
+      audio.onpause = finish;
+      audio.play().catch(finish);
     });
   };
 
@@ -336,6 +343,8 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
     engineMode === 'live'
       ? isConnectingLive
         ? 'Connecting…'
+        : isSpeaking
+        ? 'Speaking - Maya'
         : isProcessingTurn
         ? 'Maya is thinking…'
         : isRecording
@@ -345,7 +354,7 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
           ? 'Ready to wrap up'
           : 'Call active — your turn'
         : 'Ready to call'
-      : currentStep.label;
+      : engineMode === 'checking' ? 'Checking voice availability...' : currentStep.label;
 
   const callHasStarted = isPlaying || transcriptLines.some((l) => l.speaker !== 'system');
 
@@ -432,11 +441,11 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
             </div>
 
             <div>
-              <span className="text-xs font-semibold text-text-primary block">
+              <span role="status" aria-live="polite" className="text-lg font-semibold text-text-primary block">
                 {stateLabel}
               </span>
               <span className="text-[11px] text-text-muted">
-                {engineMode === 'live' ? 'Real Sarvam + Groq voice pipeline' : engineMode === 'checking' ? 'Checking voice engine status…' : 'Deterministic voice state machine'}
+                {engineMode === 'live' ? 'Live conversation - microphone and speaker' : engineMode === 'checking' ? 'Checking voice engine status…' : 'Demo - scripted qualification walkthrough'}
               </span>
             </div>
           </div>
@@ -469,7 +478,7 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
 
             {engineMode === 'live' && callHasStarted && !isHumanEscalated && (
               <>
-                {!isRecording && !isProcessingTurn && (
+                {!isRecording && !isProcessingTurn && !isSpeaking && (
                   <Button
                     variant="evidence"
                     size="md"
@@ -588,7 +597,7 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
         <div className="flex items-center justify-between border-b border-border-hairline pb-3">
           <h4 className="text-xs font-semibold text-text-primary flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-brand" />
-            Live Voice Transcript Stream
+            {engineMode === 'live' ? 'Live conversation transcript' : 'Demo conversation transcript'}
           </h4>
           <span className="num-mono text-[11px] text-text-muted">
             {transcriptLines.length} utterances recorded
@@ -620,7 +629,7 @@ export const VoiceCallSimulator: React.FC<VoiceCallSimulatorProps> = ({
                   </span>
                   <span className="num-mono text-text-muted">{line.timestamp}</span>
                 </div>
-                <p className="text-text-secondary leading-relaxed">{line.text}</p>
+                <p className="demo-caption text-sm text-text-primary leading-relaxed">{line.text}</p>
                 {line.isObjection && (
                   <span className="inline-block mt-1 text-[10px] font-medium text-warning bg-warning-tint px-1.5 py-0.5 rounded-ctrl border border-warning/20">
                     Objection Detected

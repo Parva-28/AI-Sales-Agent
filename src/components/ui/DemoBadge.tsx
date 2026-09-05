@@ -1,5 +1,6 @@
 import React from 'react';
 import { ShieldAlert } from 'lucide-react';
+import { Badge } from './Badge';
 
 export interface DemoBadgeProps {
   label?: string;
@@ -11,12 +12,12 @@ export const DemoBadge: React.FC<DemoBadgeProps> = ({
   tooltipText = "Synthetic benchmark record generated for Futurrizon hackathon demonstration. Not live platform data."
 }) => {
   return (
-    <span
-      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-text-secondary bg-canvas border border-border-hairline rounded-ctrl cursor-help select-none"
+    <Badge variant="muted" size="sm"
+      icon={<ShieldAlert className="w-3 h-3" />}
+      className="cursor-help select-none"
       title={tooltipText}
     >
-      <ShieldAlert className="w-3 h-3 text-text-muted" />
       <span className="num-mono tracking-tight">{label}</span>
-    </span>
+    </Badge>
   );
 };

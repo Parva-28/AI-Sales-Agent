@@ -197,20 +197,22 @@ export const VERTICAL_ANCHOR = {
 
 
 export const COLOR_TOKENS = {
-  canvas: "#F6F7FB",
+  canvas: "#F4F6FA",
   surface: "#FFFFFF",
-  border: "#E2E5EE",
-  textPrimary: "#12172B",
-  textSecondary: "#5B6178",
-  textMuted: "#8A90A6",
-  brand: "#2F4B9E",
-  brandHover: "#24397C",
-  brandTint: "#EAEEFA",
-  evidence: "#0E7C86",
-  success: "#1E8E5A",
-  successTint: "#E7F6EE",
-  warning: "#B7791F",
-  warningTint: "#FBF2E1",
-  danger: "#C0392B",
-  dangerTint: "#FBEAE8"
+  darknav: "#0B0F19",
+  border: "#EBF0F6",
+  textPrimary: "#0F172A",
+  textSecondary: "#475569",
+  textMuted: "#64748B",
+  brand: "#2563EB",
+  brandHover: "#1D4ED8",
+  brandTint: "#EFF6FF",
+  evidence: "#0D9488",
+  evidenceTint: "#F0FDFA",
+  success: "#047857",
+  successTint: "#ECFDF5",
+  warning: "#B45309",
+  warningTint: "#FFFBEB",
+  danger: "#DC2626",
+  dangerTint: "#FEF2F2"
 };

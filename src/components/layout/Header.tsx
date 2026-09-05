@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Search, Bell, Compass, SlidersHorizontal } from 'lucide-react';
+import { Search, Bell, Compass, SlidersHorizontal, Presentation, Minimize2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { ScenarioControllerModal } from './ScenarioControllerModal';
 import { authAdapter } from '../../services/authAdapter';
@@ -11,7 +11,7 @@ const ROLE_BADGE_LABEL: Record<string, string> = {
   admin: 'Admin'
 };
 
-export const Header: React.FC = () => {
+export const Header: React.FC<{ presentation: boolean; onTogglePresentation: () => void }> = ({ presentation, onTogglePresentation }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchQuery, setSearchQuery] = useState('');
@@ -48,7 +48,7 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="h-16 bg-white/90 backdrop-blur-md border-b border-slate-100 px-6 flex items-center justify-between sticky top-0 z-20 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      <header className="min-h-16 py-3 bg-surface/95 backdrop-blur-md border-b border-border-hairline px-4 sm:px-6 flex flex-wrap gap-3 items-center justify-between sticky top-0 z-20 shadow-xs">
         {/* Title & Page Context */}
         <div className="flex items-center gap-3">
           <div>
@@ -72,7 +72,12 @@ export const Header: React.FC = () => {
         {/* Action Controls */}
         <div className="flex items-center gap-3">
           {/* Global Search Pill matching screenshot */}
-          <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
+          <Button variant={presentation ? 'brand' : 'outline'} size="sm" onClick={onTogglePresentation}
+            aria-pressed={presentation} title={presentation ? 'Exit presentation mode (Esc)' : 'Hide navigation and enlarge content for recording'}
+            leftIcon={presentation ? <Minimize2 className="w-4 h-4" /> : <Presentation className="w-4 h-4" />}>
+            {presentation ? 'Exit presentation' : 'Present'}
+          </Button>
+          <form onSubmit={handleSearchSubmit} className={`relative ${presentation ? 'hidden' : 'hidden 2xl:block'}`}>
             <input
               type="text"
               placeholder="Search anything..."
@@ -90,7 +95,7 @@ export const Header: React.FC = () => {
             leftIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-brand" />}
             onClick={() => setIsScenarioModalOpen(true)}
             title="Open Demo Scenario Controller"
-            className="text-xs font-semibold rounded-xl bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs"
+            className={`${presentation ? 'hidden' : ''} text-xs font-semibold rounded-xl bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs`}
           >
             Demo Scenario
           </Button>
@@ -108,7 +113,7 @@ export const Header: React.FC = () => {
 
           {/* Notification Bell */}
           <button
-            className="relative w-9 h-9 flex items-center justify-center text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-all shadow-xs cursor-pointer"
+            className={`${presentation ? 'hidden' : 'hidden xl:flex'} relative w-9 h-9 items-center justify-center text-text-secondary hover:text-text-primary bg-surface hover:bg-canvas border border-border-hairline rounded-xl transition-all shadow-xs cursor-pointer`}
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />

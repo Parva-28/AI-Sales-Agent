@@ -64,12 +64,12 @@ export const OverviewPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Vibrant Stat Cards matching the exact colors, squircles, and curves from screenshot */}
+      {/* Sales metrics using the shared brand and status palette */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Card 1: Purple Squircle */}
+        {/* Discovered opportunities */}
         <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
           <div className="flex items-center justify-between">
-            <div className="w-11 h-11 rounded-2xl bg-[#7C3AED] text-white flex items-center justify-center shadow-md shadow-purple-500/25">
+            <div className="w-11 h-11 rounded-2xl bg-brand text-white flex items-center justify-center shadow-md shadow-brand/20">
               <Compass className="w-5 h-5" />
             </div>
             <div className="bg-slate-100 text-slate-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
@@ -78,7 +78,7 @@ export const OverviewPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+            <span className="text-xs font-semibold text-text-muted block tracking-wide">
               Total Opportunities Discovered
             </span>
             <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
@@ -87,19 +87,19 @@ export const OverviewPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 2: Orange Squircle */}
+        {/* Buying intent */}
         <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
           <div className="flex items-center justify-between">
-            <div className="w-11 h-11 rounded-2xl bg-[#EA580C] text-white flex items-center justify-center shadow-md shadow-orange-500/25">
+            <div className="w-11 h-11 rounded-2xl bg-evidence text-white flex items-center justify-center shadow-md shadow-evidence/20">
               <TrendingUp className="w-5 h-5" />
             </div>
-            <div className="bg-orange-50 text-orange-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+            <div className="bg-evidence-tint text-evidence font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
               <span>2.1%</span>
               <span className="text-[10px]">▲</span>
             </div>
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+            <span className="text-xs font-semibold text-text-muted block tracking-wide">
               High-Intent Leads (Fit ≥ 80)
             </span>
             <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
@@ -108,19 +108,19 @@ export const OverviewPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 3: Cyan/Sky Squircle */}
+        {/* Outreach readiness */}
         <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
           <div className="flex items-center justify-between">
-            <div className="w-11 h-11 rounded-2xl bg-[#0284C7] text-white flex items-center justify-center shadow-md shadow-sky-500/25">
+            <div className="w-11 h-11 rounded-2xl bg-brand text-white flex items-center justify-center shadow-md shadow-brand/20">
               <UserCheck className="w-5 h-5" />
             </div>
-            <div className="bg-sky-50 text-sky-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+            <div className="bg-brand-tint text-brand font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
               <span>6</span>
               <span className="text-[10px]">▲</span>
             </div>
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+            <span className="text-xs font-semibold text-text-muted block tracking-wide">
               Active Outreach Accounts
             </span>
             <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
@@ -129,18 +129,18 @@ export const OverviewPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 4: Rose Squircle */}
+        {/* Qualification outcomes */}
         <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
           <div className="flex items-center justify-between">
-            <div className="w-11 h-11 rounded-2xl bg-[#E11D48] text-white flex items-center justify-center shadow-md shadow-rose-500/25">
+            <div className="w-11 h-11 rounded-2xl bg-success text-white flex items-center justify-center shadow-md shadow-success/20">
               <CalendarCheck className="w-5 h-5" />
             </div>
-            <div className="bg-rose-50 text-rose-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+            <div className="bg-success-tint text-success font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
               <span>Ready</span>
             </div>
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+            <span className="text-xs font-semibold text-text-muted block tracking-wide">
               Voice Qualified Demos
             </span>
             <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
@@ -152,9 +152,9 @@ export const OverviewPage: React.FC = () => {
 
       {/* Golden Path Journey Card with Smooth Curves */}
       <div className="p-6 bg-white border border-slate-100/90 rounded-3xl shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] flex flex-col md:flex-row items-start md:items-center justify-between gap-5 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-br from-purple-100/40 via-blue-50/20 to-transparent rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-br from-brand-tint via-evidence-tint/20 to-transparent rounded-full blur-2xl pointer-events-none" />
         <div className="flex items-start gap-4 z-10">
-          <div className="w-12 h-12 rounded-2xl bg-[#7C3AED] text-white flex items-center justify-center font-bold shrink-0 shadow-md shadow-purple-500/25">
+          <div className="w-12 h-12 rounded-2xl bg-brand text-white flex items-center justify-center font-bold shrink-0 shadow-md shadow-brand/20">
             <Sparkles className="w-6 h-6" />
           </div>
           <div className="space-y-1">
@@ -162,7 +162,7 @@ export const OverviewPage: React.FC = () => {
               <h2 className="text-base font-bold text-slate-900 tracking-tight">
                 Golden Path Demo Journey
               </h2>
-              <span className="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200/60 rounded-full px-2.5 py-0.5">
+              <span className="text-[11px] font-bold bg-brand-tint text-brand border border-brand/20 rounded-full px-2.5 py-0.5">
                 SharePoint & M365 Anchor
               </span>
             </div>
@@ -253,11 +253,11 @@ export const OverviewPage: React.FC = () => {
                       <p className="text-xs text-slate-500 truncate">
                         {lead.title}
                       </p>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                      <div className="flex items-center gap-1.5 text-xs text-text-muted">
                         <Building className="w-3 h-3 shrink-0" />
                         <span className="font-semibold text-slate-700 truncate">{lead.company.name}</span>
                         <span>•</span>
-                        <span className="text-slate-400">{lead.company.location}</span>
+                        <span className="text-text-muted">{lead.company.location}</span>
                       </div>
                     </div>
                   </div>
@@ -270,7 +270,7 @@ export const OverviewPage: React.FC = () => {
                         <span className="num-mono text-base font-black text-teal-600">
                           {lead.opportunityFit.total}
                         </span>
-                        <span className="num-mono text-xs text-slate-400">/100</span>
+                        <span className="num-mono text-xs text-text-muted">/100</span>
                       </div>
                       <span className="text-[11px] font-medium text-slate-500 block">
                         {lead.opportunityFit.label || 'High Intent'}
@@ -296,11 +296,11 @@ export const OverviewPage: React.FC = () => {
           {/* Top Priority Outreach Card */}
           <div className="bg-white border border-slate-100/90 rounded-3xl p-6 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+              <span className="text-xs font-bold text-text-muted uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-brand" />
                 Priority Outreach Action
               </span>
-              <span className="text-[11px] font-bold bg-purple-50 text-purple-700 rounded-full px-2.5 py-0.5">
+              <span className="text-[11px] font-bold bg-brand-tint text-brand rounded-full px-2.5 py-0.5">
                 High Intent
               </span>
             </div>
@@ -322,7 +322,7 @@ export const OverviewPage: React.FC = () => {
                 </div>
                 <div className="flex justify-between text-slate-500">
                   <span>Contact Readiness:</span>
-                  <span className="font-bold text-emerald-600">Verified (95%)</span>
+                  <span className="font-bold text-success">Verified (95%)</span>
                 </div>
               </div>
 
@@ -353,11 +353,11 @@ export const OverviewPage: React.FC = () => {
           {/* Recent AI Voice Outcome Card */}
           <div className="bg-white border border-slate-100/90 rounded-3xl p-6 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                <PhoneCall className="w-3.5 h-3.5 text-emerald-600" />
+              <h4 className="text-xs font-bold text-text-muted uppercase tracking-wider flex items-center gap-1.5">
+                <PhoneCall className="w-3.5 h-3.5 text-success" />
                 Recent AI Voice Outcome
               </h4>
-              <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 rounded-full px-2.5 py-0.5">
+              <span className="text-[11px] font-bold bg-success-tint text-success rounded-full px-2.5 py-0.5">
                 Qualified
               </span>
             </div>
@@ -373,8 +373,8 @@ export const OverviewPage: React.FC = () => {
                 Confirmed active requirement for SharePoint Online setup. Requested technical consultation for Thursday.
               </p>
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-xs text-slate-400 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="text-xs text-text-muted flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success" />
                   CRM Payload Ready
                 </span>
                 <button

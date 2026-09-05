@@ -3,7 +3,6 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
-import { DemoBadge } from '../components/ui/DemoBadge';
 import { Modal } from '../components/ui/Modal';
 import type { CallRecord } from '../types';
 import { apiAdapter } from '../services/apiAdapter';
@@ -50,7 +49,7 @@ export const CallOutcomePage: React.FC = () => {
         </Button>
 
         <div className="flex items-center gap-2">
-          <DemoBadge label="Voice Outcome Recorded" />
+          <Badge variant="muted" size="sm">Saved call outcome</Badge>
           <Button
             variant="outline"
             size="sm"
@@ -64,7 +63,7 @@ export const CallOutcomePage: React.FC = () => {
       </div>
 
       {/* TOP CALL OUTCOME SUMMARY CARD */}
-      <Card padding="lg" elevated className="space-y-6">
+      <Card padding="lg" elevated className="space-y-6 border-t-4 border-t-brand">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
@@ -93,10 +92,21 @@ export const CallOutcomePage: React.FC = () => {
               variant="brand"
               size="md"
               leftIcon={<Calendar className="w-4 h-4" />}
-              onClick={() => navigate('/dashboard')}
+              onClick={() => setIsCrmModalOpen(true)}
             >
-              Confirm Thursday Discovery Meeting
+              Review handoff payload
             </Button>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div className="rounded-ctrl bg-evidence-tint border border-evidence/20 p-5 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-evidence">Supporting evidence</p>
+            <p className="text-sm text-text-primary leading-relaxed">{call.next_best_action_reasoning}</p>
+          </div>
+          <div className="rounded-ctrl bg-brand-tint border border-brand/20 p-5 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand">Next action</p>
+            <p className="text-sm font-semibold text-text-primary leading-relaxed">{call.next_best_action}</p>
           </div>
         </div>
 
@@ -189,7 +199,7 @@ export const CallOutcomePage: React.FC = () => {
                     </span>
                     <span className="num-mono text-text-muted">{line.timestamp}</span>
                   </div>
-                  <p className="text-text-secondary leading-relaxed">{line.text}</p>
+                  <p className="demo-caption text-sm text-text-primary leading-relaxed">{line.text}</p>
                 </div>
               ))}
             </div>

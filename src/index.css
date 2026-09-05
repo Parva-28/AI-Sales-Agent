@@ -35,5 +35,30 @@
   outline: none;
 }
 .focus-ring:focus-visible {
-  box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #2F4B9E;
+  @apply ring-2 ring-brand ring-offset-2 ring-offset-surface;
+}
+
+/* Recording-friendly type sizes, scoped to the optional presentation view. */
+.presentation-mode main :is(.text-xs, .text-\[10px\], .text-\[11px\]) {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.presentation-mode main .text-sm {
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.presentation-mode main :is(h1, h2).text-base {
+  font-size: 1.5rem;
+  line-height: 1.35;
+}
+.presentation-mode main .demo-caption {
+  font-size: 1.25rem;
+  line-height: 1.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
