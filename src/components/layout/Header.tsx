@@ -2,8 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Search, Bell, Compass, SlidersHorizontal } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { Badge } from '../ui/Badge';
-import { DemoBadge } from '../ui/DemoBadge';
 import { ScenarioControllerModal } from './ScenarioControllerModal';
 import { authAdapter } from '../../services/authAdapter';
 
@@ -50,37 +48,39 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="h-16 bg-surface border-b border-border-hairline px-6 flex items-center justify-between sticky top-0 z-20">
+      <header className="h-16 bg-white/90 backdrop-blur-md border-b border-slate-100 px-6 flex items-center justify-between sticky top-0 z-20 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
         {/* Title & Page Context */}
         <div className="flex items-center gap-3">
           <div>
-            <h1 className="text-base font-semibold text-text-primary tracking-tight leading-none">
+            <h1 className="text-base font-bold text-slate-900 tracking-tight leading-none">
               {currentInfo.title}
             </h1>
-            <p className="text-xs text-text-secondary mt-0.5 hidden sm:block">
+            <p className="text-xs text-slate-500 mt-0.5 hidden sm:block">
               {currentInfo.desc}
             </p>
           </div>
-          <DemoBadge label="Hackathon Prototype" />
+          <span className="hidden lg:inline-flex items-center text-[11px] font-semibold bg-slate-100 text-slate-700 rounded-full px-2.5 py-0.5">
+            Hackathon Prototype
+          </span>
           {currentRole && (
-            <Badge variant="outline" size="sm">
-              {ROLE_BADGE_LABEL[currentRole]} View
-            </Badge>
+            <span className="hidden sm:inline-flex items-center text-[11px] font-semibold bg-blue-50 text-blue-700 rounded-full px-2.5 py-0.5">
+              {ROLE_BADGE_LABEL[currentRole]}
+            </span>
           )}
         </div>
 
         {/* Action Controls */}
         <div className="flex items-center gap-3">
-          {/* Global Search */}
+          {/* Global Search Pill matching screenshot */}
           <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
-            <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search leads, companies..."
+              placeholder="Search anything..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 text-xs bg-canvas border border-border-hairline rounded-ctrl w-56 text-text-primary placeholder:text-text-muted focus-ring transition-all"
+              className="pl-4 pr-9 py-2 text-xs bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200/80 rounded-full w-60 text-slate-800 placeholder:text-slate-400 focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all shadow-xs"
             />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           </form>
 
           {/* Scenario Switcher Trigger */}
@@ -90,7 +90,7 @@ export const Header: React.FC = () => {
             leftIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-brand" />}
             onClick={() => setIsScenarioModalOpen(true)}
             title="Open Demo Scenario Controller"
-            className="text-xs font-medium"
+            className="text-xs font-semibold rounded-xl bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs"
           >
             Demo Scenario
           </Button>
@@ -101,18 +101,18 @@ export const Header: React.FC = () => {
             size="sm"
             leftIcon={<Compass className="w-3.5 h-3.5" />}
             onClick={() => navigate('/discover')}
-            className="text-xs font-medium"
+            className="text-xs font-semibold rounded-xl bg-brand text-white shadow-sm"
           >
             Run Discovery
           </Button>
 
           {/* Notification Bell */}
           <button
-            className="relative p-2 text-text-secondary hover:text-text-primary hover:bg-canvas rounded-ctrl transition-colors focus-ring cursor-pointer"
+            className="relative w-9 h-9 flex items-center justify-center text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-all shadow-xs cursor-pointer"
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-evidence rounded-full ring-2 ring-surface" />
+            <span className="absolute top-2 right-2 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white" />
           </button>
         </div>
       </header>

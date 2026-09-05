@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { Badge } from '../components/ui/Badge';
-import { LeadTable } from '../components/leads/LeadTable';
-import { ScoreDrawer } from '../components/leads/ScoreDrawer';
+import { StatusPill } from '../components/ui/StatusPill';
+import { LeadQuickViewDrawer } from '../components/leads/LeadQuickViewDrawer';
 import type { OverviewMetrics, Lead } from '../types';
 import { apiAdapter } from '../services/apiAdapter';
 import {
@@ -12,14 +10,19 @@ import {
   PhoneCall,
   Sparkles,
   ArrowRight,
-  AlertTriangle
+  Building,
+  CheckCircle2,
+  ChevronRight,
+  TrendingUp,
+  UserCheck,
+  CalendarCheck
 } from 'lucide-react';
 
 export const OverviewPage: React.FC = () => {
   const navigate = useNavigate();
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [selectedDrawerLead, setSelectedDrawerLead] = useState<Lead | null>(null);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -35,201 +38,365 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Prominent Hackathon Golden Path Banner */}
-      <div className="p-5 bg-brand-tint border border-brand/25 rounded-card flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-ctrl bg-brand text-white flex items-center justify-center font-bold shrink-0">
-            <Sparkles className="w-5 h-5" />
+      {/* Top Header Command Title & Export/Action Buttons matching screenshot */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+            Financial & Sales Command
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Welcome back, Jordan. Your active buying-intent pipeline is up <strong className="text-slate-800">14.2%</strong> this quarter.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            onClick={() => navigate('/leads')}
+            className="px-4 py-2 bg-white border border-slate-200/80 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-xl shadow-xs transition-all cursor-pointer"
+          >
+            Export CSV
+          </button>
+          <button
+            onClick={() => navigate('/discover')}
+            className="px-4 py-2 bg-white border border-slate-200/80 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-xl shadow-xs transition-all cursor-pointer"
+          >
+            Share Insights
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Vibrant Stat Cards matching the exact colors, squircles, and curves from screenshot */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {/* Card 1: Purple Squircle */}
+        <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-[#7C3AED] text-white flex items-center justify-center shadow-md shadow-purple-500/25">
+              <Compass className="w-5 h-5" />
+            </div>
+            <div className="bg-slate-100 text-slate-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+              <span>12.4%</span>
+              <span className="text-[10px]">▲</span>
+            </div>
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-text-primary">
-                Golden Path Hackathon Demo Sequence
-              </h2>
-              <Badge variant="evidence" size="sm">
-                5-Min Video Ready
-              </Badge>
+            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+              Total Opportunities Discovered
+            </span>
+            <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
+              {metrics?.opportunities_discovered || 20}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 2: Orange Squircle */}
+        <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-[#EA580C] text-white flex items-center justify-center shadow-md shadow-orange-500/25">
+              <TrendingUp className="w-5 h-5" />
             </div>
-            <p className="text-xs text-text-secondary mt-0.5 max-w-2xl leading-relaxed">
-              Target Vertical: <strong>SharePoint Online & Microsoft 365 Partner</strong>. Top lead{' '}
-              <strong>Northstar Operations (Elena Carter)</strong> has an explicit high-intent requirement score of{' '}
-              <span className="num-mono font-bold text-evidence">92/100</span>.
+            <div className="bg-orange-50 text-orange-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+              <span>2.1%</span>
+              <span className="text-[10px]">▲</span>
+            </div>
+          </div>
+          <div>
+            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+              High-Intent Leads (Fit ≥ 80)
+            </span>
+            <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
+              {metrics?.high_intent_leads || 12} Leads
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: Cyan/Sky Squircle */}
+        <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-[#0284C7] text-white flex items-center justify-center shadow-md shadow-sky-500/25">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <div className="bg-sky-50 text-sky-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+              <span>6</span>
+              <span className="text-[10px]">▲</span>
+            </div>
+          </div>
+          <div>
+            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+              Active Outreach Accounts
+            </span>
+            <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
+              {metrics?.contact_ready || 17} Verified
+            </span>
+          </div>
+        </div>
+
+        {/* Card 4: Rose Squircle */}
+        <div className="bg-white border border-slate-100/90 rounded-3xl p-5 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] hover:shadow-[0_8px_30px_-4px_rgba(15,23,42,0.07)] transition-all space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-[#E11D48] text-white flex items-center justify-center shadow-md shadow-rose-500/25">
+              <CalendarCheck className="w-5 h-5" />
+            </div>
+            <div className="bg-rose-50 text-rose-700 font-bold text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 num-mono">
+              <span>Ready</span>
+            </div>
+          </div>
+          <div>
+            <span className="text-xs font-semibold text-slate-400 block tracking-wide">
+              Voice Qualified Demos
+            </span>
+            <span className="text-2xl font-black text-slate-900 num-mono tracking-tight mt-0.5 block">
+              {metrics?.qualified_calls || 2} Scheduled
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Golden Path Journey Card with Smooth Curves */}
+      <div className="p-6 bg-white border border-slate-100/90 rounded-3xl shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] flex flex-col md:flex-row items-start md:items-center justify-between gap-5 relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-br from-purple-100/40 via-blue-50/20 to-transparent rounded-full blur-2xl pointer-events-none" />
+        <div className="flex items-start gap-4 z-10">
+          <div className="w-12 h-12 rounded-2xl bg-[#7C3AED] text-white flex items-center justify-center font-bold shrink-0 shadow-md shadow-purple-500/25">
+            <Sparkles className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base font-bold text-slate-900 tracking-tight">
+                Golden Path Demo Journey
+              </h2>
+              <span className="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200/60 rounded-full px-2.5 py-0.5">
+                SharePoint & M365 Anchor
+              </span>
+            </div>
+            <p className="text-sm text-slate-500 max-w-2xl leading-relaxed">
+              Top opportunity <strong className="text-slate-900 font-semibold">Elena Carter (Northstar Operations)</strong> has an explicit buying-intent score of{' '}
+              <span className="num-mono font-bold text-teal-600 text-base">92/100</span>.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0 w-full md:w-auto z-10">
           <Button
             variant="brand"
             size="md"
             rightIcon={<ArrowRight className="w-4 h-4" />}
-            onClick={() => navigate(topLead ? `/leads/${topLead.id}` : '/discover')}
+            onClick={() => (topLead ? setSelectedLead(topLead) : navigate('/discover'))}
+            className="w-full md:w-auto rounded-xl font-bold shadow-sm"
           >
-            Continue Demo Journey
+            Inspect Top Lead
+          </Button>
+          <Button
+            variant="outline"
+            size="md"
+            onClick={() => navigate('/campaigns')}
+            className="w-full md:w-auto rounded-xl font-bold bg-white border-slate-200 text-slate-800 hover:bg-slate-50"
+          >
+            Launch AI Call
           </Button>
         </div>
       </div>
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card padding="sm" className="space-y-1">
-          <span className="text-[11px] font-medium text-text-secondary uppercase tracking-wider block">
-            Opportunities Discovered
-          </span>
-          <div className="flex items-baseline justify-between">
-            <span className="num-mono text-2xl font-bold text-text-primary">
-              {metrics?.opportunities_discovered || 20}
-            </span>
-            <Badge variant="muted" size="sm">20 Scanned</Badge>
-          </div>
-        </Card>
-
-        <Card padding="sm" className="space-y-1">
-          <span className="text-[11px] font-medium text-text-secondary uppercase tracking-wider block">
-            High-Intent Leads
-          </span>
-          <div className="flex items-baseline justify-between">
-            <span className="num-mono text-2xl font-bold text-evidence">
-              {metrics?.high_intent_leads || 5}
-            </span>
-            <Badge variant="evidence" size="sm">Fit ≥ 80</Badge>
-          </div>
-        </Card>
-
-        <Card padding="sm" className="space-y-1">
-          <span className="text-[11px] font-medium text-text-secondary uppercase tracking-wider block">
-            Contact Ready
-          </span>
-          <div className="flex items-baseline justify-between">
-            <span className="num-mono text-2xl font-bold text-brand">
-              {metrics?.contact_ready || 4}
-            </span>
-            <Badge variant="brand" size="sm">Verified</Badge>
-          </div>
-        </Card>
-
-        <Card padding="sm" className="space-y-1">
-          <span className="text-[11px] font-medium text-text-secondary uppercase tracking-wider block">
-            Qualified Calls
-          </span>
-          <div className="flex items-baseline justify-between">
-            <span className="num-mono text-2xl font-bold text-success">
-              {metrics?.qualified_calls || 1}
-            </span>
-            <Badge variant="success" size="sm">1 Completed</Badge>
-          </div>
-        </Card>
-
-        <Card padding="sm" className="space-y-1">
-          <span className="text-[11px] font-medium text-text-secondary uppercase tracking-wider block">
-            Recommended Meetings
-          </span>
-          <div className="flex items-baseline justify-between">
-            <span className="num-mono text-2xl font-bold text-text-primary">
-              {metrics?.meetings_recommended || 1}
-            </span>
-            <Badge variant="success" size="sm">Thursday</Badge>
-          </div>
-        </Card>
-      </div>
-
-      {/* Main Grid: Priority Action Card & Funnel Summary */}
+      {/* Main Grid: Priority Opportunities (Left) + Focused Sidebars (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column: Priority Opportunities */}
+        {/* Left 2 Cols: Priority Opportunities */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pb-1">
             <div>
-              <h3 className="text-base font-semibold text-text-primary tracking-tight">
+              <h3 className="text-base font-bold text-slate-900 tracking-tight">
                 Priority Opportunities Requiring Action
               </h3>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Top leads ranked by evidence-backed Opportunity Fit
+              <p className="text-xs text-slate-500 mt-0.5">
+                Top prospects ranked by AI Opportunity Fit · Click any person to inspect complete intelligence
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
+            <button
               onClick={() => navigate('/leads')}
-              rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-              className="text-xs"
+              className="text-xs font-semibold text-brand hover:text-brand-hover flex items-center gap-1 cursor-pointer transition-colors"
             >
-              View All {leads.length} Leads
-            </Button>
+              Full Database <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
 
-          <LeadTable
-            leads={leads}
-            onOpenDrawer={(lead) => setSelectedDrawerLead(lead)}
-          />
+          {/* Clean, Non-Congested Leads List Card Container with Smooth Curves */}
+          <div className="bg-white border border-slate-100/90 rounded-3xl p-3 divide-y divide-slate-100 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] overflow-hidden">
+            {leads.map((lead) => {
+              const isTop = lead.id === 'lead_001';
+              const initials = lead.name
+                .split(' ')
+                .map((n) => n[0])
+                .join('')
+                .substring(0, 2)
+                .toUpperCase();
+
+              return (
+                <div
+                  key={lead.id}
+                  onClick={() => setSelectedLead(lead)}
+                  className={`p-4 rounded-2xl transition-all duration-150 cursor-pointer hover:bg-slate-50/80 group flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    isTop ? 'bg-blue-50/30' : ''
+                  }`}
+                >
+                  {/* Person & Company Identity */}
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-800 font-bold flex items-center justify-center text-sm shrink-0 group-hover:bg-brand group-hover:text-white transition-all shadow-xs">
+                      {initials}
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 group-hover:text-brand transition-colors">
+                          {lead.name}
+                        </span>
+                        {isTop && (
+                          <span className="text-[10px] font-bold bg-blue-100 text-blue-800 rounded-full px-2 py-0.5">
+                            Golden Path
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">
+                        {lead.title}
+                      </p>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                        <Building className="w-3 h-3 shrink-0" />
+                        <span className="font-semibold text-slate-700 truncate">{lead.company.name}</span>
+                        <span>•</span>
+                        <span className="text-slate-400">{lead.company.location}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Score & Status & Inspect Trigger */}
+                  <div className="flex items-center gap-4 shrink-0 sm:self-center justify-between sm:justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-100">
+                    {/* Opportunity Fit Score */}
+                    <div className="text-right">
+                      <div className="flex items-baseline gap-1 justify-end">
+                        <span className="num-mono text-base font-black text-teal-600">
+                          {lead.opportunityFit.total}
+                        </span>
+                        <span className="num-mono text-xs text-slate-400">/100</span>
+                      </div>
+                      <span className="text-[11px] font-medium text-slate-500 block">
+                        {lead.opportunityFit.label || 'High Intent'}
+                      </span>
+                    </div>
+
+                    {/* Status Pill */}
+                    <StatusPill status={lead.status} />
+
+                    {/* Open Drawer CTA */}
+                    <div className="w-8 h-8 rounded-xl bg-slate-100 group-hover:bg-brand group-hover:text-white text-slate-500 flex items-center justify-center transition-all shrink-0">
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Right Column: Intent Bottleneck & Voice Agent Status */}
-        <div className="space-y-6">
-          {/* Bottleneck Alert */}
-          <Card padding="md" className="space-y-3 bg-canvas border-border-hairline">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
-              <h4 className="text-xs font-semibold text-text-primary">
-                3 High-Intent Leads Require Review
-              </h4>
-            </div>
-            <p className="text-xs text-text-secondary leading-relaxed">
-              Proactive leads for SharePoint Online migration are ready in campaign queue.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full text-xs"
-              onClick={() => navigate('/discover')}
-              leftIcon={<Compass className="w-3.5 h-3.5 text-brand" />}
-            >
-              Run AI Discovery Scan
-            </Button>
-          </Card>
-
-          {/* Recent AI Voice Outcomes */}
-          <Card padding="md" className="space-y-3">
-            <div className="flex items-center justify-between border-b border-border-hairline pb-2.5">
-              <h4 className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
-                <PhoneCall className="w-3.5 h-3.5 text-brand" />
-                Recent AI Voice Outcome
-              </h4>
-              <Badge variant="success" size="sm">Qualified</Badge>
+        {/* Right 1 Col: Key Actions & Recent Autonomous Call */}
+        <div className="space-y-5">
+          {/* Top Priority Outreach Card */}
+          <div className="bg-white border border-slate-100/90 rounded-3xl p-6 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                Priority Outreach Action
+              </span>
+              <span className="text-[11px] font-bold bg-purple-50 text-purple-700 rounded-full px-2.5 py-0.5">
+                High Intent
+              </span>
             </div>
 
             <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between font-semibold text-text-primary">
-                <span>Elena Carter (Northstar Operations)</span>
-                <span className="num-mono text-[11px] text-text-muted">2m 14s</span>
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-bold text-slate-900">
+                  Elena Carter · Northstar Operations
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Explicit RFP for SharePoint Online migration & M365 setup.
+                </p>
               </div>
-              <p className="text-text-secondary text-[11px] leading-relaxed">
-                Confirmed active requirement for SharePoint Online setup. Requested technical consultation for Thursday.
-              </p>
-              <div className="pt-2 flex items-center justify-between">
-                <span className="text-[10px] text-text-muted">CRM-Ready Payload Generated</span>
+
+              <div className="p-3.5 bg-slate-50 border border-slate-100 rounded-2xl space-y-1.5 text-xs">
+                <div className="flex justify-between text-slate-500">
+                  <span>Direct Phone:</span>
+                  <span className="font-semibold text-slate-900">+1 (206) 555-0182</span>
+                </div>
+                <div className="flex justify-between text-slate-500">
+                  <span>Contact Readiness:</span>
+                  <span className="font-bold text-emerald-600">Verified (95%)</span>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center gap-2">
                 <Button
-                  variant="ghost"
+                  variant="brand"
                   size="sm"
-                  onClick={() => navigate('/calls/call_001')}
-                  className="text-xs text-brand p-0 hover:bg-transparent"
+                  leftIcon={<PhoneCall className="w-3.5 h-3.5" />}
+                  onClick={() => navigate('/campaigns')}
+                  className="flex-1 text-xs font-bold rounded-xl shadow-sm"
                 >
-                  View Transcript & Action →
+                  Launch Voice Call
                 </Button>
+                {topLead && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedLead(topLead)}
+                    className="text-xs font-semibold rounded-xl bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  >
+                    Inspect File
+                  </Button>
+                )}
               </div>
             </div>
-          </Card>
+          </div>
+
+          {/* Recent AI Voice Outcome Card */}
+          <div className="bg-white border border-slate-100/90 rounded-3xl p-6 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.04)] space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <PhoneCall className="w-3.5 h-3.5 text-emerald-600" />
+                Recent AI Voice Outcome
+              </h4>
+              <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 rounded-full px-2.5 py-0.5">
+                Qualified
+              </span>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between font-semibold text-slate-900">
+                <span className="text-sm font-bold">Elena Carter (Northstar)</span>
+                <span className="num-mono text-xs text-slate-500 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200/60">
+                  2m 14s
+                </span>
+              </div>
+              <p className="text-slate-500 text-xs leading-relaxed">
+                Confirmed active requirement for SharePoint Online setup. Requested technical consultation for Thursday.
+              </p>
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-xs text-slate-400 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  CRM Payload Ready
+                </span>
+                <button
+                  onClick={() => navigate('/calls/call_001')}
+                  className="text-xs text-brand hover:text-brand-hover font-bold cursor-pointer transition-colors"
+                >
+                  View Transcript →
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Score Breakdown Drawer */}
-      {selectedDrawerLead && (
-        <ScoreDrawer
-          isOpen={!!selectedDrawerLead}
-          onClose={() => setSelectedDrawerLead(null)}
-          lead={selectedDrawerLead}
-          onStartCampaign={() => navigate(`/leads/${selectedDrawerLead.id}`)}
-        />
-      )}
+      {/* Comprehensive Prospect Detail Drawer ("after selecting a particular person detail we can know him more") */}
+      <LeadQuickViewDrawer
+        isOpen={!!selectedLead}
+        onClose={() => setSelectedLead(null)}
+        lead={selectedLead}
+        onLaunchCall={() => navigate('/campaigns')}
+        onViewFullProfile={(lead) => navigate(`/leads/${lead.id}`)}
+      />
     </div>
   );
 };

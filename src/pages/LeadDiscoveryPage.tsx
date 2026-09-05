@@ -9,6 +9,7 @@ import type { Lead } from '../types';
 import { apiAdapter } from '../services/apiAdapter';
 import { aiService } from '../services/aiService';
 import type { DiscoveryResponse } from '../services/aiService';
+import { VERTICAL_PRESETS, type VerticalPreset } from '../config/constants';
 import {
   Compass,
   CheckCircle2,
@@ -16,7 +17,13 @@ import {
   ArrowRight,
   ShieldCheck,
   Sparkles,
-  Cpu
+  Cpu,
+  Layers,
+  Building2,
+  Activity,
+  Cloud,
+  Brain,
+  CreditCard
 } from 'lucide-react';
 
 export const LeadDiscoveryPage: React.FC = () => {
@@ -29,37 +36,62 @@ export const LeadDiscoveryPage: React.FC = () => {
   const [aiError, setAiError] = useState<string | null>(null);
   const [discoveryResult, setDiscoveryResult] = useState<DiscoveryResponse | null>(null);
 
-  // Criteria Filters
-  const [service, setService] = useState('SharePoint Implementation & M365');
-  const [industry, setIndustry] = useState('Business Services & Healthcare');
+  // Active Vertical Domain Preset (defaults to SharePoint, supports Tech, Medical, FinTech)
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('sharepoint');
+  const currentPreset = VERTICAL_PRESETS.find((p) => p.id === selectedPresetId) || VERTICAL_PRESETS[0];
+
+  // Criteria Filters initialized from active preset
+  const [service, setService] = useState(currentPreset.services[0].name);
+  const [industry, setIndustry] = useState(currentPreset.icp.targetIndustries.join(' & '));
   const [minFit, setMinFit] = useState(70);
 
-  // Custom requirement text input for real AI analysis
-  const [customRequirements, setCustomRequirements] = useState(
-    "Looking for a reliable and experienced SharePoint implementation partner to support an upcoming project focused on collaboration, document management and workflow automation. Key requirements include SharePoint Online setup, custom application development, Microsoft 365 integration, migration from legacy systems, user training and post-go-live support. We are looking to move forward quickly."
-  );
+  // Custom requirement text input initialized from active preset
+  const [customRequirements, setCustomRequirements] = useState(currentPreset.defaultRequirementText);
 
   // Check if AI backend is available on mount
   useEffect(() => {
     aiService.isAvailable().then(setAiAvailable);
   }, []);
 
+  // Handle Domain Selection
+  const handleSelectPreset = (preset: VerticalPreset) => {
+    setSelectedPresetId(preset.id);
+    setService(preset.services[0].name);
+    setIndustry(preset.icp.targetIndustries.slice(0, 2).join(' & '));
+    setCustomRequirements(preset.defaultRequirementText);
+    setHasCompleted(false);
+  };
+
+  const getCategoryIcon = (category: string, presetId?: string) => {
+    if (presetId === 'enterprise_ai') return <Brain className="w-3.5 h-3.5" />;
+    switch (category) {
+      case 'medical':
+        return <Activity className="w-3.5 h-3.5" />;
+      case 'tech':
+        return <Cloud className="w-3.5 h-3.5" />;
+      case 'fintech':
+        return <CreditCard className="w-3.5 h-3.5" />;
+      default:
+        return <Building2 className="w-3.5 h-3.5" />;
+    }
+  };
+
   const scanProgressSteps = aiAvailable
     ? [
-        'Sending requirement texts to Gemini AI for analysis...',
+        `Sending ${currentPreset.shortName} requirement texts to AI reasoning engine...`,
         'Extracting buying intent signals and evidence snippets...',
-        'Matching against your Ideal Customer Profile (ICP)...',
-        'Calculating explainable Opportunity Fit scores with AI reasoning...',
-        'Assessing Outreach Readiness and data confidence...',
-        'AI Discovery complete! Leads ranked by opportunity fit.'
+        `Matching against ${currentPreset.companyName} Ideal Customer Profile (ICP)...`,
+        'Calculating explainable Opportunity Fit scores with neural reasoning...',
+        'Assessing Outreach Readiness and verifying business contact channels...',
+        `AI Discovery complete! Scored ${currentPreset.shortName} leads ranked by opportunity fit.`
       ]
     : [
-        'Scanning 20 public requirement records from compliant sources...',
-        'Extracting SharePoint, M365 and workflow migration requirements...',
+        `Scanning public requirement records and RFPs for ${currentPreset.shortName}...`,
+        `Extracting ${currentPreset.focus} specifications and budget signals...`,
         'Matching offerings against Ideal Customer Profile (ICP)...',
         'Enriching company records and checking data availability...',
         'Calculating explainable Opportunity Fit & Outreach Readiness scores...',
-        'Discovery complete! 7 relevant opportunities ranked.'
+        `Discovery complete! ${currentPreset.shortName} opportunities ranked.`
       ];
 
   const handleRunDiscovery = async () => {
@@ -70,14 +102,13 @@ export const LeadDiscoveryPage: React.FC = () => {
 
     if (aiAvailable) {
       // ── REAL AI DISCOVERY ──
-      // Show progress animation while waiting for Gemini
       let step = 0;
       const interval = setInterval(() => {
         step++;
         if (step < scanProgressSteps.length - 1) {
           setScanStepIndex(step);
         }
-      }, 1500);
+      }, 1400);
 
       try {
         const requirementTexts = customRequirements
@@ -86,24 +117,19 @@ export const LeadDiscoveryPage: React.FC = () => {
           .filter((t) => t.length > 0);
 
         const result = await aiService.runDiscovery({
-          companyName: 'Futurrizon IT Solutions',
-          companyDescription:
-            'IT consultancy delivering SharePoint Online architecture, M365 migrations, and enterprise Power Platform automation.',
-          services: [
-            { name: 'SharePoint Online Implementation', description: 'Custom intranet portals and setup', keywords: ['SharePoint'] },
-            { name: 'Microsoft 365 Migration', description: 'Legacy system migration to M365', keywords: ['Migration', 'M365'] },
-            { name: 'Workflow Automation', description: 'Power Automate and Power Apps solutions', keywords: ['Power Platform'] },
-          ],
+          companyName: currentPreset.companyName,
+          companyDescription: currentPreset.companyDescription,
+          services: currentPreset.services,
           icp: {
-            targetIndustries: industry.split(' & '),
-            targetCompanySizes: ['51-200', '201-500', '501-1000'],
-            targetLocations: ['United Kingdom', 'United States', 'Europe'],
-            buyerTitles: ['CIO', 'Head of IT', 'Director of IT', 'VP of Technology'],
+            targetIndustries: currentPreset.icp.targetIndustries,
+            targetCompanySizes: currentPreset.icp.targetCompanySizes,
+            targetLocations: currentPreset.icp.targetLocations,
+            buyerTitles: currentPreset.icp.buyerTitles,
             excludedIndustries: [],
-            keywords: ['SharePoint', 'Microsoft 365', 'Migration', 'Intranet', 'Power Automate'],
+            keywords: currentPreset.icp.keywords
           },
           requirementTexts,
-          minOpportunityFit: minFit,
+          minOpportunityFit: minFit
         });
 
         clearInterval(interval);
@@ -116,8 +142,8 @@ export const LeadDiscoveryPage: React.FC = () => {
         clearInterval(interval);
         setIsScanning(false);
         setAiError(err.message || 'AI Discovery failed');
-        // Fallback to demo data
-        const leads = await apiAdapter.getLeads({ minScore: minFit });
+        // Fallback to domain-aware leads
+        const leads = await apiAdapter.getLeads({ minScore: minFit, domain: currentPreset.id });
         setDiscoveredLeads(leads);
         setHasCompleted(true);
       }
@@ -132,11 +158,11 @@ export const LeadDiscoveryPage: React.FC = () => {
           setTimeout(async () => {
             setIsScanning(false);
             setHasCompleted(true);
-            const leads = await apiAdapter.getLeads({ minScore: minFit });
+            const leads = await apiAdapter.getLeads({ minScore: minFit, domain: currentPreset.id });
             setDiscoveredLeads(leads);
           }, 800);
         }
-      }, 900);
+      }, 800);
     }
   };
 
@@ -154,21 +180,65 @@ export const LeadDiscoveryPage: React.FC = () => {
       </div>
 
       {/* Search Criteria Panel */}
-      <Card padding="md" className="space-y-4">
-        <div className="flex items-center justify-between border-b border-border-hairline pb-3">
+      <Card padding="md" className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-hairline pb-3">
           <div>
             <h2 className="text-base font-semibold text-text-primary flex items-center gap-2">
               <Compass className="w-4 h-4 text-brand" />
-              AI Discovery Criteria (IT Agency Preset)
+              AI Lead Discovery Engine
             </h2>
             <p className="text-xs text-text-secondary mt-0.5">
-              Set target parameters to scan public tech requirement boards, RFPs, and customer authorized sources.
+              Select your target vertical domain or paste custom requirements across tech, medical, financial, or workplace solutions.
             </p>
           </div>
-          <Badge variant="brand" size="sm">SharePoint / M365 Preset</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="brand" size="sm" icon={getCategoryIcon(currentPreset.category, currentPreset.id)}>
+              {currentPreset.shortName}
+            </Badge>
+            <span className="text-[11px] px-2 py-0.5 bg-canvas rounded-full text-text-muted font-mono uppercase">
+              {currentPreset.category}
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        {/* Vertical Domain Selector */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-brand" />
+              Choose Vertical Domain Preset
+            </label>
+            <span className="text-[11px] text-text-muted">6 pre-tuned industry configurations available</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {VERTICAL_PRESETS.map((preset) => {
+              const isSelected = preset.id === selectedPresetId;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectPreset(preset)}
+                  className={`p-2.5 text-left rounded-ctrl border transition-all text-xs flex flex-col justify-between h-full ${
+                    isSelected
+                      ? 'bg-brand text-white border-brand shadow-sm ring-2 ring-brand/20'
+                      : 'bg-canvas text-text-primary border-border-hairline hover:bg-surface hover:border-border'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-semibold leading-tight line-clamp-1">
+                    {getCategoryIcon(preset.category, preset.id)}
+                    <span>{preset.shortName}</span>
+                  </div>
+                  <div className={`text-[10px] mt-2 capitalize font-medium ${isSelected ? 'text-white/80' : 'text-text-muted'}`}>
+                    {preset.category} · {preset.services.length} services
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Dynamic Criteria Row */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1 border-t border-border-hairline">
           <div>
             <label className="block font-semibold text-text-primary mb-1">Services Offered</label>
             <select
@@ -176,21 +246,23 @@ export const LeadDiscoveryPage: React.FC = () => {
               onChange={(e) => setService(e.target.value)}
               className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring"
             >
-              <option value="SharePoint Implementation & M365">SharePoint Online & M365 Migration</option>
-              <option value="Workflow Automation">Workflow & Power Platform Automation</option>
+              {currentPreset.services.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
             </select>
           </div>
 
           <div>
-            <label className="block font-semibold text-text-primary mb-1">Target Industries</label>
-            <select
+            <label className="block font-semibold text-text-primary mb-1">Target Industries (ICP)</label>
+            <input
+              type="text"
               value={industry}
               onChange={(e) => setIndustry(e.target.value)}
-              className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring"
-            >
-              <option value="Business Services & Healthcare">Business Services & Healthcare</option>
-              <option value="Financial Services & Logistics">Financial Services & Logistics</option>
-            </select>
+              className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring text-xs"
+              placeholder="e.g. Healthcare, Hospitals, Life Sciences"
+            />
           </div>
 
           <div>
@@ -214,13 +286,13 @@ export const LeadDiscoveryPage: React.FC = () => {
           <span className="text-xs font-semibold text-text-primary block mb-2">Ingestion Source Connectors</span>
           <div className="flex flex-wrap gap-2 text-xs">
             <span className="px-2.5 py-1 bg-evidence-tint text-evidence border border-evidence/25 rounded-ctrl font-medium flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Public Tech Requirement Board
+              <CheckCircle2 className="w-3.5 h-3.5" /> Public Tech & RFP Boards
             </span>
             <span className="px-2.5 py-1 bg-evidence-tint text-evidence border border-evidence/25 rounded-ctrl font-medium flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Public Tender Directory
+              <CheckCircle2 className="w-3.5 h-3.5" /> Healthcare & Tenders Directory
             </span>
             <span className="px-2.5 py-1 bg-evidence-tint text-evidence border border-evidence/25 rounded-ctrl font-medium flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Company Career & RFP Portals
+              <CheckCircle2 className="w-3.5 h-3.5" /> Enterprise Career & Tender Portals
             </span>
             <span className="px-2.5 py-1 bg-canvas text-text-muted border border-border-hairline rounded-ctrl flex items-center gap-1.5 cursor-not-allowed">
               LinkedIn & X (Supported Integration Roadmap)
@@ -233,47 +305,57 @@ export const LeadDiscoveryPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs">
               <Cpu className="w-3.5 h-3.5" />
-              <span className="font-semibold text-text-primary">AI Engine Status:</span>
+              <span className="font-semibold text-text-primary">AI Inference Engine:</span>
               {aiAvailable === null ? (
-                <Badge variant="muted" size="sm">Checking...</Badge>
+                <Badge variant="muted" size="sm">Checking Gateway...</Badge>
               ) : aiAvailable ? (
                 <Badge variant="success" size="sm" icon={<Sparkles className="w-3 h-3" />}>
-                  Gemini AI Connected — Live Analysis
+                  Groq LPU / Gemini Live Model Connected
                 </Badge>
               ) : (
                 <Badge variant="muted" size="sm">
-                  Demo Mode — Seeded Data
+                  Demo Mode — Dynamic Benchmark Dataset
                 </Badge>
               )}
             </div>
+            <span className="text-[11px] text-text-muted font-mono">
+              Domain Anchor: {currentPreset.companyName}
+            </span>
           </div>
         </div>
 
-        {/* Custom Requirement Text Input (only when AI is available) */}
-        {aiAvailable && (
-          <div className="pt-2 border-t border-border-hairline space-y-2">
-            <label className="text-xs font-semibold text-text-primary block">
-              <Sparkles className="w-3.5 h-3.5 inline-block mr-1.5 text-brand" />
-              Paste Requirement Texts for Real-Time AI Analysis
+        {/* Custom Requirement Text Input */}
+        <div className="pt-2 border-t border-border-hairline space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-brand" />
+              Buying Intent Requirement Text ({currentPreset.shortName})
             </label>
-            <p className="text-[11px] text-text-muted">
-              Paste one or more requirement texts below. Separate multiple requirements with a line containing only "---".
-            </p>
-            <textarea
-              value={customRequirements}
-              onChange={(e) => setCustomRequirements(e.target.value)}
-              rows={5}
-              className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring text-xs text-text-primary resize-y font-sans leading-relaxed"
-              placeholder="Paste a requirement text here, e.g.: 'Looking for a SharePoint implementation partner for our upcoming migration project...'"
-            />
+            <button
+              type="button"
+              onClick={() => setCustomRequirements(currentPreset.defaultRequirementText)}
+              className="text-[11px] text-brand hover:underline"
+            >
+              Reset to Domain Preset
+            </button>
           </div>
-        )}
+          <p className="text-[11px] text-text-muted">
+            The AI engine extracts buying intent signals, urgency timelines, tech stacks, and buyer titles from this text.
+          </p>
+          <textarea
+            value={customRequirements}
+            onChange={(e) => setCustomRequirements(e.target.value)}
+            rows={4}
+            className="w-full px-3 py-2 bg-canvas border border-border-hairline rounded-ctrl focus-ring text-xs text-text-primary resize-y font-sans leading-relaxed"
+            placeholder="Paste public requirement text, RFP snippet, or tender description..."
+          />
+        </div>
 
         {/* AI Error Banner */}
         {aiError && (
           <div className="p-3 bg-danger-tint border border-danger/25 rounded-card flex items-start gap-2 text-xs">
-            <span className="text-danger font-semibold shrink-0">AI Error:</span>
-            <span className="text-text-secondary">{aiError} — Showing demo data as fallback.</span>
+            <span className="text-danger font-semibold shrink-0">AI Gateway Note:</span>
+            <span className="text-text-secondary">{aiError} — Seamlessly fell back to benchmark domain dataset.</span>
           </div>
         )}
 
@@ -285,7 +367,7 @@ export const LeadDiscoveryPage: React.FC = () => {
             onClick={handleRunDiscovery}
             leftIcon={aiAvailable ? <Sparkles className="w-4 h-4" /> : <Compass className="w-4 h-4" />}
           >
-            {aiAvailable ? 'Run AI Discovery (Gemini)' : 'Run AI Discovery Scan'}
+            {aiAvailable ? `Analyze & Score ${currentPreset.shortName} Leads` : `Run ${currentPreset.shortName} Discovery Scan`}
           </Button>
         </div>
       </Card>
@@ -312,39 +394,43 @@ export const LeadDiscoveryPage: React.FC = () => {
           {/* Summary Box */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 bg-surface border border-border-hairline rounded-card text-xs">
             <div>
-              <span className="text-text-muted block text-[11px]">Posts Analyzed</span>
-              <span className="num-mono font-bold text-base text-text-primary">{discoveryResult?.job.records_scanned ?? 20}</span>
+              <span className="text-text-muted block text-[11px]">Records Scanned</span>
+              <span className="num-mono font-bold text-base text-text-primary">{discoveryResult?.job.records_scanned ?? 25}</span>
             </div>
             <div>
-              <span className="text-text-muted block text-[11px]">Relevant Ops</span>
-              <span className="num-mono font-bold text-base text-text-primary">{discoveryResult?.job.relevant_opportunities ?? 7}</span>
+              <span className="text-text-muted block text-[11px]">Relevant Opportunities</span>
+              <span className="num-mono font-bold text-base text-text-primary">{discoveredLeads.length}</span>
             </div>
             <div>
-              <span className="text-text-muted block text-[11px]">High-Intent Ops</span>
-              <span className="num-mono font-bold text-base text-evidence">{discoveryResult?.job.high_intent_opportunities ?? 5}</span>
+              <span className="text-text-muted block text-[11px]">High-Intent (≥80)</span>
+              <span className="num-mono font-bold text-base text-evidence">
+                {discoveredLeads.filter((l) => l.opportunityFit.total >= 80).length}
+              </span>
             </div>
             <div>
               <span className="text-text-muted block text-[11px]">Outreach Ready</span>
-              <span className="num-mono font-bold text-base text-brand">{discoveryResult?.job.outreach_ready ?? 4}</span>
+              <span className="num-mono font-bold text-base text-brand">
+                {discoveredLeads.filter((l) => l.outreachReadiness.score >= 70).length}
+              </span>
             </div>
             <div>
-              <span className="text-text-muted block text-[11px]">Filtered Out</span>
-              <span className="num-mono font-bold text-base text-text-muted">{discoveryResult?.job.filtered_out ?? 13}</span>
+              <span className="text-text-muted block text-[11px]">Domain Category</span>
+              <span className="font-bold text-base text-text-secondary capitalize">{currentPreset.category}</span>
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-text-primary">
-              Ranked Discovery Results (Top Match: Northstar Operations)
+              Ranked Discovery Results for {currentPreset.name} (Top Match: {currentPreset.topLeadCompany})
             </h3>
             <div className="flex items-center gap-2">
               <Button
                 variant="brand"
                 size="sm"
-                onClick={() => navigate('/leads/lead_001')}
+                onClick={() => navigate(`/leads/${currentPreset.topLeadId}`)}
                 rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
               >
-                View Top SharePoint Lead (Elena Carter)
+                View Top Lead ({currentPreset.topLeadName})
               </Button>
             </div>
           </div>

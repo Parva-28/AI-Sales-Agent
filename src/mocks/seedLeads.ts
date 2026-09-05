@@ -747,5 +747,392 @@ export const INITIAL_LEADS: Lead[] = [
     isDuplicate: true,
     duplicateOfId: "lead_002",
     demo_data: true
+  },
+
+  // 18. TOP HEALTHCARE IT LEAD (Medical Domain Anchor - St. Jude Regional Health)
+  {
+    id: "lead_med_01",
+    name: "Dr. Aris Thorne",
+    title: "Chief Medical Information Officer",
+    company: {
+      name: "St. Jude Regional Health System",
+      website: "https://stjude-regionalhealth.example",
+      industry: "Healthcare & Life Sciences",
+      companySize: "1001-5000",
+      location: "Boston, MA, USA",
+      headquarters: "Boston, MA",
+      techStack: ["Epic Systems", "Cerner EMR", "HL7 FHIR APIs", "AWS Healthcare"],
+      hiringSignal: "Hiring 4 Clinical Systems Analysts & Integration Architects",
+      fundingSignal: "Annual Operating Revenue $840M"
+    },
+    email: "a.thorne@stjude-regionalhealth.example",
+    phone: "+1 (617) 555-0182",
+    linkedinProfile: "https://linkedin.com/in/aristhorne-cmio",
+    sourcePlatform: "Healthcare RFP & Tender Board",
+    originalRequirementUrl: "https://healthtenders.example/rfp/stjude-ehr-modernization",
+    discoveryDate: "2026-09-02",
+    requirementText:
+      "RFP Issued: Urgent health system clinical workflow modernization. Seeking certified healthcare IT partner to build bidirectional FHIR and HL7 integration between our Epic Systems EHR and clinical analytics portal under strict HIPAA and HITECH compliance. Must sign BAA and complete security audit within 60 days.",
+    evidenceSnippets: [
+      "Urgent health system clinical workflow modernization",
+      "Bidirectional FHIR and HL7 integration",
+      "Epic Systems EHR and clinical analytics portal",
+      "Strict HIPAA and HITECH compliance",
+      "Must sign BAA and complete audit within 60 days"
+    ],
+    opportunityFit: {
+      buyingIntent: 35,
+      icpMatch: 29,
+      urgency: 18,
+      freshness: 14,
+      total: 96,
+      label: "Excellent Fit",
+      confidence: 0.96
+    },
+    outreachReadiness: {
+      score: 95,
+      business_email_available: true,
+      business_phone_verified: true,
+      source_messaging_available: true,
+      timezone_identified: true
+    },
+    dataConfidence: "high",
+    status: "contact_ready",
+    demo_data: true,
+    recommendedApproach: {
+      openingMessage:
+        "Hello Dr. Thorne, I saw St. Jude Regional Health's RFP regarding your Epic Systems FHIR and HL7 integration project. We specialize in accredited clinical health data pipelines and pre-audited HIPAA BAA compliant architectures.",
+      suggestedQuestions: [
+        "What is your target go-live date for the bidirectional FHIR analytics bridge?",
+        "Are there specific clinical department workflows (e.g. Oncology, Radiology) prioritized in Phase 1?",
+        "Would a 25-minute technical architecture review this Thursday fit your clinical schedule?"
+      ],
+      likelyObjections: [
+        "Compliance team requires rigorous BAA and SOC 2 Type II validation.",
+        "Clinical staff change management concerns during EHR bridge cutover."
+      ],
+      nextAction: "Deliver HIPAA BAA compliance scope document and schedule technical scoping session.",
+      bestContactTime: "8:30 AM - 11:30 AM EST"
+    },
+    marketIntelligence: {
+      techStack: ["Epic Systems EHR", "FHIR APIs", "HL7 v2/v3", "AWS GovCloud"],
+      currentNeed: "Epic Systems Bidirectional FHIR Bridge & HIPAA Cloud",
+      hiringSignal: "Recruiting Clinical Informatics Director",
+      fundingSignal: "Board Allocated Capital $400k-$650k",
+      competitorInsight: [
+        "Incumbent healthcare MSP struggled with complex custom FHIR mappings"
+      ],
+      lastVerifiedDate: "2026-09-02"
+    }
+  },
+
+  // 19. TOP CLOUD & DEVOPS LEAD (Tech Domain Anchor - CloudScale Systems)
+  {
+    id: "lead_tech_01",
+    name: "Alex Rivera",
+    title: "VP of Cloud Infrastructure",
+    company: {
+      name: "CloudScale Systems",
+      website: "https://cloudscalesystems.example",
+      industry: "Technology & SaaS",
+      companySize: "501-1000",
+      location: "San Francisco, CA, USA",
+      headquarters: "San Francisco, CA",
+      techStack: ["AWS EKS", "Kubernetes", "Terraform", "Docker", "Datadog"],
+      hiringSignal: "Recruiting 6 Principal Site Reliability Engineers",
+      fundingSignal: "Series D $70M (2025)"
+    },
+    email: "alex.rivera@cloudscalesystems.example",
+    phone: "+1 (415) 555-9014",
+    linkedinProfile: "https://linkedin.com/in/alexrivera-cloud",
+    sourcePlatform: "Public Tech Forum / Cloud Advisory Feed",
+    originalRequirementUrl: "https://techforum.example/posts/cloudscale-eks-migration",
+    discoveryDate: "2026-09-02",
+    requirementText:
+      "Seeking an enterprise Cloud Architecture partner to lead our migration from legacy on-premises VMware data centers to AWS EKS with Terraform Infrastructure-as-Code. Must implement automated multi-region failover, Zero-Trust networking, and SOC 2 Type II audit logging across 45 microservices.",
+    evidenceSnippets: [
+      "Migration from legacy on-premises VMware data centers",
+      "AWS EKS with Terraform Infrastructure-as-Code",
+      "Automated multi-region failover",
+      "Zero-Trust networking",
+      "SOC 2 Type II audit logging across 45 microservices"
+    ],
+    opportunityFit: {
+      buyingIntent: 34,
+      icpMatch: 29,
+      urgency: 17,
+      freshness: 14,
+      total: 94,
+      label: "Excellent Fit",
+      confidence: 0.95
+    },
+    outreachReadiness: {
+      score: 95,
+      business_email_available: true,
+      business_phone_verified: true,
+      source_messaging_available: true,
+      timezone_identified: true
+    },
+    dataConfidence: "high",
+    status: "contact_ready",
+    demo_data: true,
+    recommendedApproach: {
+      openingMessage:
+        "Hi Alex, I noticed CloudScale Systems is planning an enterprise migration from on-prem VMware to AWS EKS with Terraform. We specialize in zero-downtime multi-region Kubernetes migrations and SOC 2 hardened architectures.",
+      suggestedQuestions: [
+        "What is your target cutover timeline across the 45 microservices?",
+        "Are you utilizing Istio or Linkerd for your service mesh architecture?",
+        "Would a 30-minute infrastructure scope review this week work for your team?"
+      ],
+      likelyObjections: [
+        "Must guarantee zero-downtime cutover during live production transactions.",
+        "Comparing proposals against AWS Professional Services."
+      ],
+      nextAction: "Deliver 1-page EKS migration and disaster recovery playbook.",
+      bestContactTime: "10:00 AM - 2:00 PM PST"
+    },
+    marketIntelligence: {
+      techStack: ["AWS EKS", "Terraform", "Kubernetes", "VMware vSphere"],
+      currentNeed: "AWS EKS Multi-Region Migration & Zero-Trust Infrastructure",
+      hiringSignal: "Rapid SRE hiring spree in Q3",
+      fundingSignal: "Series D Capital Allocated $300k-$500k",
+      competitorInsight: [
+        "Evaluated AWS ProServe but seeking specialized hands-on partner with lower overhead"
+      ],
+      lastVerifiedDate: "2026-09-02"
+    }
+  },
+
+  // 20. TOP ENTERPRISE AI LEAD (Tech Domain Anchor - Apex Neural Technologies)
+  {
+    id: "lead_tech_02",
+    name: "Dr. Maya Lin",
+    title: "Chief Artificial Intelligence Officer",
+    company: {
+      name: "Apex Neural Technologies",
+      website: "https://apexneural.example",
+      industry: "Enterprise AI & Machine Learning",
+      companySize: "201-500",
+      location: "Seattle, WA, USA",
+      headquarters: "Seattle, WA",
+      techStack: ["Python", "PyTorch", "vLLM", "Pinecone", "Snowflake", "Groq LPU"],
+      hiringSignal: "Hiring 3 Research Engineers & Agentic Systems Specialists",
+      fundingSignal: "Series B $32M (Verified 2025)"
+    },
+    email: "m.lin@apexneural.example",
+    phone: "+1 (206) 555-7731",
+    linkedinProfile: "https://linkedin.com/in/mayalin-ai",
+    sourcePlatform: "Public AI Engineering Community",
+    originalRequirementUrl: "https://ai-network.example/posts/enterprise-rag-consultancy",
+    discoveryDate: "2026-09-03",
+    requirementText:
+      "Looking for an applied AI consultancy to build an enterprise-grade agentic knowledge assistant integrated with our proprietary PostgreSQL and Snowflake data lake. Key requirements include sub-200ms latency, high retrieval precision with rerankers, guardrail filtering, and audit logging for sensitive customer records.",
+    evidenceSnippets: [
+      "Enterprise-grade agentic knowledge assistant",
+      "Integrated with PostgreSQL and Snowflake data lake",
+      "Sub-200ms latency",
+      "High retrieval precision with rerankers",
+      "Guardrail filtering and audit logging"
+    ],
+    opportunityFit: {
+      buyingIntent: 35,
+      icpMatch: 28,
+      urgency: 18,
+      freshness: 14,
+      total: 95,
+      label: "Excellent Fit",
+      confidence: 0.96
+    },
+    outreachReadiness: {
+      score: 92,
+      business_email_available: true,
+      business_phone_verified: true,
+      source_messaging_available: true,
+      timezone_identified: true
+    },
+    dataConfidence: "high",
+    status: "contact_ready",
+    demo_data: true,
+    recommendedApproach: {
+      openingMessage:
+        "Hi Dr. Lin, I saw your requirement regarding an enterprise agentic assistant over Snowflake and Postgres. We specialize in sub-200ms high-precision RAG pipelines, fine-tuned agentic workflows, and Groq LPU accelerated inference.",
+      suggestedQuestions: [
+        "What is your target throughput and concurrent user concurrency?",
+        "Are you planning on-premise VPC inference or managed model endpoints?",
+        "Would a 20-minute technical architecture demonstration fit your schedule this week?"
+      ],
+      likelyObjections: [
+        "Data governance and hallucinations risk in production.",
+        "Latency constraints on complex multi-step reasoning agents."
+      ],
+      nextAction: "Demonstrate high-throughput sub-200ms RAG benchmark demo.",
+      bestContactTime: "11:00 AM - 3:00 PM PST"
+    },
+    marketIntelligence: {
+      techStack: ["Snowflake", "PostgreSQL", "vLLM", "Pinecone Vector DB"],
+      currentNeed: "High-Performance Agentic RAG Pipeline with Strict Governance",
+      hiringSignal: "Recruiting Applied AI Researchers",
+      fundingSignal: "Series B Growth Budget $200k-$400k",
+      competitorInsight: [
+        "Evaluated LangChain prototypes; needing hardened production-grade architecture"
+      ],
+      lastVerifiedDate: "2026-09-03"
+    }
+  },
+
+  // 21. TOP MEDTECH / DEVICES LEAD (Medical Domain Anchor - BioPulse Diagnostics)
+  {
+    id: "lead_med_02",
+    name: "Sarah Jenkins",
+    title: "VP of Medical Software & Regulatory",
+    company: {
+      name: "BioPulse Diagnostics",
+      website: "https://biopulsediagnostics.example",
+      industry: "MedTech & Devices",
+      companySize: "101-500",
+      location: "San Diego, CA, USA",
+      headquarters: "San Diego, CA",
+      techStack: ["Embedded C++", "Bluetooth Low Energy", "AWS IoT Core", "IEC 62304"],
+      hiringSignal: "Recruiting Regulatory Software QA Lead",
+      fundingSignal: "Series B $28M (2025)"
+    },
+    email: "s.jenkins@biopulsediagnostics.example",
+    phone: "+1 (858) 555-4420",
+    linkedinProfile: "https://linkedin.com/in/sarahjenkins-medtech",
+    sourcePlatform: "MedTech RFP Feed",
+    originalRequirementUrl: "https://medtechboard.example/rfp/biopulse-telemetry",
+    discoveryDate: "2026-09-02",
+    requirementText:
+      "RFP: Seeking an accredited medical software engineering firm to develop cloud telemetry firmware update and real-time patient vital sign streaming for a wearable cardiac monitor. Solution must strictly comply with FDA 21 CFR Part 11, IEC 62304 Class B, and ISO 13485 requirements.",
+    evidenceSnippets: [
+      "Cloud telemetry firmware update",
+      "Real-time patient vital sign streaming",
+      "Wearable cardiac monitor",
+      "FDA 21 CFR Part 11",
+      "IEC 62304 Class B and ISO 13485"
+    ],
+    opportunityFit: {
+      buyingIntent: 33,
+      icpMatch: 28,
+      urgency: 16,
+      freshness: 14,
+      total: 91,
+      label: "Excellent Fit",
+      confidence: 0.94
+    },
+    outreachReadiness: {
+      score: 90,
+      business_email_available: true,
+      business_phone_verified: true,
+      source_messaging_available: true,
+      timezone_identified: true
+    },
+    dataConfidence: "high",
+    status: "contact_ready",
+    demo_data: true,
+    recommendedApproach: {
+      openingMessage:
+        "Hello Sarah, I noticed BioPulse's requirement for IEC 62304 and FDA 21 CFR Part 11 compliant cardiac telemetry. We specialize in IoMT device architectures with full regulatory clearance traceability.",
+      suggestedQuestions: [
+        "What is your target FDA 510(k) submission timeline?",
+        "Are there specific Bluetooth Low Energy gateway protocols in scope?",
+        "Would a 25-minute regulatory engineering consult this week fit your schedule?"
+      ],
+      likelyObjections: [
+        "Strict audit trails and verification & validation (V&V) deliverables required.",
+        "Fixed-price contract preference with milestone gates."
+      ],
+      nextAction: "Send IEC 62304 compliance credentials and audit verification sample.",
+      bestContactTime: "9:00 AM - 1:00 PM PST"
+    },
+    marketIntelligence: {
+      techStack: ["AWS IoT", "Bluetooth LE", "IEC 62304 Software", "FDA 21 CFR Part 11"],
+      currentNeed: "FDA-Compliant Cardiac Telemetry Pipeline & Firmware Over-the-Air",
+      hiringSignal: "Expanding Medical Software Testing Team",
+      fundingSignal: "Series B Commercialization Allocation $250k-$400k",
+      competitorInsight: [
+        "Previous firmware agency failed FDA Class B documentation audit"
+      ],
+      lastVerifiedDate: "2026-09-02"
+    }
+  },
+
+  // 22. TOP FINTECH / BANKING LEAD (FinTech Domain Anchor - Horizon Financial Global)
+  {
+    id: "lead_fin_01",
+    name: "Vikram Malhotra",
+    title: "Head of Core Banking Architecture",
+    company: {
+      name: "Horizon Financial Global",
+      website: "https://horizonfinancial.example",
+      industry: "Financial Services & Banking",
+      companySize: "1001-5000",
+      location: "New York, NY, USA",
+      headquarters: "New York, NY",
+      techStack: ["Kafka", "Java Spring Boot", "PostgreSQL", "FedNow Rails", "PCI-DSS"],
+      hiringSignal: "Hiring 5 Senior Payment Engineers & Core Ledger Specialists",
+      fundingSignal: "Assets Under Custody $14B"
+    },
+    email: "v.malhotra@horizonfinancial.example",
+    phone: "+1 (212) 555-8833",
+    linkedinProfile: "https://linkedin.com/in/vikrammalhotra-fintech",
+    sourcePlatform: "Public Banking Technology RFP Portal",
+    originalRequirementUrl: "https://bankingtech.example/rfp/horizon-core-ledger",
+    discoveryDate: "2026-09-02",
+    requirementText:
+      "RFP: Modernizing our retail banking core transaction ledger to a real-time event-driven microservices architecture. Requirements include full ISO 20022 messaging compliance, FedNow real-time rails integration, sub-30ms authorization latency, and PCI-DSS Level 1 certified tokenization.",
+    evidenceSnippets: [
+      "Modernizing retail banking core transaction ledger",
+      "Real-time event-driven microservices architecture",
+      "Full ISO 20022 messaging compliance",
+      "FedNow real-time rails integration",
+      "Sub-30ms authorization latency",
+      "PCI-DSS Level 1 certified tokenization"
+    ],
+    opportunityFit: {
+      buyingIntent: 34,
+      icpMatch: 28,
+      urgency: 17,
+      freshness: 14,
+      total: 93,
+      label: "Excellent Fit",
+      confidence: 0.95
+    },
+    outreachReadiness: {
+      score: 95,
+      business_email_available: true,
+      business_phone_verified: true,
+      source_messaging_available: true,
+      timezone_identified: true
+    },
+    dataConfidence: "high",
+    status: "contact_ready",
+    demo_data: true,
+    recommendedApproach: {
+      openingMessage:
+        "Hi Vikram, I saw Horizon Financial's core ledger modernization RFP for ISO 20022 and FedNow integration. We specialize in high-throughput, low-latency financial event streams with PCI-DSS Level 1 certification.",
+      suggestedQuestions: [
+        "What is your target TPS (transactions per second) during peak settlement windows?",
+        "Are you deploying on private cloud VPC or hybrid mainframe infrastructure?",
+        "Would a 30-minute architecture review this Thursday fit your schedule?"
+      ],
+      likelyObjections: [
+        "Rigorous financial regulatory compliance and disaster recovery SLAs.",
+        "Integration complexity with legacy core accounting mainframes."
+      ],
+      nextAction: "Provide ISO 20022 payment orchestration architecture whitepaper.",
+      bestContactTime: "9:30 AM - 1:30 PM EST"
+    },
+    marketIntelligence: {
+      techStack: ["Apache Kafka", "Java Spring Boot", "ISO 20022 Rails", "PCI-DSS Level 1"],
+      currentNeed: "ISO 20022 Event-Driven Real-Time Banking Ledger Migration",
+      hiringSignal: "Recruiting High-Throughput Distributed Systems Engineers",
+      fundingSignal: "Modernization Budget Approved $500k-$1M",
+      competitorInsight: [
+        "Evaluated legacy vendor but rejected due to high licensing and slow deployment"
+      ],
+      lastVerifiedDate: "2026-09-02"
+    }
   }
 ];
+

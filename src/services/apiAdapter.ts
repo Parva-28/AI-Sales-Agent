@@ -3,7 +3,7 @@ import { INITIAL_LEADS } from '../mocks/seedLeads';
 import { COMPLETED_DEMO_CALL } from '../mocks/mockCalls';
 import { VERTICAL_ANCHOR } from '../config/constants';
 
-const STORAGE_KEY = 'ai_sales_agent_demo_state_v3';
+const STORAGE_KEY = 'ai_sales_agent_demo_state_v4';
 
 export interface DemoState {
   leads: Lead[];
@@ -188,7 +188,7 @@ class ApiAdapter {
     );
   }
 
-  async getLeads(filters?: { search?: string; minScore?: number; status?: string; source?: string }): Promise<Lead[]> {
+  async getLeads(filters?: { search?: string; minScore?: number; status?: string; source?: string; domain?: string }): Promise<Lead[]> {
     const state = this.getState();
     let result = [...state.leads];
 
@@ -209,6 +209,30 @@ class ApiAdapter {
     }
     if (filters?.source && filters.source !== 'all') {
       result = result.filter((l) => l.sourcePlatform === filters.source);
+    }
+    if (filters?.domain && filters.domain !== 'all') {
+      const d = filters.domain.toLowerCase();
+      result = result.filter((l) => {
+        const ind = (l.company.industry || '').toLowerCase();
+        const req = (l.requirementText || '').toLowerCase();
+        const tech = (l.company.techStack || []).map(t => t.toLowerCase()).join(' ');
+        if (d === 'medical' || d === 'healthcare') {
+          return ind.includes('health') || ind.includes('medical') || ind.includes('device') || req.includes('ehr') || req.includes('hipaa') || req.includes('fhir');
+        }
+        if (d === 'cloud' || d === 'tech') {
+          return ind.includes('tech') || ind.includes('saas') || ind.includes('cloud') || req.includes('kubernetes') || req.includes('aws') || req.includes('terraform');
+        }
+        if (d === 'ai') {
+          return ind.includes('ai') || ind.includes('machine learning') || req.includes('rag') || req.includes('llm') || tech.includes('pytorch');
+        }
+        if (d === 'fintech' || d === 'banking') {
+          return ind.includes('finan') || ind.includes('bank') || req.includes('iso 20022') || req.includes('ledger') || req.includes('payment');
+        }
+        if (d === 'sharepoint') {
+          return req.includes('sharepoint') || req.includes('m365') || req.includes('power automate');
+        }
+        return true;
+      });
     }
 
     // Sort by Opportunity Fit descending
