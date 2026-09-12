@@ -23,8 +23,8 @@ export const Card: React.FC<CardProps> = ({
   return (
     <div
       className={clsx(
-        'bg-surface border border-border-hairline rounded-card transition-all duration-150',
-        elevated ? 'shadow-elevated border-border-hairline/80' : 'shadow-none',
+        'bg-surface border border-border-hairline rounded-3xl transition-all duration-150',
+        elevated ? 'shadow-elevated' : 'shadow-card',
         paddings[padding],
         className
       )}

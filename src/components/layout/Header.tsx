@@ -32,6 +32,7 @@ export const Header: React.FC<{ presentation: boolean; onTogglePresentation: () 
     if (pathname.startsWith('/admin')) return { title: 'Platform Administration', desc: 'Tenant accounts, plan tiers, usage billing & audit log' };
     if (pathname.startsWith('/imports-exports')) return { title: 'Imports & Exports', desc: 'CSV file upload, column mapping & duplicate prevention' };
     if (pathname.startsWith('/roadmap')) return { title: 'Product Roadmap & Architecture', desc: 'Capabilities built now vs. enterprise expansion phase' };
+    if (pathname.startsWith('/pricing')) return { title: 'Proposed Commercial Model', desc: 'Illustrative pricing tiers, usage add-ons & subscription upgrades' };
     if (pathname.startsWith('/onboarding')) return { title: 'Workspace Onboarding', desc: 'Configure company profile, services & ICP parameters' };
     return { title: 'AI Sales Workspace', desc: 'Executive intelligence platform' };
   };
@@ -80,10 +81,10 @@ export const Header: React.FC<{ presentation: boolean; onTogglePresentation: () 
           <form onSubmit={handleSearchSubmit} className={`relative ${presentation ? 'hidden' : 'hidden 2xl:block'}`}>
             <input
               type="text"
-              placeholder="Search anything..."
+              placeholder="Search leads, signals, companies..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-4 pr-9 py-2 text-xs bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200/80 rounded-full w-60 text-slate-800 placeholder:text-slate-400 focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all shadow-xs"
+              className="pl-4 pr-9 py-2 text-xs bg-slate-100/70 hover:bg-slate-100 focus:bg-white border border-border-hairline rounded-full w-64 text-slate-800 placeholder:text-slate-400 focus:border-accent focus:ring-2 focus:ring-accent/15 transition-all shadow-xs"
             />
             <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
           </form>
@@ -92,21 +93,21 @@ export const Header: React.FC<{ presentation: boolean; onTogglePresentation: () 
           <Button
             variant="outline"
             size="sm"
-            leftIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-brand" />}
+            leftIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-accent" />}
             onClick={() => setIsScenarioModalOpen(true)}
             title="Open Demo Scenario Controller"
-            className={`${presentation ? 'hidden' : ''} text-xs font-semibold rounded-xl bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs`}
+            className={`${presentation ? 'hidden' : ''} text-xs font-semibold rounded-xl bg-white border-border-hairline text-slate-700 hover:bg-slate-50 shadow-xs`}
           >
             Demo Scenario
           </Button>
 
-          {/* Run AI Discovery CTA */}
+          {/* Run AI Discovery CTA - styled as OnPoint purple action button */}
           <Button
-            variant="brand"
+            variant="secondary"
             size="sm"
             leftIcon={<Compass className="w-3.5 h-3.5" />}
             onClick={() => navigate('/discover')}
-            className="text-xs font-semibold rounded-xl bg-brand text-white shadow-sm"
+            className="text-xs font-semibold rounded-xl shadow-xs"
           >
             Run Discovery
           </Button>
@@ -117,7 +118,7 @@ export const Header: React.FC<{ presentation: boolean; onTogglePresentation: () 
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-2 right-2 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white" />
+            <span className="absolute top-2 right-2 w-2 h-2 bg-brand rounded-full ring-2 ring-white shadow-xs" />
           </button>
         </div>
       </header>

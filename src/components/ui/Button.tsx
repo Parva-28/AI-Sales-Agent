@@ -22,7 +22,7 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyle =
-    'inline-flex items-center justify-center font-medium rounded-ctrl transition-all duration-150 focus-ring cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none';
+    'inline-flex items-center justify-center font-semibold rounded-xl transition-all duration-150 focus-ring cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none active:scale-[0.99]';
 
   const sizes = {
     sm: 'px-3 py-1.5 text-xs gap-1.5 h-8',
@@ -31,12 +31,12 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   const variants = {
-    brand: 'bg-brand text-white hover:bg-brand-hover active:bg-brand-hover shadow-xs',
-    secondary: 'bg-brand-tint text-brand hover:bg-brand-tint/80 border border-brand/20',
-    outline: 'bg-surface text-text-primary border border-border-hairline hover:bg-canvas hover:border-border-hairline',
-    ghost: 'bg-transparent text-text-secondary hover:bg-canvas hover:text-text-primary',
-    danger: 'bg-danger text-white hover:bg-danger/90',
-    evidence: 'bg-evidence text-white hover:bg-evidence/90 shadow-xs'
+    brand: 'bg-brand text-slate-950 hover:bg-brand-hover active:bg-brand-hover font-bold shadow-xs',
+    secondary: 'bg-accent text-white hover:bg-accent-hover active:bg-accent-hover font-semibold shadow-xs',
+    outline: 'bg-surface text-slate-800 border border-border-hairline hover:bg-slate-50/80 hover:border-slate-300/80 shadow-xs',
+    ghost: 'bg-transparent text-text-secondary hover:bg-slate-100 hover:text-text-primary',
+    danger: 'bg-coral text-white hover:bg-coral-hover font-semibold shadow-xs',
+    evidence: 'bg-evidence text-white hover:bg-evidence-hover font-semibold shadow-xs'
   };
 
   return (

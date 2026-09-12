@@ -15,30 +15,31 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({ data }) => {
     { stage: 'Qualified Calls', count: 1 }
   ];
 
-  const colors = ['#2F4B9E', '#0E7C86', '#1E8E5A', '#B7791F', '#2F4B9E'];
+  const colors = ['#8B5CF6', '#06B6D4', '#CEF500', '#10B981', '#FF6B6B'];
 
   return (
     <Card padding="md" className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-text-primary">Opportunity Conversion Funnel</h3>
+        <h3 className="text-sm font-bold text-slate-900 tracking-tight">Opportunity Conversion Funnel</h3>
         <p className="text-xs text-text-secondary">Lead conversion from raw discovery to qualified AI call outcome</p>
       </div>
 
       <div className="h-64 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-            <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#5B6178' }} />
-            <YAxis tick={{ fontSize: 11, fill: '#5B6178' }} allowDecimals={false} />
+            <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} axisLine={false} tickLine={false} />
             <Tooltip
               contentStyle={{
                 backgroundColor: '#FFFFFF',
-                borderColor: '#E2E5EE',
-                borderRadius: '6px',
+                borderColor: '#EAEFF5',
+                borderRadius: '16px',
                 fontSize: '12px',
-                color: '#12172B'
+                color: '#0F172A',
+                boxShadow: '0 4px 20px -2px rgba(15,23,42,0.08)'
               }}
             />
-            <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+            <Bar dataKey="count" radius={[8, 8, 0, 0]}>
               {chartData.map((_, index) => (
                 <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
               ))}

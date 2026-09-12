@@ -11,25 +11,25 @@ export const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
   switch (status) {
     case 'contact_ready':
       return (
-        <Badge variant="success" icon={<CheckCircle2 className="w-3 h-3" />}>
+        <Badge variant="evidence" icon={<CheckCircle2 className="w-3 h-3 text-cyan-600" />}>
           Contact Ready
         </Badge>
       );
     case 'qualified':
       return (
-        <Badge variant="success" icon={<CheckCircle2 className="w-3 h-3" />}>
+        <Badge variant="success" icon={<CheckCircle2 className="w-3 h-3 text-emerald-600" />}>
           Qualified
         </Badge>
       );
     case 'new':
       return (
-        <Badge variant="brand" icon={<Sparkles className="w-3 h-3" />}>
+        <Badge variant="brand" icon={<Sparkles className="w-3 h-3 text-lime-700" />}>
           New Lead
         </Badge>
       );
     case 'in_campaign':
       return (
-        <Badge variant="brand" icon={<PhoneCall className="w-3 h-3" />}>
+        <Badge variant="accent" icon={<PhoneCall className="w-3 h-3 text-purple-600" />}>
           In Campaign
         </Badge>
       );

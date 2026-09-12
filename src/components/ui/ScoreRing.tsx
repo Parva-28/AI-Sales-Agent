@@ -15,9 +15,11 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
   label,
   size = 'md',
   animate = true,
-  color = '#0E7C86',
+  color,
   subtitle
 }) => {
+  const defaultRingColor = score >= 80 ? '#10B981' : score >= 60 ? '#8B5CF6' : score >= 40 ? '#06B6D4' : '#FF6B6B';
+  const effectiveColor = color || defaultRingColor;
   const [currentScore, setCurrentScore] = useState(animate ? 0 : score);
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
             cx={config.svgSize / 2}
             cy={config.svgSize / 2}
             r={config.radius}
-            stroke="#E2E5EE"
+            stroke="#EAEFF5"
             strokeWidth={config.stroke}
             fill="transparent"
           />
@@ -76,7 +78,7 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
             cx={config.svgSize / 2}
             cy={config.svgSize / 2}
             r={config.radius}
-            stroke={color}
+            stroke={effectiveColor}
             strokeWidth={config.stroke}
             strokeDasharray={circumference}
             strokeDashoffset={offset}

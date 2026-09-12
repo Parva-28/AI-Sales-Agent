@@ -220,7 +220,7 @@ export const LeadDiscoveryPage: React.FC = () => {
                   onClick={() => handleSelectPreset(preset)}
                   className={`p-2.5 text-left rounded-ctrl border transition-all text-xs flex flex-col justify-between h-full ${
                     isSelected
-                      ? 'bg-brand text-white border-brand shadow-sm ring-2 ring-brand/20'
+                      ? 'bg-brand text-slate-950 font-bold border-brand shadow-xs ring-2 ring-brand/40'
                       : 'bg-canvas text-text-primary border-border-hairline hover:bg-surface hover:border-border'
                   }`}
                 >
@@ -228,7 +228,7 @@ export const LeadDiscoveryPage: React.FC = () => {
                     {getCategoryIcon(preset.category, preset.id)}
                     <span>{preset.shortName}</span>
                   </div>
-                  <div className={`text-[10px] mt-2 capitalize font-medium ${isSelected ? 'text-white/80' : 'text-text-muted'}`}>
+                  <div className={`text-[10px] mt-2 capitalize font-medium ${isSelected ? 'text-slate-900/80 font-bold' : 'text-text-muted'}`}>
                     {preset.category} · {preset.services.length} services
                   </div>
                 </button>

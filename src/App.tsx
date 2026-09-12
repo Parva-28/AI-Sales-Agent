@@ -18,6 +18,7 @@ import { AdminPage } from './pages/AdminPage';
 import { TeamManagementPage } from './pages/TeamManagementPage';
 import { MarketIntelligencePage } from './pages/MarketIntelligencePage';
 import { RoadmapPage } from './pages/RoadmapPage';
+import { PricingPage } from './pages/PricingPage';
 
 export function App() {
   return (
@@ -38,6 +39,7 @@ export function App() {
             <Route path="/campaigns" element={<VoiceCampaignSetupPage />} />
             <Route path="/calls/:callId" element={<CallOutcomePage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/pricing" element={<PricingPage />} />
             <Route path="/imports-exports" element={<ImportsExportsPage />} />
             <Route path="/integrations" element={<IntegrationsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

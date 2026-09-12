@@ -4,11 +4,11 @@
 
 @layer base {
   body {
-    @apply bg-canvas text-text-primary font-sans antialiased;
+    @apply bg-canvas text-text-primary font-sans antialiased selection:bg-brand selection:text-slate-950;
   }
 }
 
-/* Custom Scrollbars */
+/* Custom Sleek Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -17,11 +17,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #D1D5DB;
+  background: #CBD5E1;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #9CA3AF;
+  background: #94A3B8;
 }
 
 /* Numeric Mono Rule utility */
@@ -35,7 +35,21 @@
   outline: none;
 }
 .focus-ring:focus-visible {
-  @apply ring-2 ring-brand ring-offset-2 ring-offset-surface;
+  @apply ring-2 ring-accent ring-offset-2 ring-offset-surface;
+}
+
+/* OnPoint CRM Ambient Glows & Glass */
+.ambient-glow-purple {
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.15) 0%, rgba(245, 247, 250, 0) 70%);
+}
+
+.ambient-glow-lime {
+  background: radial-gradient(circle, rgba(206, 245, 0, 0.18) 0%, rgba(245, 247, 250, 0) 70%);
+}
+
+/* OnPoint CRM segmented pill button active states */
+.pill-tab-active {
+  @apply bg-brand text-slate-950 font-bold shadow-xs;
 }
 
 /* Recording-friendly type sizes, scoped to the optional presentation view. */

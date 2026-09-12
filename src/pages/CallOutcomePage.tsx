@@ -113,8 +113,8 @@ export const CallOutcomePage: React.FC = () => {
         {/* Audio Player Placeholder */}
         <div className="p-4 bg-canvas border border-border-hairline rounded-card flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button className="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center hover:bg-brand-hover transition-colors focus-ring">
-              <Play className="w-4 h-4 ml-0.5" />
+            <button className="w-9 h-9 rounded-full bg-brand text-slate-950 font-bold flex items-center justify-center hover:bg-brand-hover transition-all shadow-xs focus-ring">
+              <Play className="w-4 h-4 ml-0.5 fill-slate-950" />
             </button>
             <div>
               <span className="text-xs font-semibold text-text-primary block">

@@ -29,7 +29,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({ leads, onOpenDrawer }) => 
   }
 
   return (
-    <div className="bg-surface border border-border-hairline rounded-card overflow-hidden shadow-none">
+    <div className="bg-surface border border-border-hairline rounded-3xl overflow-hidden shadow-card">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
@@ -52,8 +52,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({ leads, onOpenDrawer }) => 
               return (
                 <tr
                   key={lead.id}
-                  className={`group transition-colors hover:bg-brand-tint/30 cursor-pointer ${
-                    isTop ? 'bg-brand-tint/15' : ''
+                  className={`group transition-colors hover:bg-[#F4FDCE]/30 cursor-pointer ${
+                    isTop ? 'bg-[#F4FDCE]/20' : ''
                   }`}
                   onClick={() => navigate(`/leads/${lead.id}`)}
                 >
