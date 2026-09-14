@@ -2,63 +2,89 @@
 FastAPI application entry point for the AI Sales Agent backend.
 """
 
-from fastapi import FastAPI
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.config import settings
-from app.routers import discovery, scoring, recommendations, voice
+from app.config import DEFAULT_JWT_SECRET, settings
+from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
+from app.db import init_db
+from app.routers import (
+    admin, analytics, auth, billing, business, calls, campaigns, discovery, integrations, leads, notifications,
+    twilio_webhooks, voice, workspace,
+)
+from app.services import scheduler
 
-# ── Create FastAPI Application ──
+logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO,
+                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("apscheduler").setLevel(logging.WARNING)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if settings.jwt_secret == DEFAULT_JWT_SECRET:
+        if not settings.debug:
+            raise RuntimeError("JWT_SECRET must be set in production (DEBUG=false).")
+        logger.warning("Using the default JWT secret — set JWT_SECRET before deploying.")
+    await init_db()
+    if settings.run_scheduler:
+        scheduler.start()
+    yield
+    scheduler.shutdown()
+
+
 app = FastAPI(
     title="AI Sales Agent API",
-    description="Backend API for AI-powered lead discovery, scoring, and voice qualification.",
-    version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    description="Multi-tenant AI sales platform: business understanding, lead discovery, qualification, AI calling.",
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
-# ── CORS Middleware ──
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],
 )
 
-# ── Include Routers ──
-app.include_router(discovery.router, prefix="/api/v1", tags=["Discovery"])
-app.include_router(scoring.router, prefix="/api/v1", tags=["Scoring"])
-app.include_router(recommendations.router, prefix="/api/v1", tags=["Recommendations"])
-app.include_router(voice.router, prefix="/api/v1", tags=["Voice"])
+
+@app.exception_handler(Exception)
+async def unhandled_exception(request: Request, _exc: Exception):
+    # Never leak internals (provider responses, stack traces) to clients.
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=500)
 
 
-# ── Health Check ──
-@app.get("/api/v1/health", tags=["System"])
+API = "/api/v1"
+for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
+               billing, admin, integrations, twilio_webhooks):
+    app.include_router(module.router, prefix=API)
+app.include_router(integrations.public_router, prefix=API)
+
+
+@app.get(f"{API}/health", tags=["System"])
 async def health_check():
-    """Health check endpoint to verify the API is running."""
     from app.services.gemini_service import gemini_service
     from app.services.voice_service import voice_service
-    provider = gemini_service._detect_provider()
-    is_configured = provider != "none"
-    voice_configured, voice_missing = voice_service.is_configured()
+
     return {
         "status": "healthy",
-        "version": "1.0.0",
-        "ai_provider": provider,
-        "ai_model": settings.ai_model or "default",
-        "ai_configured": is_configured,
-        "voice_configured": voice_configured,
-        "voice_missing": voice_missing,
+        "version": "2.0.0",
+        "ai_configured": gemini_service.is_configured(),
+        "speech_configured": voice_service.stt_available(),
+        "telephony_configured": settings.twilio_configured,
     }
 
 
-# ── Root Redirect ──
 @app.get("/", tags=["System"])
 async def root():
-    """Redirect to API documentation."""
-    return {
-        "message": "AI Sales Agent API",
-        "docs": "/docs",
-        "health": "/api/v1/health",
-    }
+    return {"message": "AI Sales Agent API", "docs": "/docs", "health": f"{API}/health"}

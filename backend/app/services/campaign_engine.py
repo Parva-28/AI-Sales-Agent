@@ -1,0 +1,305 @@
+"""
+Campaign engine (journey steps 10-12). Every tick it:
+  * starts scheduled campaigns and repeats recurring ones,
+  * auto-enrolls fresh discovered leads into Leads + Calling campaigns,
+  * dials due enrolments inside each prospect's local calling window,
+    respecting Do-Not-Call, concurrency, voice quota and fraud limits,
+  * sweeps calls whose webhooks never arrived,
+  * completes campaigns whose enrolments are all resolved.
+Retries / callbacks / voicemail outcomes are applied from Twilio status webhooks.
+"""
+
+import asyncio
+import logging
+from datetime import datetime, timedelta
+from typing import Optional
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.core.activity import audit, notify, record_usage
+from app.core.entitlements import remaining_voice_seconds, trial_expired
+from app.core.fraud import check_call_velocity
+from app.db import SessionLocal
+from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
+from app.services.call_analysis import analyze_call_background, schedule_retry
+from app.services.phones import phone_digits
+from app.services.telephony import TelephonyError, place_call, telephony_status
+from app.services.timezones import valid_tz, within_window
+
+logger = logging.getLogger(__name__)
+
+DUE_STATUSES = ("pending", "no_answer", "busy", "failed", "voicemail", "callback_scheduled")
+IN_FLIGHT_CALL_STATUSES = ("queued", "ringing", "in_progress")
+BLOCKED_LEAD_STATUSES = ("do_not_call", "not_interested", "interested", "handed_off")
+RECURRENCE_DELTA = {"daily": timedelta(days=1), "weekly": timedelta(days=7), "monthly": timedelta(days=30)}
+STALE_CALL_MINUTES = 20
+_background: set[asyncio.Task] = set()
+
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+async def enroll_leads(db: AsyncSession, campaign: Campaign, lead_ids: list[str]) -> dict:
+    leads = (await db.execute(select(Lead).where(Lead.tenant_id == campaign.tenant_id, Lead.id.in_(lead_ids)))).scalars().all()
+    existing = set((await db.execute(select(CampaignLead.lead_id).where(CampaignLead.campaign_id == campaign.id))).scalars().all())
+    added, skipped = 0, []
+    for lead in leads:
+        if lead.id in existing:
+            continue
+        if not lead.phone:
+            skipped.append({"leadId": lead.id, "reason": "No phone number"})
+            continue
+        if lead.status in ("do_not_call",):
+            skipped.append({"leadId": lead.id, "reason": "On Do-Not-Call list"})
+            continue
+        db.add(CampaignLead(tenant_id=campaign.tenant_id, campaign_id=campaign.id, lead_id=lead.id, status="pending"))
+        if lead.status in ("new", "reviewed"):
+            lead.status = "in_campaign"
+        added += 1
+    return {"added": added, "skipped": skipped}
+
+
+async def campaign_stats(db: AsyncSession, campaign_id: str) -> dict[str, int]:
+    rows = (await db.execute(select(CampaignLead.status, func.count(CampaignLead.id))
+                             .where(CampaignLead.campaign_id == campaign_id).group_by(CampaignLead.status))).all()
+    stats = {status: count for status, count in rows}
+    stats["total"] = sum(stats.values())
+    calls = (await db.execute(select(func.count(Call.id), func.coalesce(func.sum(Call.duration_seconds), 0))
+                              .where(Call.campaign_id == campaign_id))).one()
+    stats["calls"], stats["talkSeconds"] = int(calls[0]), int(calls[1])
+    stats["hot"] = (await db.execute(select(func.count(Call.id)).where(
+        Call.campaign_id == campaign_id, Call.interest_level == "hot"))).scalar_one()
+    return stats
+
+
+async def launch(db: AsyncSession, campaign: Campaign) -> None:
+    now = utcnow()
+    if campaign.start_at and campaign.start_at > now:
+        campaign.status = "scheduled"
+        campaign.next_run_at = campaign.start_at
+    else:
+        campaign.status = "running"
+        campaign.run_count = max(campaign.run_count, 1)
+        campaign.next_run_at = None
+
+
+async def _start_due_campaigns(db: AsyncSession, now: datetime) -> None:
+    due = (await db.execute(select(Campaign).where(Campaign.status == "scheduled", Campaign.next_run_at <= now))).scalars().all()
+    for campaign in due:
+        if campaign.run_count >= 1:
+            # Recurring re-run: give every prospect who hasn't converted or opted out another pass.
+            rows = (await db.execute(select(CampaignLead).where(
+                CampaignLead.campaign_id == campaign.id,
+                CampaignLead.status.in_(("unreachable", "completed", "voicemail", "no_answer", "busy", "failed", "pending")),
+                or_(CampaignLead.outcome.is_(None), CampaignLead.outcome.notin_(("not_interested", "do_not_call"))),
+            ))).scalars().all()
+            for cl in rows:
+                cl.status, cl.attempts, cl.next_attempt_at, cl.outcome = "pending", 0, None, None
+        campaign.status = "running"
+        campaign.run_count += 1
+        campaign.next_run_at = None
+        notify(db, campaign.tenant_id, "campaign.started", f"Campaign '{campaign.name}' started",
+               f"Run #{campaign.run_count}", f"/campaigns/{campaign.id}")
+
+
+async def _auto_enroll(db: AsyncSession, campaign: Campaign) -> None:
+    enrolled = select(CampaignLead.lead_id).where(CampaignLead.campaign_id == campaign.id)
+    candidates = (await db.execute(select(Lead.id).where(
+        Lead.tenant_id == campaign.tenant_id,
+        Lead.origin == "discovered",
+        Lead.phone.is_not(None),
+        Lead.fit_total >= campaign.auto_enroll_min_fit,
+        Lead.status.in_(("new", "reviewed")),
+        Lead.id.notin_(enrolled),
+    ).limit(50))).scalars().all()
+    if candidates:
+        await enroll_leads(db, campaign, list(candidates))
+
+
+async def _sweep_stale_calls(db: AsyncSession, now: datetime) -> None:
+    stale = (await db.execute(select(Call).where(
+        Call.status.in_(IN_FLIGHT_CALL_STATUSES), Call.channel == "phone",
+        Call.created_at < now - timedelta(minutes=STALE_CALL_MINUTES)))).scalars().all()
+    for call in stale:
+        call.status, call.error = "failed", "No status update received from the telephony provider."
+        call.ended_at = now
+        if call.campaign_lead_id:
+            cl = await db.get(CampaignLead, call.campaign_lead_id)
+            campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
+            if cl and cl.status == "calling":
+                schedule_retry(cl, campaign, "failed")
+
+
+async def _in_flight(db: AsyncSession, tenant_id: str) -> int:
+    return (await db.execute(select(func.count(Call.id)).where(
+        Call.tenant_id == tenant_id, Call.status.in_(IN_FLIGHT_CALL_STATUSES), Call.channel == "phone"))).scalar_one()
+
+
+async def create_and_dial(db: AsyncSession, tenant: Tenant, lead: Lead, campaign: Optional[Campaign],
+                          cl: Optional[CampaignLead], language: str) -> Call:
+    call = Call(
+        tenant_id=tenant.id, lead_id=lead.id, campaign_id=campaign.id if campaign else None,
+        campaign_lead_id=cl.id if cl else None, direction="outbound", channel="phone",
+        to_number=lead.phone, status="queued", language=language,
+    )
+    db.add(call)
+    await db.flush()
+    if cl:
+        cl.status, cl.attempts, cl.last_attempt_at, cl.last_call_id = "calling", cl.attempts + 1, utcnow(), call.id
+    try:
+        call.provider_call_sid = await place_call(tenant, call, voicemail_detection=campaign.voicemail_enabled if campaign else True)
+    except TelephonyError as e:
+        call.status, call.error, call.ended_at = "failed", str(e), utcnow()
+        if cl:
+            schedule_retry(cl, campaign, "failed")
+        raise
+    audit(db, "call.placed", tenant_id=tenant.id, target_type="call", target_id=call.id,
+          detail={"lead_id": lead.id, "campaign_id": call.campaign_id})
+    return call
+
+
+async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime) -> None:
+    tenant = await db.get(Tenant, campaign.tenant_id)
+    profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == tenant.id))).scalar_one_or_none()
+
+    pause_reason = None
+    if tenant.status == "suspended" or trial_expired(tenant) or not tenant.calling_enabled:
+        pause_reason = "Your subscription does not currently allow AI calling."
+    elif not profile or profile.validation_status != "approved":
+        pause_reason = "Your offering must be approved for AI selling before calls can be placed."
+    elif not telephony_status(tenant)["ready"]:
+        pause_reason = telephony_status(tenant)["reason"]
+    elif await remaining_voice_seconds(db, tenant) <= 0:
+        pause_reason = "Monthly voice minutes are used up. Upgrade or add minutes to continue."
+    if pause_reason:
+        campaign.status = "paused"
+        notify(db, tenant.id, "campaign.paused", f"Campaign '{campaign.name}' paused", pause_reason, f"/campaigns/{campaign.id}")
+        return
+
+    if campaign.mode == "leads_and_calling":
+        await _auto_enroll(db, campaign)
+        await db.flush()
+
+    dnc = {phone_digits(p) for p in (await db.execute(select(DoNotCall.phone).where(DoNotCall.tenant_id == tenant.id))).scalars()}
+    capacity = settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id)
+
+    due = (await db.execute(
+        select(CampaignLead, Lead).join(Lead, Lead.id == CampaignLead.lead_id).where(
+            CampaignLead.campaign_id == campaign.id,
+            CampaignLead.status.in_(DUE_STATUSES),
+            or_(CampaignLead.next_attempt_at.is_(None), CampaignLead.next_attempt_at <= now),
+        ).order_by(CampaignLead.callback_at.is_(None), Lead.fit_total.desc()).limit(50)
+    )).all()
+
+    for cl, lead in due:
+        if capacity <= 0:
+            break
+        if lead.status in BLOCKED_LEAD_STATUSES or phone_digits(lead.phone) in dnc or not lead.phone:
+            cl.status, cl.skip_reason, cl.next_attempt_at = "skipped", f"Lead is {lead.status}" if lead.phone else "No phone", None
+            continue
+        if cl.status != "callback_scheduled" and cl.attempts >= campaign.max_attempts:
+            cl.status, cl.next_attempt_at = "unreachable", None
+            continue
+        tz = (valid_tz(lead.timezone) if campaign.respect_lead_timezone else None) or campaign.default_timezone
+        # Callbacks the prospect asked for are honoured at the agreed time, even outside the window.
+        if cl.status != "callback_scheduled" and not within_window(now, tz, campaign.window_start, campaign.window_end):
+            continue
+        if not await check_call_velocity(db, tenant.id):
+            campaign.status = "paused"
+            notify(db, tenant.id, "campaign.paused", f"Campaign '{campaign.name}' paused",
+                   "Unusually high call volume was detected. Contact support to resume.", f"/campaigns/{campaign.id}")
+            return
+        try:
+            await create_and_dial(db, tenant, lead, campaign, cl, lead.preferred_language or campaign.language)
+            capacity -= 1
+        except TelephonyError as e:
+            logger.warning("Dial failed for campaign %s: %s", campaign.id, e)
+            campaign.status = "paused"
+            notify(db, tenant.id, "campaign.paused", f"Campaign '{campaign.name}' paused", str(e), f"/campaigns/{campaign.id}")
+            return
+
+    await _maybe_finish(db, campaign, now)
+
+
+async def _maybe_finish(db: AsyncSession, campaign: Campaign, now: datetime) -> None:
+    open_count = (await db.execute(select(func.count(CampaignLead.id)).where(
+        CampaignLead.campaign_id == campaign.id,
+        or_(CampaignLead.status.in_(DUE_STATUSES), CampaignLead.status == "calling")))).scalar_one()
+    if open_count or campaign.mode == "leads_and_calling" and campaign.recurrence == "none":
+        return
+    stats = await campaign_stats(db, campaign.id)
+    if campaign.recurrence in RECURRENCE_DELTA:
+        campaign.status = "scheduled"
+        campaign.next_run_at = now + RECURRENCE_DELTA[campaign.recurrence]
+        body = f"Run #{campaign.run_count} finished. Next run: {campaign.next_run_at.date().isoformat()}."
+    else:
+        campaign.status = "completed"
+        body = "All prospects have been reached or exhausted their attempts."
+    notify(db, campaign.tenant_id, "campaign.completed", f"Campaign '{campaign.name}' finished a run",
+           f"{body} {stats.get('handed_off', 0)} interested, {stats.get('callback_scheduled', 0)} callbacks, "
+           f"{stats.get('unreachable', 0)} unreachable.", f"/campaigns/{campaign.id}")
+
+
+async def tick() -> None:
+    now = utcnow()
+    async with SessionLocal() as db:
+        try:
+            await _sweep_stale_calls(db, now)
+            await _start_due_campaigns(db, now)
+            await db.commit()
+            running = (await db.execute(select(Campaign).where(Campaign.status == "running"))).scalars().all()
+            for campaign in running:
+                try:
+                    await _process_campaign(db, campaign, now)
+                    await db.commit()
+                except Exception:
+                    logger.exception("Campaign %s tick failed", campaign.id)
+                    await db.rollback()
+        except Exception:
+            logger.exception("Campaign engine tick failed")
+            await db.rollback()
+
+
+# ───────────────────────────── Webhook outcome handling ─────────────────────────────
+
+TWILIO_TERMINAL = {"completed", "busy", "no-answer", "failed", "canceled"}
+
+
+async def handle_status(db: AsyncSession, call: Call, twilio_status: str, duration: int, answered_by: Optional[str]) -> None:
+    if answered_by:
+        call.answered_by = answered_by
+    if twilio_status == "ringing" and call.status == "queued":
+        call.status = "ringing"
+        return
+    if twilio_status == "in-progress" and call.status in ("queued", "ringing"):
+        call.status, call.started_at = "in_progress", call.started_at or utcnow()
+        return
+    if twilio_status not in TWILIO_TERMINAL or call.ended_at:
+        return
+
+    call.ended_at = utcnow()
+    call.duration_seconds = duration or call.duration_seconds
+    if call.duration_seconds:
+        record_usage(db, call.tenant_id, "voice_seconds", call.duration_seconds, call.id)
+
+    if call.status != "voicemail":
+        call.status = {"completed": "completed", "busy": "busy", "no-answer": "no_answer",
+                       "failed": "failed", "canceled": "canceled"}[twilio_status]
+
+    cl = await db.get(CampaignLead, call.campaign_lead_id) if call.campaign_lead_id else None
+    campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
+
+    if call.status == "completed" and any(t.get("speaker") == "prospect" for t in call.transcript or []):
+        _spawn(analyze_call_background(call.id))  # analysis resolves the enrolment
+    elif cl and cl.status == "calling":
+        outcome = call.status if call.status in ("busy", "no_answer", "failed", "voicemail") else "no_answer"
+        schedule_retry(cl, campaign, outcome)
+        call.analyzed = True
+        call.summary = {"voicemail": "Reached voicemail — left the campaign message.",
+                        "busy": "Line was busy.", "no_answer": "No answer.", "failed": "Call could not be connected.",
+                        "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation.")

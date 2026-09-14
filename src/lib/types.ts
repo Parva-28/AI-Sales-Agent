@@ -1,0 +1,367 @@
+// Mirrors backend/app/core/serializers.py — the API speaks camelCase.
+
+export type Role = 'owner' | 'member' | 'platform_admin';
+export type PlanId = 'trial' | 'starter' | 'growth' | 'enterprise';
+export type ValidationStatus = 'pending' | 'approved' | 'rejected' | 'needs_review';
+
+export interface Tenant {
+  id: string;
+  name: string;
+  accountType: 'individual' | 'business';
+  plan: PlanId;
+  status: 'active' | 'suspended';
+  trialEndsAt: string | null;
+  leadGenEnabled: boolean;
+  callingEnabled: boolean;
+  continuousDiscovery: boolean;
+  leadQuota: number;
+  voiceMinutesQuota: number;
+  telephonyMode: 'platform' | 'own';
+  twilioFromNumber: string | null;
+  ownTelephonyConfigured: boolean;
+  createdAt: string;
+}
+
+export interface User {
+  id: string;
+  tenantId: string;
+  email: string;
+  name: string;
+  role: Role;
+  isActive: boolean;
+  preferredLanguage: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface SessionInfo {
+  user: User;
+  tenant: Tenant;
+  onboardingComplete: boolean;
+  validationStatus: ValidationStatus;
+}
+
+export interface Service {
+  name: string;
+  description: string;
+  keywords: string[];
+}
+
+export interface Icp {
+  target_industries?: string[];
+  company_sizes?: string[];
+  locations?: string[];
+  buyer_titles?: string[];
+  keywords?: string[];
+  excluded_industries?: string[];
+}
+
+export interface Faq {
+  question: string;
+  answer: string;
+}
+
+export interface BusinessProfile {
+  id: string;
+  companyName: string;
+  website: string;
+  industry: string;
+  location: string;
+  description: string;
+  services: Service[];
+  valuePropositions: string[];
+  icp: Icp;
+  faqs: Faq[];
+  searchQueries: string[];
+  sourceDocuments: { url?: string; title?: string; filename?: string; characters?: number }[];
+  validationStatus: ValidationStatus;
+  validationReason: string;
+  validationConfidence: number;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  analyzedAt: string | null;
+  updatedAt: string;
+  fetchErrors?: string[];
+}
+
+export type LeadStatus =
+  | 'new'
+  | 'reviewed'
+  | 'in_campaign'
+  | 'contacted'
+  | 'callback'
+  | 'interested'
+  | 'not_interested'
+  | 'handed_off'
+  | 'do_not_call';
+
+export interface LeadFit {
+  intent: number;
+  icp: number;
+  urgency: number;
+  freshness: number;
+  total: number;
+  label: string;
+  reasoning: string;
+}
+
+export interface RecommendedApproach {
+  openingMessage: string;
+  suggestedQuestions: string[];
+  likelyObjections: string[];
+  nextAction: string;
+  bestContactTime: string;
+  generatedAt?: string;
+}
+
+export interface Lead {
+  id: string;
+  origin: 'discovered' | 'imported' | 'manual' | 'crm';
+  prospectName: string | null;
+  title: string | null;
+  companyName: string | null;
+  companyWebsite: string | null;
+  companyIndustry: string | null;
+  companySize: string | null;
+  location: string | null;
+  country: string | null;
+  timezone: string | null;
+  email: string | null;
+  phone: string | null;
+  linkedinUrl: string | null;
+  preferredLanguage: string | null;
+  sourcePlatform: string;
+  sourceUrl: string | null;
+  sourcePostedAt: string | null;
+  requirementTitle: string | null;
+  requirementText: string;
+  evidenceSnippets: string[];
+  fieldSources: Record<string, string>;
+  fit: LeadFit;
+  dataConfidence: 'high' | 'medium' | 'low';
+  recommendedApproach: RecommendedApproach | null;
+  enrichedAt: string | null;
+  status: LeadStatus;
+  interestScore: number;
+  isHot: boolean;
+  assignedUserId: string | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  calls?: Call[];
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page?: number;
+  pageSize?: number;
+  platforms?: string[];
+}
+
+export interface SourceInfo {
+  id: string;
+  name: string;
+  category: string;
+  available: boolean;
+  requires: string | null;
+}
+
+export interface DiscoveryRun {
+  id: string;
+  trigger: 'manual' | 'scheduled';
+  status: 'running' | 'completed' | 'failed';
+  criteria: { keywords?: string[]; industries?: string[]; locations?: string[]; minFit?: number; queries?: string[] };
+  sources: string[];
+  sourceStats: Record<string, { fetched: number; errors: string[] }>;
+  recordsScanned: number;
+  relevantFound: number;
+  leadsCreated: number;
+  duplicatesSkipped: number;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export type CampaignStatus = 'draft' | 'scheduled' | 'running' | 'paused' | 'completed';
+
+export interface Campaign {
+  id: string;
+  name: string;
+  mode: 'calling_only' | 'leads_and_calling';
+  status: CampaignStatus;
+  language: string;
+  agentName: string;
+  objective: string;
+  qualifyingQuestions: string[];
+  startAt: string | null;
+  windowStart: string;
+  windowEnd: string;
+  respectLeadTimezone: boolean;
+  defaultTimezone: string;
+  maxAttempts: number;
+  retryIntervalMinutes: number;
+  voicemailEnabled: boolean;
+  voicemailMessage: string;
+  recurrence: 'none' | 'daily' | 'weekly' | 'monthly';
+  nextRunAt: string | null;
+  runCount: number;
+  autoEnrollMinFit: number;
+  createdAt: string;
+  stats: Record<string, number>;
+}
+
+export interface Enrollment {
+  id: string;
+  campaignId: string;
+  leadId: string;
+  status: string;
+  outcome: string | null;
+  attempts: number;
+  lastAttemptAt: string | null;
+  nextAttemptAt: string | null;
+  callbackAt: string | null;
+  lastCallId: string | null;
+  skipReason: string | null;
+  lead: Lead | null;
+}
+
+export interface TelephonyStatus {
+  ready: boolean;
+  reason: string;
+  mode: 'platform' | 'own';
+  platformAvailable?: boolean;
+  fromNumber?: string | null;
+  inboundWebhook?: string;
+  statusWebhook?: string;
+}
+
+export interface CampaignDetail extends Campaign {
+  enrollments: Enrollment[];
+  calls: Call[];
+  telephony: TelephonyStatus;
+}
+
+export interface TranscriptLine {
+  speaker: 'agent' | 'prospect';
+  text: string;
+  at: string;
+  kind?: string;
+  objection?: boolean | null;
+}
+
+export interface Call {
+  id: string;
+  leadId: string | null;
+  campaignId: string | null;
+  direction: 'outbound' | 'inbound';
+  channel: 'phone' | 'web';
+  toNumber: string | null;
+  fromNumber: string | null;
+  status: string;
+  answeredBy: string | null;
+  language: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  durationSeconds: number;
+  recordingUrl: string | null;
+  turnCount: number;
+  analyzed: boolean;
+  summary: string;
+  sentiment: string | null;
+  interestLevel: 'hot' | 'warm' | 'cold' | 'not_interested' | null;
+  interestScore: number;
+  qualification: Record<string, string>;
+  objections: string[];
+  questionsAsked: string[];
+  nextBestAction: string;
+  nextBestActionReason: string;
+  callbackRequestedAt: string | null;
+  error: string | null;
+  createdAt: string;
+  lead: { id: string; prospectName: string | null; companyName: string | null; phone: string | null } | null;
+  transcript?: TranscriptLine[];
+  followUpEmail?: string;
+  agentOutcome?: string | null;
+  hasRecording?: boolean;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface Language {
+  code: string;
+  name: string;
+  naturalVoice: boolean;
+}
+
+export interface AnalyticsOverview {
+  periodDays: number;
+  kpis: Record<string, number>;
+  funnel: { stage: string; value: number }[];
+  sources: { source: string; leads: number; avgFit: number; hot: number; interested: number }[];
+  fitDistribution: { range: string; count: number }[];
+  callOutcomes: Record<string, number>;
+  interestLevels: Record<string, number>;
+  sentiment: Record<string, number>;
+  series: { date: string; leads: number; calls: number; interested: number }[];
+  campaigns: Record<string, number>;
+  hotProspects: Lead[];
+  usage: { voiceMinutesUsed: number; voiceMinutesQuota: number; leadsUsed: number; leadQuota: number };
+}
+
+export interface Plan {
+  id: PlanId;
+  name: string;
+  priceMonthly: number;
+  leads: number;
+  voiceMinutes: number;
+  seats: number;
+  continuousDiscovery: boolean;
+  ownTelephony: boolean;
+  features: string[];
+}
+
+export interface Subscription {
+  tenant: Tenant;
+  plan: Plan;
+  trialExpired: boolean;
+  usage: { leads: number; voiceMinutes: number; aiRequests: number; discoveryRuns: number };
+  paymentProvider: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  tenantId: string | null;
+  actorEmail: string;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  detail: Record<string, unknown>;
+  ip: string | null;
+  createdAt: string;
+}
+
+export interface FraudFlag {
+  id: string;
+  tenantId: string | null;
+  userId: string | null;
+  rule: string;
+  severity: 'low' | 'medium' | 'high';
+  detail: string;
+  resolved: boolean;
+  createdAt: string;
+}
+
+export interface AdminTenant extends Tenant {
+  ownerEmail: string | null;
+  validationStatus: ValidationStatus;
+  usage: { leads: number; voiceMinutes: number; aiRequests: number };
+}

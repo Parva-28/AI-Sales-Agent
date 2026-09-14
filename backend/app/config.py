@@ -2,8 +2,13 @@
 Configuration module — loads environment variables for the AI Sales Agent backend.
 """
 
-from pydantic_settings import BaseSettings
+import base64
+import hashlib
 from typing import List
+
+from pydantic_settings import BaseSettings
+
+DEFAULT_JWT_SECRET = "dev-only-insecure-secret-change-before-deploying"
 
 
 class Settings(BaseSettings):
@@ -12,10 +17,28 @@ class Settings(BaseSettings):
     # ── Server ──
     host: str = "0.0.0.0"
     port: int = 8000
-    debug: bool = True
+    debug: bool = False
+    # Public HTTPS base URL of this backend (ngrok / deployed host). Twilio
+    # webhooks and TTS audio URLs are built from it.
+    public_base_url: str = "http://localhost:8000"
+    frontend_url: str = "http://localhost:5173"
 
     # ── CORS ──
-    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    # capacitor://localhost = iOS app, https://localhost = Android app (androidScheme https)
+    cors_origins: str = "http://localhost:5173,http://localhost:3000,capacitor://localhost,https://localhost,http://localhost"
+
+    # ── Database ── (SQLite locally; set a postgresql+asyncpg:// URL in production)
+    database_url: str = "sqlite+aiosqlite:///./ai_sales_agent.db"
+
+    # ── Auth & Security ──
+    jwt_secret: str = DEFAULT_JWT_SECRET
+    jwt_expiry_hours: int = 72
+    # Fernet key for encrypting stored secrets (tenant Twilio credentials).
+    # Derived from jwt_secret when unset.
+    encryption_key: str = ""
+    trial_days: int = 14
+    # Comma-separated emails that are platform administrators on registration.
+    platform_admin_emails: str = ""
 
     # ── AI Provider Keys ──
     gemini_api_key: str = ""
@@ -24,12 +47,6 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     ai_provider: str = "auto"  # auto | gemini | openrouter | groq | openai
     ai_model: str = ""
-    database_url: str = ""
-
-    # ── Future: Auth (Phase 3) ──
-    jwt_secret: str = "dev-secret-change-in-production"
-    google_oauth_client_id: str = ""
-    google_oauth_client_secret: str = ""
 
     # ── Sarvam AI (Voice: STT + TTS) ──
     sarvam_api_key: str = ""
@@ -37,27 +54,52 @@ class Settings(BaseSettings):
     sarvam_tts_model: str = "bulbul:v3"
     sarvam_tts_speaker: str = "priya"
 
-    # ── Future: Twilio (Phase 4) ──
+    # ── Twilio (platform-provided calling) ──
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_phone_number: str = ""
 
-    # ── Future: HubSpot (Phase 4) ──
-    hubspot_api_key: str = ""
+    # ── Discovery sources (optional keys unlock extra connectors) ──
+    tavily_api_key: str = ""
+    reddit_client_id: str = ""
+    reddit_client_secret: str = ""
+    x_bearer_token: str = ""
+    sam_gov_api_key: str = ""
+    discovery_interval_hours: int = 6
 
-    # ── Future: OpenAI (Phase 4) ──
-    openai_api_key: str = ""
+    # ── Billing (Stripe Checkout; plan changes apply directly when unset) ──
+    stripe_secret_key: str = ""
+    billing_currency: str = "usd"
+
+    # ── Campaign engine ──
+    run_scheduler: bool = True
+    campaign_tick_seconds: int = 30
+    max_concurrent_calls_per_tenant: int = 3
 
     @property
     def cors_origin_list(self) -> List[str]:
-        """Parse comma-separated CORS origins into a list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def platform_admin_email_list(self) -> List[str]:
+        return [e.strip().lower() for e in self.platform_admin_emails.split(",") if e.strip()]
+
+    @property
+    def fernet_key(self) -> bytes:
+        if self.encryption_key:
+            return self.encryption_key.encode()
+        digest = hashlib.sha256(self.jwt_secret.encode()).digest()
+        return base64.urlsafe_b64encode(digest)
+
+    @property
+    def twilio_configured(self) -> bool:
+        return bool(self.twilio_account_sid and self.twilio_auth_token and self.twilio_phone_number)
 
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
         case_sensitive = False
+        extra = "ignore"
 
 
-# Singleton settings instance
 settings = Settings()

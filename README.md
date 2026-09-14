@@ -1,144 +1,140 @@
-# 🚀 AI Sales Agent Platform — Hackathon Prototype
+# AI Sales Agent
 
-An executive-grade React + TypeScript dashboard prototype built for Futurrizon Technologies' **"AI Sales Agent Platform"** brief.
+An end-to-end AI sales platform: it **understands a business** from its website and documents, **discovers public requirements** where prospects ask for exactly those services, **enriches and qualifies** them with explainable scores and source links, **calls them with a multilingual AI voice agent**, and **hands interested prospects to the team** with a transcript, summary, next-best action and follow-up email.
 
-This platform helps businesses discover high-intent prospects from publicly available requirement sources, understand why each lead is worth contacting (via evidence-backed explainable AI scoring), qualify prospects using an AI voice agent, and seamlessly hand off next-best actions—all from a single unified workspace.
-
----
-
-## 📌 Executive Summary & Key Highlights
-
-- **Visual Credibility**: Calm, executive light-mode interface (`#F6F7FB` canvas, `#FFFFFF` surface, `#E2E5EE` 1px hairline borders) with IBM Plex Mono for numeric measurement clarity.
-- **Vertical Anchor**: IT Services Consultancy offering **SharePoint Online setup**, **Microsoft 365 migration**, **workflow automation**, **custom app development**, and **post-go-live support**.
-- **Golden Path Lead**: **Northstar Operations (Elena Carter - Head of Digital Workplace)** asking for a SharePoint Online implementation partner with near-term urgency (**92/100** Opportunity Fit score).
-- **Signature Interactions**:
-  - **Explainable Score Breakdown Drawer**: 16px radius drawer with animated ring fill (0 to 92/100) in `#0E7C86` evidence color and 4 weighted component bars.
-  - **Voice Qualification Simulator**: Maya AI agent with real-time waveform pulse animation, live transcript streaming, and **Human-in-the-Loop Escalation** context handoff.
-- **Deterministic & Standalone**: Everything runs on seeded in-memory demo data—100% reproducible for recording without network dependency.
-- **Compliance First**: Explicitly uses compliant ingestion copy (*"Ingests publicly available opportunities through compliant connectors..."*—no scraping claims).
+Runs on **Web, Android and iOS** (one React codebase, Capacitor native shells) against a multi-tenant FastAPI backend.
 
 ---
 
-## 🎬 2-Minute Hackathon Demo Journey (Video Script)
+## The user journey, and where it lives
 
-For judges watching your 5-minute hackathon video, follow this exact sequence:
+| # | Journey step | Implementation |
+|---|---|---|
+| 1 | Register, start a free trial | `POST /auth/register` creates a workspace on a 14-day trial with quotas. Individual and business accounts. JWT auth. |
+| 2 | Provide website, details, documents, products | Onboarding: website crawl (same-domain about/services/product pages), PDF/DOCX/TXT/CSV/XLSX upload, free-text description → `POST /business/analyze` |
+| 3 | AI researches the business and where customers post | LLM extracts services, value props, ICP, buyer-intent search phrases and call FAQs. Everything is editable. |
+| 4 | Subscribe to Lead Generation, AI Calling, or both | `PUT /business/products` plus plans and billing (Stripe Checkout when `STRIPE_SECRET_KEY` is set) |
+| 5 | Own calling infrastructure or built-in | Platform Twilio, or the tenant's own Twilio account (verified, Fernet-encrypted) → Settings → Calling |
+| 6 | Validate the offering, escalate to an admin if inconclusive | AI suitability verdict: approved / rejected / needs_review. Admin approval queue. AI calling is locked until approved. |
+| 7 | Choose industries, locations, keywords or global search | Discover page criteria, source selection, minimum fit |
+| 8 | Continuous discovery, enrichment, contacts, original post links | Connectors → keyword pre-filter → LLM qualification (strict no-invention rules) → company-website enrichment with per-field provenance. Scheduled re-scans on Growth and above. |
+| 9 | Search, filter, analyze, export, upload own list | Leads workspace with filters, bulk actions, CSV export, CSV/XLSX import with column mapping, dedupe and phone validation, HubSpot contact import, public API for CRMs and forms |
+| 10 | Schedule by location/time zone or launch now | Campaigns: start now or at a set time, calling window in each prospect's local time zone, weekdays only |
+| 11 | Multilingual calls, FAQs, callbacks, voicemail, retries, transcripts, summaries, next-best actions, handoff | Twilio `<Gather>` speech loop + grounded LLM agent + Sarvam/Twilio TTS in 17 languages. Answering-machine detection → voicemail. Retries until answered. Callbacks at the prospect's requested time. Post-call AI analysis (BANT, interest score, sentiment, next-best action, follow-up email). An interested prospect stops the AI and goes to the team. |
+| 12 | Highlight interested prospects, monitor, repeat daily/weekly/monthly | Interested Prospects view plus notifications, analytics and campaign stats, recurring campaigns |
 
-1. **Executive Overview Dashboard (`/dashboard`)**:
-   - High-level KPIs: 20 Discovered, 5 High-Intent, 4 Contact Ready, 1 Qualified Call, $140,000 Pipeline.
-   - Click **"Continue Demo Journey"** banner to open top lead **Northstar Operations**.
+CRM & API integration (Settings → CRM & integrations): HubSpot private-app token → import contacts, and interested prospects are pushed automatically with the call summary as a note. HMAC-signed webhooks (`prospect.interested`, `call.analyzed`, `discovery.completed`) work with Zapier or any CRM. Workspace API keys unlock `POST/GET /api/v1/public/leads`.
 
-2. **Lead Profile & Verbatim Evidence (`/leads/lead_001`)**:
-   - Inspect verbatim requirement text: *"Looking for a reliable and experienced SharePoint implementation partner..."*
-   - Review verbatim AI evidence chips: *"Looking for an implementation partner"*, *"Upcoming project"*, *"Move forward quickly"*.
+Platform features: roles (owner, member, platform admin), notifications, usage metering (leads, voice minutes, AI requests), audit log, rule-based fraud detection (disposable emails, signup velocity, call velocity), Do-Not-Call list, rate limiting, security headers, Twilio webhook signature validation, SSRF-safe fetching, encrypted tenant secrets, and a UI in English, हिन्दी and Español.
 
-3. **Explainable Score Breakdown Drawer**:
-   - Click **"Explain Opportunity Fit Score"**.
-   - Watch the animated score ring fill from 0 to **92/100**.
-   - Review the 4 weighted criteria: Explicit Buying Intent (34/35), ICP Match (29/30), Urgency (17/20), Freshness (12/15).
-
-4. **Voice Campaign & Voice Simulator (`/campaigns`)**:
-   - Review agent **Maya**'s consultative persona, qualifying questions, and language toggle (English / Hindi proof-of-concept).
-   - Click **"Launch Qualification Simulator"**. Watch the state machine transition (`connecting` → `active` → `objection` → `human_handoff` → `completed`) with live waveform animation.
-   - Observe the **Human Handoff Card** carrying full lead context when an objection regarding legacy data cleanup risk is raised.
-
-5. **Call Outcome & CRM Payload (`/calls/call_001`)**:
-   - Review qualification outcome: 4–6 week timeline, Q4 budget approved.
-   - Check the **AI Recommended Next-Best Action** with explainable reasoning: *"Schedule a 30-minute technical discovery meeting within two business days."*
-   - Click **"View CRM-Ready Payload"** to inspect the formatted JSON webhook output.
-
-6. **Updated Analytics & Roadmap (`/analytics` & `/roadmap`)**:
-   - View conversion funnel charts and the 2-column *Built Now vs. Enterprise Roadmap* architecture view.
+**Beyond the brief**
+- **Explainable scoring.** Every lead carries a 4-factor fit (intent 35%, ICP 30%, urgency 20%, freshness 15%, with freshness computed from the post date), plus exact-quote evidence and the AI's reasoning.
+- **Source transparency by design.** Contact details are kept only when they literally appear in the post or on the company's public site, and every field shows where it came from.
+- **Browser test calls.** Talk to the agent (microphone or typed) before it calls anyone. It uses the same agent, FAQs and analysis as real calls.
+- **AI follow-up email** drafted from each conversation.
+- **Compliance guard.** The agent discloses it is an AI and that the call is recorded, and honours "don't call me" instantly by adding the number to Do-Not-Call.
 
 ---
 
-## 🛠 Tech Stack
+## Architecture
 
-- **Core**: React 19, TypeScript, Vite
-- **Styling**: Tailwind CSS, Custom Tokens (CSS Variables), Lucide Icons
-- **Charts**: Recharts (Restrained Business Analytics)
-- **Routing**: React Router v6
-- **State & Mock Service**: Centralized API Adapter with `localStorage` persistence
+```
+React 19 + Vite + Tailwind (web)  ──┐
+Capacitor Android / iOS shells   ──┼──►  FastAPI  ──►  PostgreSQL (SQLite locally)
+                                   │       │
+                                   │       ├─ LLM: OpenRouter / Groq / OpenAI / Gemini (auto-detected)
+                                   │       ├─ Speech: Sarvam (STT + natural Indian-language TTS)
+                                   │       ├─ Telephony: Twilio (calls, AMD voicemail, recordings, webhooks)
+                                   │       ├─ Discovery: EU TED tenders, UK Contracts Finder, Freelancer.com,
+                                   │       │   Remotive, Jobicy, Hacker News (keyless); Reddit, LinkedIn/X via
+                                   │       │   Tavily search, X API, SAM.gov (keyed); company-domain lookup
+                                   │       ├─ CRM: HubSpot (import contacts, push hot prospects), signed webhooks,
+                                   │       │   public leads API with workspace API keys
+                                   │       └─ APScheduler: campaign engine tick + continuous discovery
+Twilio  ──── webhooks (answer / turn / status / recording / inbound) ────►
+```
 
----
-
-## 📁 Repository Directory Structure
-
-```text
-ai-sales-agent/
-├── src/
-│   ├── config/          # Brand constants, colors, and vertical anchor data
-│   ├── types/           # TypeScript contracts for Lead, Call, Analytics & API
-│   ├── mocks/           # 17 seeded benchmark leads & deterministic call scripts
-│   ├── services/        # Centralized ApiAdapter with localStorage state
-│   ├── components/
-│   │   ├── ui/          # Button, Badge, Card, Drawer, Modal, ScoreRing, StatusPill
-│   │   ├── layout/      # Sidebar, Header, MainLayout, TopBanner, ScenarioController
-│   │   ├── leads/       # LeadTable, LeadFilters, ScoreDrawer, DuplicateWarning
-│   │   ├── voice/       # VoiceCallSimulator, ScriptEditor
-│   │   └── analytics/   # FunnelChart, ScoreDistribution, SourcePerformance
-│   ├── pages/           # All application routes (Overview, Leads, Campaigns, etc.)
-│   ├── App.tsx          # Router configuration
-│   └── main.tsx         # React root entry point
-├── public/              # Static assets & favicons
-├── README.md            # Documentation
-└── vite.config.ts       # Vite build configuration
+```
+backend/app/
+  main.py            app, middleware, routers, scheduler lifecycle
+  config.py          every environment variable
+  db.py              async SQLAlchemy engine (SQLite ↔ Postgres)
+  models/db_models.py  tenants, users, business profiles, leads, discovery runs, campaigns,
+                     enrolments, calls, notifications, audit logs, usage, fraud flags, DNC
+  core/              security (JWT, bcrypt, Fernet), entitlements, fraud, activity, middleware, serializers
+  services/          business_analyzer, connectors, discovery, scoring, voice_agent, call_analysis,
+                     campaign_engine, telephony, scheduler, languages, timezones, web_fetch, documents
+  routers/           auth, business, discovery, leads, campaigns, calls, voice, workspace,
+                     notifications, analytics, billing, admin, twilio_webhooks
+  prompts/           business analysis, lead extraction, call agent, call analysis, approach
+src/
+  lib/               api client, auth context, types, i18n, formatting
+  components/        ui primitives, shell (layout), shared widgets
+  screens/           one file per page
 ```
 
 ---
 
-## ⚙️ Getting Started (Local Setup)
+## Running locally
 
-### 1. Prerequisites
-- Node.js `v18.0.0` or higher
-- npm `v9.0.0` or higher
-
-### 2. Installation
-Clone the repository and install dependencies:
+**Backend**
 ```bash
-git clone https://github.com/Parva-28/AI-Sales-Agent.git
-cd AI-Sales-Agent
+cd backend
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # macOS/Linux: .venv/bin/pip
+cp .env.example .env    # set at least one AI key; set PLATFORM_ADMIN_EMAILS to your email
+.venv/Scripts/python -m uvicorn app.main:app --reload --port 8000        # docs at /docs
+```
+
+**Frontend**
+```bash
 npm install
+npm run dev             # http://localhost:5173 (API defaults to http://localhost:8000/api/v1)
 ```
 
-### 3. Run Development Server
+Register with the email listed in `PLATFORM_ADMIN_EMAILS` to get the platform admin console.
+
+### What each key unlocks
+
+| Key | Unlocks |
+|---|---|
+| `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` | **Required.** Business analysis, lead qualification, the call agent, call analysis |
+| `TWILIO_*` + public `PUBLIC_BASE_URL` | Real outbound/inbound phone calls, voicemail, recordings |
+| `SARVAM_API_KEY` | Natural Indian-language voices on calls, plus microphone speech recognition in browser test calls |
+| `TAVILY_API_KEY` | LinkedIn/X public posts and company/directory web search |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Reddit communities (Reddit requires OAuth) |
+| `X_BEARER_TOKEN` | X/Twitter official recent-search API |
+| `SAM_GOV_API_KEY` | US government tenders |
+| `STRIPE_SECRET_KEY` | Paid plan checkout (without it, plan changes apply directly) |
+
+### Phone calls locally
+Twilio must reach the backend over HTTPS: run `ngrok http 8000` and set `PUBLIC_BASE_URL` to the ngrok URL. On a Twilio trial you can only call verified numbers. For inbound calls, set your Twilio number's voice webhook to `<PUBLIC_BASE_URL>/api/v1/twilio/voice/inbound` and its status callback to `/api/v1/twilio/voice/status`.
+
+---
+
+## Mobile (Android / iOS)
+
 ```bash
-npm run dev
+VITE_API_BASE_URL=https://<your-api-host>/api/v1 npm run build
+npx cap sync
+npx cap open android     # Android Studio → Run
+npx cap open ios         # macOS + Xcode only → Run
 ```
-Open your browser at `http://localhost:5173`.
-
-### 4. Build for Production
-To verify TypeScript compilation and build the static bundle:
-```bash
-npm run build
-```
+The API's `CORS_ORIGINS` must include `https://localhost` (Android) and `capacitor://localhost` (iOS). Both are in the defaults.
 
 ---
 
-## 🔌 Connecting a Real Backend (FastAPI Migration Guide)
+## Deploying
 
-This prototype is built frontend-first with a clean centralized API adapter (`src/services/apiAdapter.ts`).
+`render.yaml` provisions the API (Docker), a managed Postgres database and the static web app: Render → New → Blueprint. After the first deploy:
+- set `PUBLIC_BASE_URL` (API URL), `FRONTEND_URL`, `CORS_ORIGINS` (web URL plus the Capacitor origins) and `VITE_API_BASE_URL` on the web service
+- add your AI, Twilio and Sarvam keys
 
-To connect a live FastAPI backend:
-1. Set Environment Variables in `.env`:
-   ```env
-   VITE_DEMO_MODE=false
-   VITE_API_BASE_URL=https://your-fastapi-backend.com/api/v1
-   ```
-2. In `src/services/apiAdapter.ts`, replace the `localStorage` fallback logic with standard HTTP `fetch()` / `axios` requests matching the TypeScript interfaces in `src/types/index.ts`.
+`DEBUG=false` refuses to start with the default JWT secret.
 
 ---
 
-## 🎯 Demo Controller Feature
-
-During presentation or video recording, click the **"Demo Scenario"** button in the top navigation bar to open the preset switcher:
-- Reset complete demo
-- Start before discovery
-- Jump to top lead (Elena Carter)
-- Launch voice simulator
-- Jump to completed call outcome
-
----
-
-## 📜 Compliance & Transparency Notice
-
-*Leads are ingested from publicly available tech requirement sources, supported APIs, or customer-authorized data. Contact information depends on public availability. Synthetically seeded demo records are clearly labeled with a "Demo Data" badge.*
+## Honest limits
+- LinkedIn has no public post-search API and scraping violates its terms. LinkedIn and X posts are found through a web-search API (Tavily) and X's official API only.
+- The campaign scheduler and rate limiter run in-process. Run one API instance, or move the scheduler to a worker before scaling out.
+- Tables are created with `create_all` (no migrations yet), so schema changes on an existing production database need Alembic.
+- Phone speech recognition uses Twilio `<Gather>`, which works turn by turn. Streaming (barge-in) audio via Twilio Media Streams is the next step.

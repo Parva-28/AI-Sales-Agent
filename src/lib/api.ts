@@ -1,0 +1,132 @@
+/**
+ * HTTP client for the AI Sales Agent API. Attaches the JWT, normalises errors
+ * and broadcasts an `asa:unauthorized` event when the session expires.
+ */
+
+export const API_BASE_URL =
+  ((import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000/api/v1').replace(/\/$/, '');
+
+const TOKEN_KEY = 'asa_token';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export const tokenStore = {
+  get(): string | null {
+    try {
+      return localStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set(token: string) {
+    try {
+      localStorage.setItem(TOKEN_KEY, token);
+    } catch {
+      /* storage unavailable — session lasts for this page only */
+    }
+  },
+  clear() {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+};
+
+type Params = Record<string, string | number | boolean | null | undefined>;
+
+export function qs(params?: Params): string {
+  if (!params) return '';
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '' && v !== false) search.set(k, String(v));
+  });
+  const s = search.toString();
+  return s ? `?${s}` : '';
+}
+
+function errorMessage(body: unknown, fallback: string): string {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail
+        .map((d) => (d && typeof d === 'object' && 'msg' in d ? String((d as { msg: unknown }).msg) : String(d)))
+        .join('; ');
+    }
+  }
+  return fallback;
+}
+
+async function rawRequest(method: string, path: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = {};
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) {
+    payload = body;
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, { method, headers, body: payload });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
+  }
+  if (res.status === 401 && token) {
+    tokenStore.clear();
+    window.dispatchEvent(new Event('asa:unauthorized'));
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, errorMessage(data, `Request failed (${res.status})`));
+  }
+  return res;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await rawRequest(method, path, body);
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+export const api = {
+  get: <T>(path: string, params?: Params) => request<T>('GET', `${path}${qs(params)}`),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
+  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
+  del: <T = void>(path: string) => request<T>('DELETE', path),
+  async blob(path: string): Promise<Blob> {
+    const res = await rawRequest('GET', path);
+    return res.blob();
+  },
+  async download(path: string, params: Params | undefined, fallbackName: string): Promise<void> {
+    const res = await rawRequest('GET', `${path}${qs(params)}`);
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = match?.[1] || fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+};
+
+export function errorText(err: unknown): string {
+  if (err instanceof ApiError || err instanceof Error) return err.message;
+  return 'Something went wrong.';
+}

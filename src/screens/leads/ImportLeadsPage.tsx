@@ -1,0 +1,236 @@
+import React, { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Input, Label, Select } from '../../components/ui/Field';
+import { ErrorBanner, PageHeader } from '../../components/ui/Common';
+import { api, errorText } from '../../lib/api';
+
+interface Preview {
+  headers: string[];
+  sampleRows: string[][];
+  totalRows: number;
+  suggestedMapping: Record<string, string>;
+  fields: string[];
+}
+
+interface ImportResult {
+  totalRows: number;
+  created: number;
+  duplicates: number;
+  invalid: { row: number; reason: string }[];
+  invalidCount: number;
+}
+
+const TEMPLATE = 'Name,Title,Company,Website,Phone,Email,Country,Requirement,Notes\n';
+
+export const ImportLeadsPage: React.FC = () => {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [countryCode, setCountryCode] = useState('+91');
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const choose = async (f: File) => {
+    setFile(f);
+    setResult(null);
+    setError(null);
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', f);
+      const p = await api.post<Preview>('/leads/import/preview', fd);
+      setPreview(p);
+      setMapping(p.suggestedMapping);
+    } catch (e) {
+      setError(errorText(e));
+      setPreview(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runImport = async () => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('mapping', JSON.stringify(mapping));
+      fd.append('defaultCountryCode', countryCode);
+      setResult(await api.post<ImportResult>('/leads/import', fd));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadTemplate = () => {
+    const url = URL.createObjectURL(new Blob([TEMPLATE], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'lead-import-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const mappedFields = Object.values(mapping);
+
+  return (
+    <div className="space-y-6 max-w-5xl">
+      <PageHeader
+        title="Import your leads"
+        subtitle="Upload a CSV or Excel file from your CRM or spreadsheet. Map the columns, and we'll deduplicate and validate phone numbers."
+        actions={
+          <>
+            <Link to="/settings?tab=integrations">
+              <Button variant="outline">Import from HubSpot</Button>
+            </Link>
+            <Button variant="outline" onClick={downloadTemplate} leftIcon={<FileSpreadsheet className="w-4 h-4" />}>
+              Download template
+            </Button>
+          </>
+        }
+      />
+      <ErrorBanner message={error} />
+
+      <Card>
+        <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && choose(e.target.files[0])} />
+        <button
+          onClick={() => fileRef.current?.click()}
+          className="w-full flex flex-col items-center gap-2 p-8 border-2 border-dashed border-border-hairline rounded-2xl hover:bg-canvas"
+        >
+          <Upload className="w-6 h-6 text-accent" />
+          <span className="text-sm font-semibold">{file ? file.name : 'Choose a .csv or .xlsx file'}</span>
+          <span className="text-xs text-text-muted">Up to 5,000 rows. Phone or email is required per row.</span>
+        </button>
+      </Card>
+
+      {preview && !result && (
+        <Card className="space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Map columns · {preview.totalRows} rows</h2>
+            <div className="w-40">
+              <Label hint="for numbers without one">Default country code</Label>
+              <Input value={countryCode} onChange={(e) => setCountryCode(e.target.value)} />
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[640px]">
+              <thead>
+                <tr className="text-left text-xs text-text-muted">
+                  <th className="py-2 pr-3 font-medium">Your column</th>
+                  <th className="py-2 pr-3 font-medium">Maps to</th>
+                  <th className="py-2 font-medium">Sample values</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {preview.headers.map((h, i) => (
+                  <tr key={h + i}>
+                    <td className="py-2 pr-3 font-medium">{h}</td>
+                    <td className="py-2 pr-3 w-56">
+                      <Select
+                        value={mapping[h] || ''}
+                        onChange={(e) => {
+                          const next = { ...mapping };
+                          if (e.target.value) next[h] = e.target.value;
+                          else delete next[h];
+                          setMapping(next);
+                        }}
+                      >
+                        <option value="">— ignore —</option>
+                        {preview.fields.map((f) => (
+                          <option key={f} value={f} disabled={mappedFields.includes(f) && mapping[h] !== f}>
+                            {f.replace(/_/g, ' ')}
+                          </option>
+                        ))}
+                      </Select>
+                    </td>
+                    <td className="py-2 text-xs text-text-muted truncate max-w-xs">
+                      {preview.sampleRows
+                        .map((r) => r[i])
+                        .filter(Boolean)
+                        .slice(0, 3)
+                        .join(' · ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!mappedFields.includes('phone') && !mappedFields.includes('email') && (
+            <p className="text-sm text-amber-700">Map at least a Phone or Email column.</p>
+          )}
+          <div className="flex justify-end">
+            <Button size="lg" isLoading={busy} disabled={!mappedFields.includes('phone') && !mappedFields.includes('email')} onClick={runImport}>
+              Import {preview.totalRows} rows
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {result && (
+        <Card className="space-y-4">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <h2 className="text-base font-semibold">Import complete</h2>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <div className="p-3 bg-canvas rounded-2xl">
+              <div className="text-xs text-text-muted">Rows</div>
+              <div className="text-xl font-bold num-mono">{result.totalRows}</div>
+            </div>
+            <div className="p-3 bg-success-tint rounded-2xl">
+              <div className="text-xs text-emerald-700">Imported</div>
+              <div className="text-xl font-bold num-mono text-emerald-700">{result.created}</div>
+            </div>
+            <div className="p-3 bg-warning-tint rounded-2xl">
+              <div className="text-xs text-amber-700">Duplicates</div>
+              <div className="text-xl font-bold num-mono text-amber-700">{result.duplicates}</div>
+            </div>
+            <div className="p-3 bg-coral-tint rounded-2xl">
+              <div className="text-xs text-rose-700">Invalid</div>
+              <div className="text-xl font-bold num-mono text-rose-700">{result.invalidCount}</div>
+            </div>
+          </div>
+          {result.invalid.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-text-secondary">Show invalid rows</summary>
+              <ul className="mt-2 space-y-1 text-xs text-text-secondary max-h-48 overflow-y-auto">
+                {result.invalid.map((r) => (
+                  <li key={r.row}>
+                    Row {r.row}: {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Link to="/leads?origin=imported">
+              <Button variant="outline">View imported leads</Button>
+            </Link>
+            <Link to="/campaigns/new?origin=imported">
+              <Button>Call them with AI</Button>
+            </Link>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setFile(null);
+                setPreview(null);
+                setResult(null);
+              }}
+            >
+              Import another file
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};

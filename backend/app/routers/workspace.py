@@ -1,0 +1,173 @@
+"""
+Workspace router — calling infrastructure (platform vs. own Twilio), team
+members, Do-Not-Call list and personal account settings.
+"""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.core.activity import audit
+from app.core.security import (
+    CurrentUser, client_ip, encrypt_secret, get_current_user, hash_password, require_owner, verify_password,
+)
+from app.core.serializers import iso, tenant_out, user_out
+from app.db import get_db
+from app.models.db_models import DoNotCall, User
+from app.routers.billing import PLANS
+from app.services.phones import normalize_phone
+from app.services.telephony import TelephonyError, telephony_status, verify_credentials
+
+router = APIRouter(prefix="/workspace", tags=["Workspace"])
+
+
+# ───────────────────────────── Calling infrastructure ─────────────────────────────
+
+@router.get("/telephony")
+async def get_telephony(current: CurrentUser = Depends(get_current_user)):
+    return {**telephony_status(current.tenant), "platformAvailable": settings.twilio_configured,
+            "fromNumber": current.tenant.twilio_from_number if current.tenant.telephony_mode == "own" else settings.twilio_phone_number,
+            "inboundWebhook": f"{settings.public_base_url.rstrip('/')}/api/v1/twilio/voice/inbound",
+            "statusWebhook": f"{settings.public_base_url.rstrip('/')}/api/v1/twilio/voice/status"}
+
+
+class TelephonyConfig(BaseModel):
+    mode: str = Field(pattern="^(platform|own)$")
+    accountSid: Optional[str] = None
+    authToken: Optional[str] = None
+    fromNumber: Optional[str] = None
+
+
+@router.put("/telephony")
+async def set_telephony(body: TelephonyConfig, request: Request, current: CurrentUser = Depends(require_owner),
+                        db: AsyncSession = Depends(get_db)):
+    tenant = current.tenant
+    if body.mode == "own":
+        plan = PLANS.get(tenant.plan, PLANS["trial"])
+        if not plan["ownTelephony"]:
+            raise HTTPException(403, "Bringing your own calling infrastructure needs the Growth plan or above.")
+        number = normalize_phone(body.fromNumber)
+        if not (body.accountSid and body.authToken and number):
+            raise HTTPException(400, "Account SID, auth token and a phone number are required.")
+        try:
+            await verify_credentials(body.accountSid.strip(), body.authToken.strip(), number)
+        except TelephonyError as e:
+            raise HTTPException(400, str(e))
+        tenant.twilio_account_sid_enc = encrypt_secret(body.accountSid.strip())
+        tenant.twilio_auth_token_enc = encrypt_secret(body.authToken.strip())
+        tenant.twilio_from_number = number
+    tenant.telephony_mode = body.mode
+    audit(db, "telephony.configured", tenant_id=tenant.id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="tenant", target_id=tenant.id, detail={"mode": body.mode}, ip=client_ip(request))
+    await db.commit()
+    return {**tenant_out(tenant), "telephony": telephony_status(tenant)}
+
+
+# ───────────────────────────── Team ─────────────────────────────
+
+@router.get("/members")
+async def members(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(User).where(User.tenant_id == current.tenant_id).order_by(User.created_at))).scalars().all()
+    return [user_out(u) for u in rows]
+
+
+class MemberIn(BaseModel):
+    name: str = Field(min_length=2)
+    email: EmailStr
+    password: str = Field(min_length=8)
+
+
+@router.post("/members")
+async def add_member(body: MemberIn, request: Request, current: CurrentUser = Depends(require_owner),
+                     db: AsyncSession = Depends(get_db)):
+    seats = PLANS.get(current.tenant.plan, PLANS["trial"])["seats"]
+    used = (await db.execute(select(func.count(User.id)).where(User.tenant_id == current.tenant_id))).scalar_one()
+    if used >= seats:
+        raise HTTPException(402, f"Your plan includes {seats} seat(s). Upgrade to add more team members.")
+    email = body.email.lower()
+    if (await db.execute(select(User.id).where(User.email == email))).first():
+        raise HTTPException(409, "A user with this email already exists.")
+    user = User(tenant_id=current.tenant_id, email=email, name=body.name, password_hash=hash_password(body.password), role="member")
+    db.add(user)
+    audit(db, "team.member_added", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="user", detail={"email": email}, ip=client_ip(request))
+    await db.commit()
+    return user_out(user)
+
+
+@router.delete("/members/{user_id}", status_code=204)
+async def remove_member(user_id: str, request: Request, current: CurrentUser = Depends(require_owner),
+                        db: AsyncSession = Depends(get_db)):
+    user = await db.get(User, user_id)
+    if not user or user.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Member not found")
+    if user.id == current.id:
+        raise HTTPException(400, "You can't remove yourself.")
+    user.is_active = False
+    audit(db, "team.member_removed", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="user", target_id=user_id, ip=client_ip(request))
+    await db.commit()
+
+
+# ───────────────────────────── Do-Not-Call ─────────────────────────────
+
+@router.get("/dnc")
+async def dnc_list(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(DoNotCall).where(DoNotCall.tenant_id == current.tenant_id)
+                             .order_by(DoNotCall.created_at.desc()))).scalars().all()
+    return [{"id": r.id, "phone": r.phone, "reason": r.reason, "createdAt": iso(r.created_at)} for r in rows]
+
+
+class DncIn(BaseModel):
+    phone: str
+    reason: str = ""
+
+
+@router.post("/dnc")
+async def dnc_add(body: DncIn, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    phone = normalize_phone(body.phone)
+    if not phone:
+        raise HTTPException(400, "Enter the number in international format, e.g. +919876543210")
+    if not (await db.execute(select(DoNotCall.id).where(DoNotCall.tenant_id == current.tenant_id, DoNotCall.phone == phone))).first():
+        db.add(DoNotCall(tenant_id=current.tenant_id, phone=phone, reason=body.reason or "Added manually"))
+        await db.commit()
+    return {"phone": phone}
+
+
+@router.delete("/dnc/{dnc_id}", status_code=204)
+async def dnc_remove(dnc_id: str, current: CurrentUser = Depends(require_owner), db: AsyncSession = Depends(get_db)):
+    row = await db.get(DoNotCall, dnc_id)
+    if row and row.tenant_id == current.tenant_id:
+        await db.delete(row)
+        await db.commit()
+
+
+# ───────────────────────────── Account ─────────────────────────────
+
+class AccountUpdate(BaseModel):
+    name: Optional[str] = None
+    preferredLanguage: Optional[str] = None
+    currentPassword: Optional[str] = None
+    newPassword: Optional[str] = Field(default=None, min_length=8)
+
+
+@router.patch("/me")
+async def update_me(body: AccountUpdate, request: Request, current: CurrentUser = Depends(get_current_user),
+                    db: AsyncSession = Depends(get_db)):
+    user = current.user
+    if body.name:
+        user.name = body.name.strip()
+    if body.preferredLanguage:
+        user.preferred_language = body.preferredLanguage[:10]
+    if body.newPassword:
+        if not body.currentPassword or not verify_password(body.currentPassword, user.password_hash):
+            raise HTTPException(400, "Current password is incorrect.")
+        user.password_hash = hash_password(body.newPassword)
+        audit(db, "auth.password_changed", tenant_id=current.tenant_id, actor_user_id=user.id, actor_email=user.email,
+              ip=client_ip(request))
+    await db.commit()
+    return user_out(user)

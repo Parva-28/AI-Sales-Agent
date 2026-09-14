@@ -1,0 +1,38 @@
+Analyze this sales call between {agent_name} (an AI agent calling for {company_name}) and a prospect. Use ONLY facts present in the transcript.
+
+SELLER OFFERINGS: {services}
+PROSPECT: {prospect} at {prospect_company}
+REQUIREMENT THAT PROMPTED THE CALL: {requirement}
+FINAL OUTCOME SIGNALLED BY THE AGENT DURING THE CALL: {agent_outcome}
+
+TRANSCRIPT:
+{transcript}
+
+DEFINITIONS:
+- interest_level "hot": the prospect asked for or agreed to a meeting, proposal, demo, quote or pricing discussion. This is always hot, even if budget or authority were not confirmed.
+- "warm": interested but no concrete next step agreed, or asked to be called back / sent general information.
+- "cold": lukewarm, no clear need right now.
+- "not_interested": declined or asked not to be contacted.
+- interest_score: 0-100 consistent with interest_level (hot 75-100, warm 45-74, cold 15-44, not_interested 0-14).
+
+RESPOND IN THIS EXACT JSON FORMAT:
+```json
+{{
+  "summary": "3-4 sentence factual summary of the call",
+  "sentiment": "positive",
+  "interest_level": "warm",
+  "interest_score": 0,
+  "qualification": {{
+    "need": "Not discussed",
+    "timeline": "Not discussed",
+    "budget": "Not discussed",
+    "authority": "Not discussed",
+    "current_solution": "Not discussed"
+  }},
+  "objections": [""],
+  "questions_asked": ["questions the prospect asked"],
+  "next_best_action": "the single most useful next step for the seller's team",
+  "next_best_action_reason": "why, citing the transcript",
+  "follow_up_email": "a short, personalised follow-up email the seller's team can send, signed as the {company_name} team"
+}}
+```

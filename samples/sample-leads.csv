@@ -1,0 +1,6 @@
+Name,Title,Company,Website,Phone,Email,Country,Requirement,Notes
+Oliver Grant,IT Director,Grant Freight Ltd,,+44 7700 900123,oliver@grantfreight.example,United Kingdom,Moving 300 users from file servers to SharePoint Online before year end,Fictional test number (Ofcom drama range)
+Sophie Turner,Head of Operations,Turner Healthcare,,+44 20 7946 0555,sophie@turnerhealth.example,United Kingdom,Paper-based leave and invoice approvals need automating,Fictional test number (Ofcom drama range)
+Michael Brooks,CIO,Brooks Manufacturing,,+1 212 555 0147,mbrooks@brooksmfg.example,United States,Retiring SharePoint 2016 on-premise,Fictional test number (US 555-01xx range)
+Replace Me,IT Head,Your Test Company,,+91 00000 00000,,India,Use a real number you own and have verified in Twilio,Replace with your own phone to test real AI calls
+No Contact,Manager,Nobody Ltd,,,,India,,Row without phone/email - will be rejected as invalid

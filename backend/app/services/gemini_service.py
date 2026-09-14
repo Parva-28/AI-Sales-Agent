@@ -184,7 +184,9 @@ class UnifiedLLMService:
                         response_mime_type="application/json",
                     ),
                 )
-                response = model.generate_content(prompt)
+                # The SDK call is synchronous — run it off the event loop so one
+                # slow Gemini request doesn't stall every other API request.
+                response = await asyncio.to_thread(model.generate_content, prompt)
                 return response.text
             except Exception as e:
                 last_err = e
@@ -279,85 +281,18 @@ class UnifiedLLMService:
                         await asyncio.sleep(3 * (attempt + 1))
         raise last_err  # type: ignore[misc]
 
-    async def analyze_requirements(
-        self,
-        company_name: str,
-        company_description: str,
-        services: list[dict],
-        icp: dict,
-        requirement_texts: list[str],
-        min_opportunity_fit: int = 50,
-    ) -> list[dict]:
-        """Analyze raw requirement texts and return structured lead intelligence."""
-        template = self._load_prompt("discovery_prompt.txt")
-        services_str = "; ".join(
-            f"{s.get('name', '')}: {s.get('description', '')}" for s in services
-        ) if services else "SharePoint Online Implementation, Microsoft 365 Migration, Workflow Automation"
+    def is_configured(self) -> bool:
+        return self._detect_provider() != "none"
 
-        prompt = template.format(
-            company_name=company_name,
-            company_description=company_description,
-            services=services_str,
-            target_industries=", ".join(icp.get("target_industries", [])),
-            target_company_sizes=", ".join(icp.get("target_company_sizes", [])),
-            target_locations=", ".join(icp.get("target_locations", [])),
-            buyer_titles=", ".join(icp.get("buyer_titles", [])),
-            keywords=", ".join(icp.get("keywords", [])),
-            requirement_texts="\n\n---\n\n".join(
-                f"[Requirement {i+1}]:\n{text}"
-                for i, text in enumerate(requirement_texts)
-            ),
-            min_opportunity_fit=min_opportunity_fit,
-        )
+    def load_prompt(self, filename: str) -> str:
+        return self._load_prompt(filename)
 
-        leads = await self._generate_json(prompt)
+    async def generate_json(self, prompt: str) -> dict | list:
+        """Public entry point: generate + parse JSON with retry/backoff."""
+        return await self._generate_json(prompt)
 
-        # Handle object wrapping (e.g. {"leads": [...]})
-        if isinstance(leads, dict) and "leads" in leads:
-            leads = leads["leads"]
-        elif isinstance(leads, dict):
-            leads = [leads]
-
-        return leads
-
-    async def score_lead(
-        self,
-        prospect_name: str,
-        job_title: str,
-        company: dict,
-        requirement_text: str,
-        evidence_snippets: list[str],
-        source_platform: str,
-        icp: dict,
-        services: list[dict],
-        company_name: str = "Futurrizon IT Solutions",
-        company_description: str = "",
-    ) -> dict:
-        """Score a single lead with explainable, weighted criteria."""
-        template = self._load_prompt("scoring_prompt.txt")
-        services_str = "; ".join(
-            f"{s.get('name', '')}: {s.get('description', '')}" for s in services
-        ) if services else "SharePoint Online Implementation, Microsoft 365 Migration"
-
-        prompt = template.format(
-            company_name=company_name,
-            company_description=company_description,
-            services=services_str,
-            target_industries=", ".join(icp.get("target_industries", [])),
-            target_company_sizes=", ".join(icp.get("target_company_sizes", [])),
-            buyer_titles=", ".join(icp.get("buyer_titles", [])),
-            keywords=", ".join(icp.get("keywords", [])),
-            prospect_name=prospect_name,
-            job_title=job_title,
-            company_name_lead=company.get("name", "Unknown"),
-            industry=company.get("industry", "Unknown"),
-            company_size=company.get("company_size", "Unknown"),
-            location=company.get("location", "Unknown"),
-            requirement_text=requirement_text,
-            evidence_snippets=json.dumps(evidence_snippets),
-            source_platform=source_platform,
-        )
-
+    async def generate_object(self, prompt: str) -> dict:
+        """Like generate_json, but always returns a dict."""
         return self._unwrap_single_object(await self._generate_json(prompt))
 
     async def generate_approach(

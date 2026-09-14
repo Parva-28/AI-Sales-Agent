@@ -1,0 +1,371 @@
+"""
+Discovery pipeline (journey steps 3, 7, 8): search public sources with queries
+derived from the business profile, let the LLM qualify each post against the
+ICP, enrich leads from their public company website, and store them with full
+source transparency.
+"""
+
+import asyncio
+import json
+import logging
+import re
+from typing import Any, Optional
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.activity import audit, notify, record_usage
+from app.core.entitlements import remaining_lead_quota
+from app.core.serializers import lead_out
+from app.db import SessionLocal
+from app.services.integrations import emit
+from app.models.db_models import BusinessProfile, DiscoveryRun, Lead, Tenant, utcnow
+from app.services.connectors import SOURCES, RawPost, source_available
+from app.services.gemini_service import ensure_str_list, gemini_service
+from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
+from app.services.timezones import resolve_timezone
+from app.services.web_fetch import FetchError, crawl_site, extract_contacts, normalize_url
+
+logger = logging.getLogger(__name__)
+
+POSTS_PER_QUERY = 10
+MAX_KEYWORD_QUERIES = 4
+MAX_PHRASE_QUERIES = 3
+LLM_BATCH_SIZE = 8
+MAX_ENRICH_PER_RUN = 8
+DEFAULT_SOURCES = ["ted", "ukcf", "freelancer", "remotive", "jobicy", "hackernews", "reddit", "social", "web"]
+
+# Words that match almost any post — useless as search terms or relevance evidence on their own.
+GENERIC_TERMS = {
+    "setup", "set up", "migration", "data migration", "compliance", "business process", "business processes",
+    "app development", "application development", "custom applications", "development", "consulting", "consultancy",
+    "services", "service", "support", "automation", "integration", "implementation", "software", "solutions",
+    "management", "training", "design", "marketing", "strategy", "cloud", "data", "security", "it services",
+    "web development", "website", "technology", "digital transformation", "optimization", "analytics", "microsoft",
+    "governance", "maintenance", "outsourcing", "managed services", "project management", "it support",
+}
+
+
+def dedupe_key_for_url(url: str) -> str:
+    return "url:" + re.sub(r"[?#].*$", "", url.strip().lower())[:280]
+
+
+def _distinctive(terms: list[str]) -> list[str]:
+    seen, out = set(), []
+    for t in terms:
+        key = t.strip().lower()
+        if len(key) < 3 or key in GENERIC_TERMS or key in seen:
+            continue
+        seen.add(key)
+        out.append(t.strip())
+    return out
+
+
+def build_queries(profile: BusinessProfile, criteria: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Returns (keyword queries for word-matching APIs, buyer-intent phrases for semantic web search)."""
+    user = [k for k in ensure_str_list(criteria.get("keywords")) if k.strip()]
+    if user:
+        return user[:MAX_KEYWORD_QUERIES], user[:MAX_PHRASE_QUERIES]
+    candidates = list((profile.icp or {}).get("keywords") or [])
+    for service in profile.services or []:
+        candidates.extend(service.get("keywords") or [])
+    keywords = _distinctive(candidates)
+    # Short product/brand terms match job boards and tender search far better than long phrases.
+    keywords.sort(key=lambda k: len(k.split()))
+    keywords = keywords[:MAX_KEYWORD_QUERIES] or [profile.company_name or "IT services"]
+    phrases = list(profile.search_queries or [])[:MAX_PHRASE_QUERIES] or keywords[:MAX_PHRASE_QUERIES]
+    return keywords, phrases
+
+
+async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str]) -> tuple[list[RawPost], dict[str, dict[str, Any]]]:
+    stats: dict[str, dict[str, Any]] = {s: {"fetched": 0, "errors": []} for s in sources}
+    sem = asyncio.Semaphore(6)
+
+    async with httpx.AsyncClient(timeout=25.0, follow_redirects=True, headers={"User-Agent": "AISalesAgent/1.0"}) as client:
+        async def run(source: str, query: str) -> list[RawPost]:
+            async with sem:
+                try:
+                    posts = await SOURCES[source]["fn"](client, query, POSTS_PER_QUERY)
+                    stats[source]["fetched"] += len(posts)
+                    return posts
+                except Exception as e:  # one failing source must never kill the run
+                    logger.warning("Connector %s failed for %r: %s", source, query, e)
+                    msg = f"{type(e).__name__}: {str(e)[:120]}"
+                    if msg not in stats[source]["errors"]:
+                        stats[source]["errors"].append(msg)
+                    return []
+
+        jobs = [run(s, q) for s in sources for q in (phrases if SOURCES[s].get("style") == "phrase" else keywords)]
+        results = await asyncio.gather(*jobs)
+
+    seen, posts = set(), []
+    for batch in results:
+        for p in batch:
+            key = dedupe_key_for_url(p.url) if p.url else None
+            if key and key not in seen and (p.text or p.title):
+                seen.add(key)
+                posts.append(p)
+    return posts, stats
+
+
+def relevance_terms(profile: BusinessProfile, criteria: dict[str, Any], keywords: list[str]) -> list[str]:
+    terms = list(keywords)
+    for s in profile.services or []:
+        terms.extend(s.get("keywords") or [])
+    terms.extend((profile.icp or {}).get("keywords") or [])
+    terms.extend(ensure_str_list(criteria.get("keywords")))
+    return sorted({t.lower() for t in _distinctive(terms)})
+
+
+def keyword_prefilter(posts: list[RawPost], terms: list[str]) -> list[RawPost]:
+    """Cheap precision boost before the LLM: keep posts that mention at least one distinctive offering term."""
+    if not terms:
+        return posts
+    patterns = [re.compile(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])") for t in terms]
+    return [p for p in posts if any(pt.search(f"{p.title} {p.text}".lower()) for pt in patterns)]
+
+
+def _format_posts(posts: list[RawPost]) -> str:
+    lines = []
+    for i, p in enumerate(posts):
+        header = f"[{i}] {p.platform} | {p.posted_at.date() if p.posted_at else 'date unknown'} | {p.url}"
+        if p.company:
+            header += f" | company: {p.company}"
+        if p.location:
+            header += f" | location: {p.location}"
+        lines.append(f"{header}\nTITLE: {p.title}\nTEXT: {p.text[:1800]}")
+    return "\n\n".join(lines)
+
+
+async def qualify_posts(profile: BusinessProfile, criteria: dict[str, Any], posts: list[RawPost]) -> list[tuple[RawPost, dict]]:
+    template = gemini_service.load_prompt("lead_extraction_prompt.txt")
+    services = "; ".join(f"{s.get('name')}: {s.get('description', '')}" for s in profile.services or []) or profile.description
+    qualified: list[tuple[RawPost, dict]] = []
+
+    async def run_batch(batch: list[RawPost]):
+        prompt = template.format(
+            company_name=profile.company_name,
+            services=services,
+            value_props="; ".join(profile.value_propositions or []),
+            icp=json.dumps(profile.icp or {}),
+            industries=", ".join(ensure_str_list(criteria.get("industries"))) or "any",
+            locations=", ".join(ensure_str_list(criteria.get("locations"))) or "global",
+            keywords=", ".join(ensure_str_list(criteria.get("keywords"))) or "from profile",
+            posts=_format_posts(batch),
+        )
+        try:
+            raw = await gemini_service.generate_json(prompt)
+        except Exception as e:
+            logger.warning("Lead qualification batch failed: %s", e)
+            return []
+        results = raw.get("results") if isinstance(raw, dict) else raw
+        out = []
+        for r in results if isinstance(results, list) else []:
+            if not isinstance(r, dict) or not r.get("relevant"):
+                continue
+            idx = r.get("index")
+            if isinstance(idx, int) and 0 <= idx < len(batch):
+                out.append((batch[idx], r))
+        return out
+
+    batches = [posts[i:i + LLM_BATCH_SIZE] for i in range(0, len(posts), LLM_BATCH_SIZE)]
+    sem = asyncio.Semaphore(3)
+
+    async def guarded(b):
+        async with sem:
+            return await run_batch(b)
+
+    for chunk in await asyncio.gather(*(guarded(b) for b in batches)):
+        qualified.extend(chunk)
+    return qualified
+
+
+def _explicit(value: Any, text: str) -> Optional[str]:
+    """Keep an extracted contact value only if it literally appears in the source text."""
+    if not value or not isinstance(value, str):
+        return None
+    v = value.strip()
+    return v if v and v.lower() in text.lower() else None
+
+
+def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
+    source_text = f"{post.title}\n{post.text}\n{post.company or ''}\n{post.location or ''}"
+    intent, icp, urgency = clamp(r.get("buying_intent")), clamp(r.get("icp_match")), clamp(r.get("urgency"))
+    freshness = freshness_score(post.posted_at)
+    total = weighted_total(intent, icp, urgency, freshness)
+
+    field_sources: dict[str, str] = {}
+    values: dict[str, Optional[str]] = {}
+    for key in ("prospect_name", "company_name", "company_website", "email", "phone", "location", "country", "title"):
+        val = _explicit(r.get(key), source_text)
+        if key == "company_name" and not val and post.company:
+            val = post.company
+        if key == "location" and not val and post.location:
+            val = post.location
+        values[key] = val
+        if val:
+            field_sources[key] = "source_post"
+
+    snippets = [s for s in ensure_str_list(r.get("evidence_snippets")) if s.lower()[:40] in source_text.lower()][:3]
+    tz = resolve_timezone(r.get("timezone"), values["country"], values["location"], values["phone"])
+    if tz:
+        field_sources["timezone"] = "inferred_from_location"
+
+    return Lead(
+        tenant_id=tenant_id,
+        origin="discovered",
+        discovery_run_id=run_id,
+        dedupe_key=dedupe_key_for_url(post.url),
+        prospect_name=values["prospect_name"] or (post.author if post.extra.get("kind") == "social" else None),
+        title=values["title"],
+        company_name=values["company_name"],
+        company_website=normalize_url(values["company_website"]) if values["company_website"] else None,
+        company_industry=(r.get("company_industry") or None),
+        company_size=(r.get("company_size") or None),
+        location=values["location"],
+        country=values["country"],
+        timezone=tz,
+        email=values["email"],
+        phone=values["phone"],
+        source_platform=post.platform,
+        source_url=post.url,
+        source_posted_at=post.posted_at,
+        requirement_title=(r.get("requirement_title") or post.title or "")[:490],
+        requirement_text=post.text[:4000] or post.title,
+        evidence_snippets=snippets,
+        field_sources=field_sources,
+        fit_intent=intent,
+        fit_icp=icp,
+        fit_urgency=urgency,
+        fit_freshness=freshness,
+        fit_total=total,
+        fit_label=fit_label(total),
+        fit_reasoning=(r.get("reasoning") or "").strip(),
+        data_confidence=r.get("data_confidence") if r.get("data_confidence") in ("high", "medium", "low") else "medium",
+    )
+
+
+_COMPANY_SUFFIXES = re.compile(r"\b(ltd|limited|inc|llc|plc|gmbh|pvt|private|corp|corporation|co|company|llp|sa|ag|bv)\b\.?")
+
+
+def _norm_company(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", _COMPANY_SUFFIXES.sub("", name.lower()))
+
+
+async def lookup_company_domain(name: str) -> Optional[str]:
+    """Resolve a company's public website from its name (exact name matches only, to avoid wrong companies)."""
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.get("https://autocomplete.clearbit.com/v1/companies/suggest", params={"query": name})
+        if resp.status_code != 200:
+            return None
+        target = _norm_company(name)
+        for item in resp.json():
+            if target and _norm_company(item.get("name") or "") == target and item.get("domain"):
+                return item["domain"]
+    except (httpx.HTTPError, ValueError):
+        return None
+    return None
+
+
+async def enrich_lead(lead: Lead) -> bool:
+    """Public-website enrichment: find the company site, then add published emails/phones with provenance."""
+    if not lead.company_website and lead.company_name:
+        domain = await lookup_company_domain(lead.company_name)
+        if domain:
+            lead.company_website = f"https://{domain}"
+            lead.field_sources = {**(lead.field_sources or {}), "company_website": "company_directory_lookup"}
+    if not lead.company_website:
+        return False
+    try:
+        crawl = await crawl_site(lead.company_website, max_pages=3, max_chars=15000)
+    except FetchError:
+        return False
+    if not crawl["pages"]:
+        return False
+    contacts = extract_contacts(crawl["text"])
+    sources = dict(lead.field_sources or {})
+    page = crawl["pages"][0]["url"]
+    if not lead.email and contacts["emails"]:
+        lead.email = contacts["emails"][0]
+        sources["email"] = f"company_website:{page}"
+    if not lead.phone and contacts["phones"]:
+        lead.phone = contacts["phones"][0]
+        sources["phone"] = f"company_website:{page}"
+    lead.field_sources = sources
+    lead.enriched_at = utcnow()
+    if not lead.timezone:
+        lead.timezone = resolve_timezone(None, lead.country, lead.location, lead.phone)
+    return True
+
+
+async def execute_run(run_id: str) -> None:
+    """Runs in the background with its own DB session."""
+    async with SessionLocal() as db:
+        run = await db.get(DiscoveryRun, run_id)
+        if not run:
+            return
+        tenant = await db.get(Tenant, run.tenant_id)
+        profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == run.tenant_id))).scalar_one()
+        try:
+            await _execute(db, run, tenant, profile)
+        except Exception as e:
+            logger.exception("Discovery run %s failed", run_id)
+            run.status = "failed"
+            run.error = f"{type(e).__name__}: {str(e)[:300]}"
+            run.finished_at = utcnow()
+            await db.commit()
+
+
+async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile: BusinessProfile) -> None:
+    criteria = run.criteria or {}
+    sources = [s for s in (run.sources or DEFAULT_SOURCES) if source_available(s)]
+    keywords, phrases = build_queries(profile, criteria)
+    run.criteria = {**criteria, "queries": list(dict.fromkeys(keywords + phrases))}
+    await db.commit()
+
+    posts, stats = await fetch_posts(sources, keywords, phrases)
+    run.records_scanned = len(posts)
+
+    existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == tenant.id))).scalars().all())
+    fresh_posts = [p for p in posts if dedupe_key_for_url(p.url) not in existing]
+    run.duplicates_skipped = len(posts) - len(fresh_posts)
+    fresh_posts = keyword_prefilter(fresh_posts, relevance_terms(profile, criteria, keywords))
+    run.source_stats = {**stats, "_prefilter": {"fetched": len(fresh_posts), "errors": []}}
+    await db.commit()
+
+    qualified = await qualify_posts(profile, criteria, fresh_posts) if fresh_posts else []
+    record_usage(db, tenant.id, "ai_request", max(1, (len(fresh_posts) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
+
+    min_fit = clamp(criteria.get("minFit", 50))
+    candidates = sorted((build_lead(tenant.id, run.id, p, r) for p, r in qualified), key=lambda l: l.fit_total, reverse=True)
+    candidates = [l for l in candidates if l.fit_total >= min_fit]
+    run.relevant_found = len(qualified)
+
+    quota = await remaining_lead_quota(db, tenant)
+    to_create = candidates[:quota]
+
+    enrich_targets = [l for l in to_create if l.company_website or l.company_name][:MAX_ENRICH_PER_RUN]
+    await asyncio.gather(*(enrich_lead(l) for l in enrich_targets))
+
+    for lead in to_create:
+        db.add(lead)
+        record_usage(db, tenant.id, "lead_created", 1, lead.id)
+    run.leads_created = len(to_create)
+    run.status = "completed"
+    run.finished_at = utcnow()
+
+    high = sum(1 for l in to_create if l.fit_total >= 80)
+    record_usage(db, tenant.id, "discovery_run", 1, run.id)
+    audit(db, "discovery.completed", tenant_id=tenant.id, target_type="discovery_run", target_id=run.id,
+          detail={"scanned": run.records_scanned, "created": run.leads_created, "trigger": run.trigger})
+    if to_create:
+        notify(db, tenant.id, "discovery.completed", f"{len(to_create)} new opportunities discovered",
+               f"{high} high-intent (fit ≥ 80). Scanned {run.records_scanned} public posts.", "/leads?origin=discovered")
+    elif len(candidates) > quota:
+        notify(db, tenant.id, "quota.leads", "Monthly lead quota reached", "Upgrade your plan to keep discovering.", "/plans")
+    await db.commit()
+    if to_create:
+        emit(tenant, "discovery.completed", {"runId": run.id, "leadsCreated": len(to_create),
+                                             "leads": [lead_out(l) for l in to_create[:50]]})

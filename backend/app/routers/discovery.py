@@ -1,148 +1,104 @@
 """
-Discovery router — AI-powered lead discovery from requirement texts.
-POST /api/v1/discover
+Discovery router — start discovery runs over public sources and track them.
 """
 
-import logging
-from uuid import uuid4
+import asyncio
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.schemas import (
-    DiscoveryRequest,
-    DiscoveryResponse,
-    DiscoveryJobResult,
-    LeadResponse,
-    OpportunityFit,
-    OutreachReadiness,
-    CompanyInfo,
-)
-from app.services.gemini_service import gemini_service, ensure_str_list
+from app.core.activity import audit
+from app.core.entitlements import ensure_lead_gen, remaining_lead_quota
+from app.core.security import CurrentUser, client_ip, get_current_user
+from app.core.serializers import run_out
+from app.db import get_db
+from app.models.db_models import BusinessProfile, DiscoveryRun
+from app.services.connectors import SOURCES, list_sources, source_available
+from app.services.discovery import DEFAULT_SOURCES, execute_run
+from app.services.gemini_service import gemini_service
 
-logger = logging.getLogger(__name__)
-router = APIRouter()
-
-
-@router.post("/discover", response_model=DiscoveryResponse)
-async def run_discovery(request: DiscoveryRequest):
-    """
-    Run AI-powered lead discovery on provided requirement texts.
-
-    Sends the requirement texts to Gemini for analysis against the company's
-    ICP configuration, and returns scored, evidence-backed lead opportunities.
-    """
-    if not request.requirement_texts:
-        raise HTTPException(status_code=400, detail="At least one requirement text is required")
-
-    try:
-        # Convert Pydantic models to dicts for the Gemini service
-        services_dicts = [s.model_dump() for s in request.services]
-        icp_dict = request.icp.model_dump()
-
-        # Call Gemini for analysis
-        raw_leads = await gemini_service.analyze_requirements(
-            company_name=request.company_name,
-            company_description=request.company_description,
-            services=services_dicts,
-            icp=icp_dict,
-            requirement_texts=request.requirement_texts,
-            min_opportunity_fit=request.min_opportunity_fit,
-        )
-
-        # Transform raw Gemini output into validated LeadResponse models
-        leads: list[LeadResponse] = []
-        for raw in raw_leads:
-            try:
-                lead = _parse_raw_lead(raw)
-                leads.append(lead)
-            except Exception as parse_err:
-                logger.warning("Failed to parse lead from Gemini output: %s — %s", parse_err, raw)
-                continue
-
-        # Sort by opportunity fit descending
-        leads.sort(key=lambda l: l.opportunity_fit.total, reverse=True)
-
-        # Build job summary
-        total_scanned = len(request.requirement_texts)
-        relevant = len(leads)
-        high_intent = sum(1 for l in leads if l.opportunity_fit.total >= 80)
-        outreach_ready = sum(1 for l in leads if l.outreach_readiness.score >= 70)
-
-        job = DiscoveryJobResult(
-            records_scanned=total_scanned,
-            relevant_opportunities=relevant,
-            high_intent_opportunities=high_intent,
-            outreach_ready=outreach_ready,
-            filtered_out=total_scanned - relevant,
-        )
-
-        logger.info(
-            "Discovery complete: %d scanned, %d relevant, %d high-intent",
-            total_scanned, relevant, high_intent,
-        )
-
-        return DiscoveryResponse(job=job, leads=leads)
-
-    except RuntimeError as config_err:
-        raise HTTPException(status_code=503, detail=str(config_err))
-    except Exception as e:
-        logger.exception("Discovery failed: %s", e)
-        raise HTTPException(status_code=500, detail=f"Discovery analysis failed: {str(e)}")
+router = APIRouter(prefix="/discovery", tags=["Discovery"])
+_background_tasks: set[asyncio.Task] = set()
 
 
-def _parse_raw_lead(raw: dict) -> LeadResponse:
-    """Parse a raw dict from Gemini into a validated LeadResponse."""
-    # Handle nested company info
-    # NOTE: use `or default` rather than `.get(key, default)` throughout this
-    # function — the LLM often returns an explicit JSON `null` (not a missing
-    # key) when it can't infer a field, and `.get(key, default)` only applies
-    # the default when the key is absent, not when its value is None.
-    company_raw = raw.get("company") or {}
-    company = CompanyInfo(
-        name=company_raw.get("name") or "Unknown Company",
-        website=company_raw.get("website") or "",
-        industry=company_raw.get("industry") or "",
-        company_size=company_raw.get("company_size") or "",
-        location=company_raw.get("location") or "",
+class RunRequest(BaseModel):
+    keywords: list[str] = Field(default_factory=list)
+    industries: list[str] = Field(default_factory=list)
+    locations: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    minFit: int = Field(default=50, ge=0, le=100)
+    globalSearch: bool = False
+
+
+def start_background_run(run_id: str) -> None:
+    task = asyncio.create_task(execute_run(run_id))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
+@router.get("/sources")
+async def sources(current: CurrentUser = Depends(get_current_user)):
+    return list_sources()
+
+
+@router.post("/run", status_code=202)
+async def run_discovery(
+    body: RunRequest,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    ensure_lead_gen(current.tenant)
+    if not gemini_service.is_configured():
+        raise HTTPException(503, "No AI provider is configured on the server.")
+    profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == current.tenant_id))).scalar_one_or_none()
+    if not profile or not profile.analyzed_at:
+        raise HTTPException(409, "Complete business onboarding first so the AI knows what you sell.")
+    if profile.validation_status == "rejected":
+        raise HTTPException(403, "Your offering was not approved for AI selling. Request a manual review.")
+    if await remaining_lead_quota(db, current.tenant) <= 0:
+        raise HTTPException(402, "Monthly lead quota reached. Upgrade your plan to discover more leads.")
+    running = (await db.execute(select(DiscoveryRun.id).where(
+        DiscoveryRun.tenant_id == current.tenant_id, DiscoveryRun.status == "running"))).first()
+    if running:
+        raise HTTPException(409, "A discovery run is already in progress.")
+
+    requested = [s for s in body.sources if s in SOURCES] or DEFAULT_SOURCES
+    chosen = [s for s in requested if source_available(s)]
+    if not chosen:
+        raise HTTPException(400, "None of the selected sources are available.")
+
+    run = DiscoveryRun(
+        tenant_id=current.tenant_id,
+        trigger="manual",
+        status="running",
+        criteria={"keywords": body.keywords, "industries": body.industries,
+                  "locations": [] if body.globalSearch else body.locations, "minFit": body.minFit},
+        sources=chosen,
     )
+    db.add(run)
+    await db.flush()
+    audit(db, "discovery.started", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="discovery_run", target_id=run.id, detail={"sources": chosen}, ip=client_ip(request))
+    await db.commit()
+    start_background_run(run.id)
+    return run_out(run)
 
-    # Handle opportunity fit
-    fit_raw = raw.get("opportunity_fit") or {}
-    opportunity_fit = OpportunityFit(
-        buying_intent=fit_raw.get("buying_intent") if fit_raw.get("buying_intent") is not None else 50,
-        icp_match=fit_raw.get("icp_match") if fit_raw.get("icp_match") is not None else 50,
-        urgency=fit_raw.get("urgency") if fit_raw.get("urgency") is not None else 50,
-        freshness=fit_raw.get("freshness") if fit_raw.get("freshness") is not None else 50,
-        total=fit_raw.get("total") if fit_raw.get("total") is not None else 50,
-        label=fit_raw.get("label") or "",
-        confidence=fit_raw.get("confidence"),
-        reasoning=fit_raw.get("reasoning") or "",
-    )
 
-    # Handle outreach readiness
-    reach_raw = raw.get("outreach_readiness") or {}
-    outreach_readiness = OutreachReadiness(
-        score=reach_raw.get("score") if reach_raw.get("score") is not None else 30,
-        business_email_available=bool(reach_raw.get("business_email_available")),
-        business_phone_verified=bool(reach_raw.get("business_phone_verified")),
-        source_messaging_available=bool(reach_raw.get("source_messaging_available")),
-        timezone_identified=bool(reach_raw.get("timezone_identified")),
-    )
+@router.get("/runs")
+async def list_runs(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(
+        select(DiscoveryRun).where(DiscoveryRun.tenant_id == current.tenant_id)
+        .order_by(DiscoveryRun.started_at.desc()).limit(20)
+    )).scalars().all()
+    return [run_out(r) for r in rows]
 
-    return LeadResponse(
-        id=f"lead_{uuid4().hex[:8]}",
-        name=raw.get("name") or "Key Executive / Requester",
-        title=raw.get("title") or "Technical Decision Maker",
-        company=company,
-        email=raw.get("email"),
-        phone=raw.get("phone"),
-        linkedin_profile=raw.get("linkedin_profile"),
-        source_platform=raw.get("source_platform") or "AI Discovery",
-        original_requirement_url=raw.get("original_requirement_url") or "",
-        requirement_text=raw.get("requirement_text") or "",
-        evidence_snippets=ensure_str_list(raw.get("evidence_snippets")),
-        opportunity_fit=opportunity_fit,
-        outreach_readiness=outreach_readiness,
-        data_confidence=raw.get("data_confidence") or "medium",
-        status="new",
-    )
+
+@router.get("/runs/{run_id}")
+async def get_run(run_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    run = await db.get(DiscoveryRun, run_id)
+    if not run or run.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Run not found")
+    return run_out(run)

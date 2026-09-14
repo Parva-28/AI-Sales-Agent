@@ -1,0 +1,341 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { clsx } from 'clsx';
+import { ArrowLeft, ArrowRight, Compass, FileText, Globe, PhoneCall, Sparkles, Upload, X } from 'lucide-react';
+import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { Input, Label, Textarea, Toggle } from '../components/ui/Field';
+import { ErrorBanner, FullPageSpinner, InfoBanner } from '../components/ui/Common';
+import { ProfileEditor, toDraft, type ProfileDraft } from '../components/shared/ProfileEditor';
+import { ValidationCard } from '../components/shared/ValidationCard';
+import { api, errorText } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import type { BusinessProfile, Tenant } from '../lib/types';
+
+const ANALYZE_STEPS = [
+  'Reading your website and documents…',
+  'Identifying your products and services…',
+  'Defining your ideal customer profile…',
+  'Writing search phrases buyers use…',
+  'Preparing call FAQs and validating your offering…'
+];
+
+export const OnboardingPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { tenant, refresh, setTenant, logout } = useAuth();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const [draft, setDraft] = useState<ProfileDraft | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [website, setWebsite] = useState('');
+  const [description, setDescription] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [products, setProducts] = useState({ leadGen: true, calling: true, continuous: false });
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    api
+      .get<BusinessProfile>('/business/profile')
+      .then((p) => {
+        setProfile(p);
+        setWebsite(p.website);
+        if (p.analyzedAt) {
+          setDraft(toDraft(p));
+          setStep(2);
+        }
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (tenant) setProducts({ leadGen: tenant.leadGenEnabled, calling: tenant.callingEnabled, continuous: tenant.continuousDiscovery });
+  }, [tenant]);
+
+  const analyze = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    setProgress(0);
+    const timer = setInterval(() => setProgress((p) => Math.min(p + 1, ANALYZE_STEPS.length - 1)), 4000);
+    try {
+      const fd = new FormData();
+      fd.append('website', website);
+      fd.append('description', description);
+      files.forEach((f) => fd.append('files', f));
+      const p = await api.post<BusinessProfile>('/business/analyze', fd);
+      setProfile(p);
+      setDraft(toDraft(p));
+      setStep(2);
+      if (p.fetchErrors?.length) setError(`Some pages couldn't be read: ${p.fetchErrors.slice(0, 2).join('; ')}`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      clearInterval(timer);
+      setBusy(false);
+    }
+  };
+
+  const saveProfile = async () => {
+    if (!draft) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setProfile(await api.put<BusinessProfile>('/business/profile', draft));
+      setStep(3);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finish = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const t = await api.put<Tenant>('/business/products', {
+        leadGenEnabled: products.leadGen,
+        callingEnabled: products.calling,
+        continuousDiscovery: products.continuous
+      });
+      setTenant(t);
+      await refresh();
+      navigate(products.leadGen ? '/discover' : '/leads/import', { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  if (loading) return <FullPageSpinner />;
+  const continuousAllowed = tenant?.plan === 'growth' || tenant?.plan === 'enterprise';
+
+  return (
+    <div className="min-h-screen bg-canvas pt-[env(safe-area-inset-top)]">
+      <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-border-hairline bg-surface">
+        <div className="flex items-center gap-2.5">
+          <span className="w-8 h-8 rounded-xl bg-brand text-slate-950 font-black flex items-center justify-center">▲</span>
+          <span className="text-sm font-black">AI Sales Agent</span>
+        </div>
+        <div className="flex items-center gap-4">
+          <ol className="hidden sm:flex items-center gap-2 text-xs">
+            {['Your business', 'Review', 'Products'].map((label, i) => (
+              <li
+                key={label}
+                className={clsx(
+                  'px-3 py-1 rounded-full',
+                  step === i + 1 ? 'bg-darknav text-white font-semibold' : step > i + 1 ? 'bg-success-tint text-emerald-700' : 'text-text-muted'
+                )}
+              >
+                {i + 1}. {label}
+              </li>
+            ))}
+          </ol>
+          <button onClick={logout} className="text-xs text-text-muted hover:text-text-primary">
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-6">
+        <ErrorBanner message={error} />
+
+        {step === 1 && (
+          <form onSubmit={analyze} className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">Teach the AI about your business</h1>
+              <p className="text-sm text-text-secondary mt-1">
+                Share your website, a short description, or documents (brochures, service decks, price lists). The AI works out what you sell,
+                who buys it and where they post their requirements.
+              </p>
+            </div>
+            <Card className="space-y-5">
+              <div>
+                <Label htmlFor="website">
+                  <Globe className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
+                  Company website
+                </Label>
+                <Input id="website" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://yourcompany.com" />
+              </div>
+              <div>
+                <Label htmlFor="desc" hint="optional if you give a website">
+                  Describe your products / services
+                </Label>
+                <Textarea
+                  id="desc"
+                  rows={5}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g. We are an IT company specialising in Microsoft 365 and SharePoint: migrations, intranets, Power Automate workflows, for mid-size companies in India and the UK."
+                />
+              </div>
+              <div>
+                <Label hint="PDF, DOCX, TXT, CSV, XLSX · up to 5 files, 10 MB each">Business documents</Label>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.docx,.txt,.md,.csv,.xlsx"
+                  className="hidden"
+                  onChange={(e) => setFiles([...files, ...Array.from(e.target.files || [])].slice(0, 5))}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="w-full flex flex-col items-center gap-1.5 p-5 border-2 border-dashed border-border-hairline rounded-2xl hover:bg-canvas text-sm text-text-secondary"
+                >
+                  <Upload className="w-5 h-5 text-accent" />
+                  Choose files
+                </button>
+                {files.length > 0 && (
+                  <ul className="mt-3 space-y-1.5">
+                    {files.map((f, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2 text-sm px-3 py-2 bg-canvas rounded-xl">
+                        <span className="flex items-center gap-2 truncate">
+                          <FileText className="w-4 h-4 text-text-muted shrink-0" />
+                          {f.name}
+                        </span>
+                        <button type="button" onClick={() => setFiles(files.filter((_, idx) => idx !== i))} aria-label={`Remove ${f.name}`}>
+                          <X className="w-4 h-4 text-text-muted" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </Card>
+            {busy && (
+              <InfoBanner icon={<Sparkles className="w-4 h-4 animate-pulse" />}>
+                <strong>{ANALYZE_STEPS[progress]}</strong> This usually takes 20–40 seconds.
+              </InfoBanner>
+            )}
+            <div className="flex justify-between">
+              {profile?.analyzedAt ? (
+                <Button type="button" variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
+                  Back to review
+                </Button>
+              ) : (
+                <span />
+              )}
+              <Button
+                type="submit"
+                size="lg"
+                isLoading={busy}
+                disabled={!website.trim() && !description.trim() && files.length === 0}
+                leftIcon={<Sparkles className="w-4 h-4" />}
+              >
+                Analyze my business
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {step === 2 && draft && profile && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">Here's what the AI understood</h1>
+              <p className="text-sm text-text-secondary mt-1">Correct anything that's off — this drives lead discovery, scoring and every AI call.</p>
+            </div>
+            <ValidationCard profile={profile} onChange={setProfile} />
+            {profile.sourceDocuments.length > 0 && (
+              <p className="text-xs text-text-muted">
+                Read from:{' '}
+                {profile.sourceDocuments
+                  .map((d) => d.title || d.filename || d.url)
+                  .filter(Boolean)
+                  .slice(0, 6)
+                  .join(' · ')}
+              </p>
+            )}
+            <ProfileEditor value={draft} onChange={setDraft} />
+            <div className="flex justify-between sticky bottom-0 py-4 bg-canvas/95 backdrop-blur">
+              <Button variant="ghost" onClick={() => setStep(1)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
+                Re-analyze
+              </Button>
+              <Button size="lg" isLoading={busy} onClick={saveProfile} rightIcon={<ArrowRight className="w-4 h-4" />}>
+                Save & continue
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">What do you want the AI to do?</h1>
+              <p className="text-sm text-text-secondary mt-1">You can change this any time in Plans.</p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              {[
+                {
+                  key: 'leadGen' as const,
+                  icon: Compass,
+                  title: 'Lead Generation',
+                  body: 'Continuously discover public requirements, enrich and qualify prospects with source links.'
+                },
+                {
+                  key: 'calling' as const,
+                  icon: PhoneCall,
+                  title: 'AI Calling',
+                  body: 'Multilingual AI voice agent calls your leads (or your uploaded list), qualifies them and books follow-ups.'
+                }
+              ].map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => setProducts({ ...products, [p.key]: !products[p.key] })}
+                  className={clsx(
+                    'p-5 text-left rounded-3xl border-2 transition-colors',
+                    products[p.key] ? 'border-accent bg-accent-tint/40' : 'border-border-hairline bg-surface hover:bg-canvas'
+                  )}
+                  aria-pressed={products[p.key]}
+                >
+                  <p.icon className="w-5 h-5 text-accent" />
+                  <div className="text-base font-semibold mt-2">{p.title}</div>
+                  <p className="text-sm text-text-secondary mt-1">{p.body}</p>
+                  <div className="text-xs font-semibold mt-3 text-accent">{products[p.key] ? '✓ Included' : 'Not included'}</div>
+                </button>
+              ))}
+            </div>
+            <p className="text-sm text-text-secondary">
+              {products.leadGen && products.calling
+                ? 'Leads + Calling: the AI discovers leads and calls the best ones automatically.'
+                : products.calling
+                ? 'Calling only: upload your own leads (CSV/Excel) and let the AI call them.'
+                : products.leadGen
+                ? 'Lead generation only: discover, qualify and export leads.'
+                : 'Choose at least one product.'}
+            </p>
+            {products.leadGen && (
+              <Card padding="sm">
+                <Toggle
+                  checked={products.continuous}
+                  onChange={(v) => setProducts({ ...products, continuous: v })}
+                  disabled={!continuousAllowed}
+                  label="Continuous discovery"
+                  description={
+                    continuousAllowed
+                      ? 'Re-scan public sources every few hours and notify you about new opportunities.'
+                      : 'Available on the Growth plan and above.'
+                  }
+                />
+              </Card>
+            )}
+            <div className="flex justify-between">
+              <Button variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
+                Back
+              </Button>
+              <Button size="lg" isLoading={busy} disabled={!products.leadGen && !products.calling} onClick={finish} rightIcon={<ArrowRight className="w-4 h-4" />}>
+                Go to my workspace
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

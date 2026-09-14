@@ -1,0 +1,319 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { clsx } from 'clsx';
+import { Compass, Plus, Rocket, Save, Trash2, Upload } from 'lucide-react';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Input, Label, Select, Textarea, Toggle } from '../../components/ui/Field';
+import { ErrorBanner, FitPill, PageHeader, Spinner } from '../../components/ui/Common';
+import { LanguageSelect } from '../../components/shared/LanguageSelect';
+import { api, errorText } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import type { Campaign, Lead, Paginated } from '../../lib/types';
+import { fromLocalInput } from '../../lib/format';
+
+const DEFAULT_QUESTIONS = [
+  'What is driving this requirement right now?',
+  'What timeline are you working towards?',
+  'Is there a budget set aside, and who else is involved in the decision?'
+];
+
+function timezones(): string[] {
+  try {
+    return Intl.supportedValuesOf('timeZone');
+  } catch {
+    return ['UTC', 'Asia/Kolkata', 'Europe/London', 'America/New_York', 'Asia/Singapore', 'Asia/Dubai', 'Australia/Sydney'];
+  }
+}
+
+export const NewCampaignPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { tenant } = useAuth();
+  const preselected = useMemo(() => (params.get('leadIds') || '').split(',').filter(Boolean), [params]);
+  const [form, setForm] = useState({
+    name: '',
+    mode: 'calling_only' as 'calling_only' | 'leads_and_calling',
+    agentName: 'Maya',
+    language: 'en',
+    objective: '',
+    qualifyingQuestions: DEFAULT_QUESTIONS,
+    scheduleType: 'now' as 'now' | 'later',
+    startAt: '',
+    windowStart: '09:00',
+    windowEnd: '18:00',
+    respectLeadTimezone: true,
+    defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    maxAttempts: 3,
+    retryIntervalMinutes: 120,
+    voicemailEnabled: true,
+    voicemailMessage: '',
+    recurrence: 'none' as Campaign['recurrence'],
+    autoEnrollMinFit: 75
+  });
+  const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [selected, setSelected] = useState<string[]>(preselected);
+  const [leadQuery, setLeadQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  useEffect(() => {
+    api
+      .get<Paginated<Lead>>('/leads', { hasPhone: true, pageSize: 200, sort: 'fit', origin: params.get('origin') || '' })
+      .then((res) => {
+        setLeads(res.items);
+        if (params.get('origin') && !preselected.length) setSelected(res.items.filter((l) => !['do_not_call', 'interested'].includes(l.status)).map((l) => l.id));
+      })
+      .catch((e) => setError(errorText(e)));
+  }, [params, preselected.length]);
+
+  const visibleLeads = (leads || []).filter((l) =>
+    !leadQuery ? true : `${l.prospectName} ${l.companyName} ${l.requirementTitle}`.toLowerCase().includes(leadQuery.toLowerCase())
+  );
+
+  const submit = async (launch: boolean) => {
+    setError(null);
+    if (!form.name.trim()) return setError('Give the campaign a name.');
+    if (form.mode === 'calling_only' && selected.length === 0) return setError('Select at least one lead to call.');
+    setBusy(true);
+    try {
+      const campaign = await api.post<Campaign>('/campaigns', {
+        ...form,
+        leadIds: selected,
+        startAt: form.scheduleType === 'later' ? fromLocalInput(form.startAt) : null,
+        launch: false
+      });
+      let launchError: string | null = null;
+      if (launch) {
+        try {
+          await api.post(`/campaigns/${campaign.id}/launch`);
+        } catch (e) {
+          launchError = errorText(e);
+        }
+      }
+      navigate(`/campaigns/${campaign.id}`, { state: { launchError } });
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-5xl">
+      <PageHeader title="New AI calling campaign" subtitle="The AI agent uses your business profile and FAQs, plus the questions you set here." />
+      <ErrorBanner message={error} />
+
+      <Card className="space-y-4">
+        <h2 className="text-sm font-semibold">1 · Campaign</h2>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div>
+            <Label>Name</Label>
+            <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. SharePoint migration — India Q4" />
+          </div>
+          <div>
+            <Label>Type</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'calling_only', label: 'Calling only', icon: Upload, hint: 'Call leads you choose' },
+                { id: 'leads_and_calling', label: 'Leads + Calling', icon: Compass, hint: 'Auto-call new discovered leads' }
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={m.id === 'leads_and_calling' && !tenant?.leadGenEnabled}
+                  onClick={() => set('mode', m.id as typeof form.mode)}
+                  className={clsx(
+                    'p-2.5 rounded-xl border text-left text-xs disabled:opacity-50',
+                    form.mode === m.id ? 'border-accent bg-accent-tint/50' : 'border-border-hairline hover:bg-canvas'
+                  )}
+                >
+                  <m.icon className="w-3.5 h-3.5 text-accent" />
+                  <span className="block font-semibold mt-1">{m.label}</span>
+                  <span className="text-text-muted">{m.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <Label>Agent name</Label>
+            <Input value={form.agentName} onChange={(e) => set('agentName', e.target.value)} />
+          </div>
+          <div>
+            <Label hint="leads with their own language override this">Call language</Label>
+            <LanguageSelect value={form.language} onChange={(v) => set('language', v)} />
+          </div>
+        </div>
+        <div>
+          <Label hint="what a successful call achieves">Objective</Label>
+          <Textarea rows={2} value={form.objective} onChange={(e) => set('objective', e.target.value)} placeholder="Qualify need, timeline and budget, and book a 30-minute call with our solutions architect." />
+        </div>
+        <div>
+          <Label>Qualifying questions</Label>
+          <div className="space-y-2">
+            {form.qualifyingQuestions.map((q, i) => (
+              <div key={i} className="flex gap-2">
+                <Input value={q} onChange={(e) => set('qualifyingQuestions', form.qualifyingQuestions.map((x, idx) => (idx === i ? e.target.value : x)))} />
+                <button type="button" aria-label="Remove question" className="p-2 text-text-muted hover:text-coral" onClick={() => set('qualifyingQuestions', form.qualifyingQuestions.filter((_, idx) => idx !== i))}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+            <Button size="sm" variant="ghost" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => set('qualifyingQuestions', [...form.qualifyingQuestions, ''])}>
+              Add question
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <Card className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">2 · Who to call</h2>
+          <span className="text-xs text-text-muted">{selected.length} selected</span>
+        </div>
+        {form.mode === 'leads_and_calling' && (
+          <div className="p-3 bg-accent-tint/40 rounded-2xl">
+            <Label>Auto-enroll discovered leads with fit ≥ {form.autoEnrollMinFit} (and a phone number)</Label>
+            <input type="range" min={50} max={95} step={5} value={form.autoEnrollMinFit} onChange={(e) => set('autoEnrollMinFit', Number(e.target.value))} className="w-full accent-accent" />
+          </div>
+        )}
+        <div className="flex gap-2">
+          <Input placeholder="Filter leads…" value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} />
+          <Button variant="outline" size="md" onClick={() => setSelected(Array.from(new Set([...selected, ...visibleLeads.map((l) => l.id)])))}>
+            Select all
+          </Button>
+          <Button variant="ghost" size="md" onClick={() => setSelected([])}>
+            Clear
+          </Button>
+        </div>
+        {leads === null ? (
+          <div className="flex justify-center py-6">
+            <Spinner />
+          </div>
+        ) : leads.length === 0 ? (
+          <p className="text-sm text-text-muted">No leads with phone numbers yet. Import a list or enrich discovered leads first.</p>
+        ) : (
+          <div className="max-h-80 overflow-y-auto border border-border-hairline rounded-2xl divide-y divide-border-hairline">
+            {visibleLeads.map((l) => (
+              <label key={l.id} className="flex items-center gap-3 px-3 py-2.5 hover:bg-canvas cursor-pointer text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-accent"
+                  checked={selected.includes(l.id)}
+                  onChange={(e) => setSelected(e.target.checked ? [...selected, l.id] : selected.filter((x) => x !== l.id))}
+                />
+                {l.origin !== 'imported' && <FitPill score={l.fit.total} />}
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate font-medium">{l.prospectName || l.companyName || 'Unnamed'}</span>
+                  <span className="block truncate text-xs text-text-muted">
+                    {l.phone} · {l.timezone || 'time zone unknown'} · {l.status.replace(/_/g, ' ')}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-4">
+        <h2 className="text-sm font-semibold">3 · When to call</h2>
+        <div className="flex gap-2">
+          {(['now', 'later'] as const).map((s) => (
+            <button key={s} type="button" onClick={() => set('scheduleType', s)} className={clsx('px-3 py-1.5 rounded-xl text-sm border', form.scheduleType === s ? 'border-accent bg-accent-tint/50 font-semibold' : 'border-border-hairline')}>
+              {s === 'now' ? 'Start immediately' : 'Schedule start'}
+            </button>
+          ))}
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {form.scheduleType === 'later' && (
+            <div>
+              <Label>Start at</Label>
+              <Input type="datetime-local" value={form.startAt} onChange={(e) => set('startAt', e.target.value)} />
+            </div>
+          )}
+          <div>
+            <Label>Call window from</Label>
+            <Input type="time" value={form.windowStart} onChange={(e) => set('windowStart', e.target.value)} />
+          </div>
+          <div>
+            <Label>to</Label>
+            <Input type="time" value={form.windowEnd} onChange={(e) => set('windowEnd', e.target.value)} />
+          </div>
+          <div>
+            <Label hint="when a lead's zone is unknown">Default time zone</Label>
+            <Select value={form.defaultTimezone} onChange={(e) => set('defaultTimezone', e.target.value)}>
+              {timezones().map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+        <Toggle
+          checked={form.respectLeadTimezone}
+          onChange={(v) => set('respectLeadTimezone', v)}
+          label="Call within each prospect's local business hours"
+          description="Uses the lead's time zone (from location or phone number). Weekends are skipped. Callbacks the prospect asks for are honoured at the agreed time."
+        />
+      </Card>
+
+      <Card className="space-y-4">
+        <h2 className="text-sm font-semibold">4 · Retries, voicemail & repeat</h2>
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div>
+            <Label hint="until the prospect answers">Max attempts per lead</Label>
+            <Select value={form.maxAttempts} onChange={(e) => set('maxAttempts', Number(e.target.value))}>
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Retry after</Label>
+            <Select value={form.retryIntervalMinutes} onChange={(e) => set('retryIntervalMinutes', Number(e.target.value))}>
+              {[
+                [30, '30 minutes'],
+                [60, '1 hour'],
+                [120, '2 hours'],
+                [240, '4 hours'],
+                [1440, '1 day']
+              ].map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Repeat campaign</Label>
+            <Select value={form.recurrence} onChange={(e) => set('recurrence', e.target.value as Campaign['recurrence'])}>
+              <option value="none">Don't repeat</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </Select>
+          </div>
+        </div>
+        <Toggle checked={form.voicemailEnabled} onChange={(v) => set('voicemailEnabled', v)} label="Leave a voicemail when a machine answers" />
+        {form.voicemailEnabled && (
+          <div>
+            <Label hint="leave empty for an AI-written message">Voicemail message</Label>
+            <Textarea rows={2} value={form.voicemailMessage} onChange={(e) => set('voicemailMessage', e.target.value)} />
+          </div>
+        )}
+      </Card>
+
+      <div className="flex flex-wrap justify-end gap-2 pb-6">
+        <Button variant="outline" size="lg" isLoading={busy} onClick={() => submit(false)} leftIcon={<Save className="w-4 h-4" />}>
+          Save as draft
+        </Button>
+        <Button size="lg" isLoading={busy} onClick={() => submit(true)} leftIcon={<Rocket className="w-4 h-4" />}>
+          {form.scheduleType === 'later' ? 'Schedule campaign' : 'Launch campaign'}
+        </Button>
+      </div>
+    </div>
+  );
+};

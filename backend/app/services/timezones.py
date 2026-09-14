@@ -1,0 +1,75 @@
+"""
+Resolve a lead's IANA time zone so campaigns call inside the prospect's local
+business hours.
+"""
+
+from datetime import datetime, time
+from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+COUNTRY_TZ = {
+    "india": "Asia/Kolkata", "in": "Asia/Kolkata",
+    "united kingdom": "Europe/London", "uk": "Europe/London", "england": "Europe/London", "gb": "Europe/London",
+    "ireland": "Europe/Dublin", "germany": "Europe/Berlin", "france": "Europe/Paris", "spain": "Europe/Madrid",
+    "italy": "Europe/Rome", "netherlands": "Europe/Amsterdam", "belgium": "Europe/Brussels",
+    "switzerland": "Europe/Zurich", "sweden": "Europe/Stockholm", "norway": "Europe/Oslo", "denmark": "Europe/Copenhagen",
+    "poland": "Europe/Warsaw", "portugal": "Europe/Lisbon", "uae": "Asia/Dubai", "united arab emirates": "Asia/Dubai",
+    "saudi arabia": "Asia/Riyadh", "singapore": "Asia/Singapore", "japan": "Asia/Tokyo", "china": "Asia/Shanghai",
+    "hong kong": "Asia/Hong_Kong", "australia": "Australia/Sydney", "new zealand": "Pacific/Auckland",
+    "south africa": "Africa/Johannesburg", "nigeria": "Africa/Lagos", "kenya": "Africa/Nairobi",
+    "brazil": "America/Sao_Paulo", "mexico": "America/Mexico_City", "canada": "America/Toronto",
+    "united states": "America/New_York", "usa": "America/New_York", "us": "America/New_York",
+    "pakistan": "Asia/Karachi", "bangladesh": "Asia/Dhaka", "sri lanka": "Asia/Colombo", "philippines": "Asia/Manila",
+    "indonesia": "Asia/Jakarta", "malaysia": "Asia/Kuala_Lumpur", "israel": "Asia/Jerusalem",
+}
+
+# Phone country calling codes -> zone (longest prefix wins)
+DIAL_CODE_TZ = {
+    "+91": "Asia/Kolkata", "+44": "Europe/London", "+1": "America/New_York", "+61": "Australia/Sydney",
+    "+65": "Asia/Singapore", "+971": "Asia/Dubai", "+49": "Europe/Berlin", "+33": "Europe/Paris",
+    "+34": "Europe/Madrid", "+39": "Europe/Rome", "+31": "Europe/Amsterdam", "+353": "Europe/Dublin",
+    "+27": "Africa/Johannesburg", "+81": "Asia/Tokyo", "+86": "Asia/Shanghai", "+55": "America/Sao_Paulo",
+    "+52": "America/Mexico_City", "+966": "Asia/Riyadh", "+92": "Asia/Karachi", "+880": "Asia/Dhaka",
+    "+94": "Asia/Colombo", "+63": "Asia/Manila", "+62": "Asia/Jakarta", "+60": "Asia/Kuala_Lumpur",
+    "+64": "Pacific/Auckland", "+234": "Africa/Lagos", "+254": "Africa/Nairobi", "+972": "Asia/Jerusalem",
+}
+
+
+def valid_tz(name: Optional[str]) -> Optional[str]:
+    if not name:
+        return None
+    try:
+        ZoneInfo(name)
+        return name
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def resolve_timezone(tz: Optional[str] = None, country: Optional[str] = None,
+                     location: Optional[str] = None, phone: Optional[str] = None) -> Optional[str]:
+    if valid_tz(tz):
+        return tz
+    for text in (country, location):
+        if text:
+            lowered = text.lower()
+            for key, zone in COUNTRY_TZ.items():
+                if len(key) > 2 and key in lowered or lowered.strip() == key:
+                    return zone
+    if phone:
+        digits = "+" + "".join(ch for ch in phone if ch.isdigit()) if phone.strip().startswith("+") else ""
+        for code in sorted(DIAL_CODE_TZ, key=len, reverse=True):
+            if digits.startswith(code):
+                return DIAL_CODE_TZ[code]
+    return None
+
+
+def parse_hhmm(value: str) -> time:
+    hh, mm = (value or "09:00").split(":")
+    return time(int(hh), int(mm))
+
+
+def within_window(now_utc: datetime, tz_name: str, start: str, end: str, weekdays_only: bool = True) -> bool:
+    local = now_utc.astimezone(ZoneInfo(valid_tz(tz_name) or "UTC"))
+    if weekdays_only and local.weekday() >= 5:
+        return False
+    return parse_hhmm(start) <= local.time() <= parse_hhmm(end)

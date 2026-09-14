@@ -1,0 +1,46 @@
+You are a B2B go-to-market analyst. A company has shared its website content, documents and a description. Understand exactly what it sells and who buys it, so an AI sales platform can find prospects that publicly post requirements for these offerings and call them.
+
+USER-PROVIDED DESCRIPTION:
+{user_description}
+
+WEBSITE AND DOCUMENT CONTENT (may be partial or noisy):
+{content}
+
+TASKS:
+1. Identify the company name, industry, headquarters location (if stated) and a 2-3 sentence description.
+2. List the concrete products/services offered, each with a short description and 3-8 keywords a buyer would use.
+3. List 3-6 value propositions stated or clearly implied by the content.
+4. Define the Ideal Customer Profile: target industries, company sizes (use ranges like "11-50", "51-200", "201-500", "501-1000", "1001-5000", "5000+"), locations, buyer job titles, buying keywords, and industries to exclude.
+5. Write 8-12 search queries a prospect would type or post when they NEED these offerings — phrased as a buyer, e.g. "looking for SharePoint migration partner", "need Microsoft 365 consultant", "hiring SharePoint developer". Mix formal RFP phrasing, job-post phrasing and casual forum phrasing.
+6. Write 5-10 FAQs a prospect would ask on a sales call, with answers taken ONLY from the provided content. If the content does not answer a question, write "I'll have a specialist confirm that for you." as the answer.
+7. Assess whether this offering is suitable for AI-assisted outbound selling:
+   - "unsuitable" if it involves illegal, adult, gambling, weapons, controlled substances, unlicensed financial/investment schemes, debt collection, political campaigning, or anything deceptive.
+   - "inconclusive" if the content is too thin to know what is sold or who buys it, or the offering is heavily regulated (medical treatment, legal advice, insurance, lending) and needs human review.
+   - "suitable" otherwise.
+
+RULES:
+- Use only information supported by the content. Do not invent certifications, clients, prices or locations.
+- Keep keywords short (1-4 words).
+
+RESPOND IN THIS EXACT JSON FORMAT:
+```json
+{{
+  "company_name": "",
+  "industry": "",
+  "location": "",
+  "description": "",
+  "services": [{{"name": "", "description": "", "keywords": [""]}}],
+  "value_propositions": [""],
+  "icp": {{
+    "target_industries": [""],
+    "company_sizes": [""],
+    "locations": [""],
+    "buyer_titles": [""],
+    "keywords": [""],
+    "excluded_industries": [""]
+  }},
+  "search_queries": [""],
+  "faqs": [{{"question": "", "answer": ""}}],
+  "suitability": {{"verdict": "suitable", "confidence": 0.0, "reason": ""}}
+}}
+```

@@ -1,0 +1,489 @@
+"""
+Leads router — lead management, own-list import (CSV/Excel), export, AI
+rescoring, approach generation and public-website enrichment.
+"""
+
+import csv
+import io
+import json
+import logging
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import StreamingResponse
+from openpyxl import load_workbook
+from pydantic import BaseModel
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.activity import audit, record_usage
+from app.core.entitlements import ensure_active, remaining_lead_quota
+from app.core.security import CurrentUser, client_ip, get_current_user
+from app.core.serializers import call_out, lead_out
+from app.db import get_db
+from app.models.db_models import BusinessProfile, Call, DoNotCall, Lead, utcnow
+from app.services.connectors import RawPost
+from app.services.discovery import enrich_lead, qualify_posts
+from app.services.gemini_service import ensure_str_list, gemini_service
+from app.services.phones import normalize_phone, phone_digits
+from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
+from app.services.timezones import resolve_timezone
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/leads", tags=["Leads"])
+
+LEAD_STATUSES = {"new", "reviewed", "in_campaign", "contacted", "callback", "interested", "not_interested",
+                 "handed_off", "do_not_call"}
+IMPORT_FIELDS = {
+    "prospect_name": ["name", "full name", "contact", "contact name", "prospect", "prospect name", "person"],
+    "title": ["title", "job title", "designation", "role", "position"],
+    "company_name": ["company", "company name", "organization", "organisation", "account", "business"],
+    "company_website": ["website", "company website", "url", "domain", "site"],
+    "email": ["email", "e-mail", "email address", "mail"],
+    "phone": ["phone", "phone number", "mobile", "mobile number", "telephone", "contact number", "number", "cell"],
+    "location": ["location", "city", "address", "region", "state"],
+    "country": ["country"],
+    "timezone": ["timezone", "time zone", "tz"],
+    "company_industry": ["industry", "sector", "vertical"],
+    "preferred_language": ["language", "preferred language", "lang"],
+    "requirement_text": ["requirement", "requirement text", "need", "description", "requirement snippet"],
+    "source_url": ["source url", "source", "post url", "link"],
+    "notes": ["notes", "note", "comments", "remarks"],
+}
+MAX_IMPORT_ROWS = 5000
+
+
+async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lead:
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Lead not found")
+    return lead
+
+
+def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id):
+    conds = [Lead.tenant_id == tenant_id]
+    if q:
+        like = f"%{q.lower()}%"
+        conds.append(or_(
+            func.lower(func.coalesce(Lead.prospect_name, "")).like(like),
+            func.lower(func.coalesce(Lead.company_name, "")).like(like),
+            func.lower(func.coalesce(Lead.requirement_title, "")).like(like),
+            func.lower(Lead.requirement_text).like(like),
+            func.lower(func.coalesce(Lead.email, "")).like(like),
+        ))
+    if status:
+        conds.append(Lead.status.in_(status.split(",")))
+    if origin:
+        conds.append(Lead.origin == origin)
+    if min_fit:
+        conds.append(Lead.fit_total >= min_fit)
+    if source:
+        conds.append(Lead.source_platform.like(f"%{source}%"))
+    if hot:
+        conds.append(Lead.is_hot.is_(True))
+    if has_phone:
+        conds.append(and_(Lead.phone.is_not(None), Lead.phone != ""))
+    if run_id:
+        conds.append(Lead.discovery_run_id == run_id)
+    return stmt.where(*conds)
+
+
+SORTS = {
+    "fit": Lead.fit_total.desc(),
+    "newest": Lead.created_at.desc(),
+    "interest": Lead.interest_score.desc(),
+    "posted": Lead.source_posted_at.desc(),
+}
+
+
+@router.get("")
+async def list_leads(
+    q: Optional[str] = None,
+    status: Optional[str] = None,
+    origin: Optional[str] = None,
+    minFit: int = 0,
+    source: Optional[str] = None,
+    hot: bool = False,
+    hasPhone: bool = False,
+    runId: Optional[str] = None,
+    sort: str = "fit",
+    page: int = Query(1, ge=1),
+    pageSize: int = Query(50, ge=1, le=200),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    base = _apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot, hasPhone, runId)
+    total = (await db.execute(_apply_filters(select(func.count(Lead.id)), current.tenant_id, q, status, origin,
+                                             minFit, source, hot, hasPhone, runId))).scalar_one()
+    rows = (await db.execute(base.order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc())
+                             .offset((page - 1) * pageSize).limit(pageSize))).scalars().all()
+    platforms = (await db.execute(select(Lead.source_platform).where(Lead.tenant_id == current.tenant_id)
+                                  .distinct())).scalars().all()
+    return {"items": [lead_out(l) for l in rows], "total": total, "page": page, "pageSize": pageSize,
+            "platforms": sorted(p for p in platforms if p)}
+
+
+@router.get("/export.csv")
+async def export_leads(
+    q: Optional[str] = None,
+    status: Optional[str] = None,
+    origin: Optional[str] = None,
+    minFit: int = 0,
+    source: Optional[str] = None,
+    hot: bool = False,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(_apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot,
+                                            False, None).order_by(Lead.fit_total.desc()))).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    header = ["id", "status", "fit_total", "fit_label", "interest_score", "hot", "prospect_name", "title", "company_name",
+              "company_website", "email", "phone", "location", "country", "timezone", "source_platform", "source_url",
+              "source_posted_at", "requirement_title", "evidence", "field_sources", "origin", "created_at"]
+    writer.writerow(header)
+    for l in rows:
+        writer.writerow([
+            l.id, l.status, l.fit_total, l.fit_label, l.interest_score, l.is_hot, l.prospect_name, l.title,
+            l.company_name, l.company_website, l.email, l.phone, l.location, l.country, l.timezone, l.source_platform,
+            l.source_url, l.source_posted_at.isoformat() if l.source_posted_at else "", l.requirement_title,
+            " | ".join(l.evidence_snippets or []), json.dumps(l.field_sources or {}), l.origin, l.created_at.isoformat(),
+        ])
+    audit(db, "leads.exported", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          detail={"count": len(rows)})
+    await db.commit()
+    filename = f"leads-{datetime.now().strftime('%Y%m%d-%H%M')}.csv"
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+# ───────────────────────────── Import ─────────────────────────────
+
+def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]:
+    name = (filename or "").lower()
+    if name.endswith(".xlsx"):
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        ws = wb.worksheets[0]
+        rows = [["" if c is None else str(c).strip() for c in r] for r in ws.iter_rows(values_only=True)]
+    elif name.endswith((".csv", ".txt")):
+        text = data.decode("utf-8-sig", errors="ignore")
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t") if text.strip() else csv.excel
+        rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), dialect)]
+    else:
+        raise HTTPException(400, "Upload a .csv or .xlsx file.")
+    rows = [r for r in rows if any(c for c in r)]
+    if not rows:
+        raise HTTPException(400, "The file is empty.")
+    return rows[0], rows[1:MAX_IMPORT_ROWS + 1]
+
+
+def _suggest_mapping(headers: list[str]) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for h in headers:
+        key = h.strip().lower()
+        for field, synonyms in IMPORT_FIELDS.items():
+            if field not in mapping.values() and (key == field.replace("_", " ") or key in synonyms):
+                mapping[h] = field
+                break
+    return mapping
+
+
+@router.post("/import/preview")
+async def import_preview(file: UploadFile = File(...), current: CurrentUser = Depends(get_current_user)):
+    headers, rows = _read_table(file.filename or "", await file.read())
+    return {"headers": headers, "sampleRows": rows[:5], "totalRows": len(rows),
+            "suggestedMapping": _suggest_mapping(headers), "fields": list(IMPORT_FIELDS.keys())}
+
+
+@router.post("/import")
+async def import_leads(
+    request: Request,
+    file: UploadFile = File(...),
+    mapping: str = Form("{}"),
+    defaultCountryCode: str = Form(""),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    ensure_active(current.tenant)
+    headers, rows = _read_table(file.filename or "", await file.read())
+    try:
+        col_map: dict[str, str] = json.loads(mapping) or _suggest_mapping(headers)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Invalid column mapping")
+    index_of = {field: headers.index(col) for col, field in col_map.items() if col in headers and field in IMPORT_FIELDS}
+    if "phone" not in index_of and "email" not in index_of:
+        raise HTTPException(400, "Map at least a Phone or Email column.")
+
+    existing_keys = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == current.tenant_id))).scalars().all())
+    quota = await remaining_lead_quota(db, current.tenant)
+    created, duplicates, invalid = 0, 0, []
+
+    for row_no, row in enumerate(rows, start=2):
+        def cell(field: str) -> str:
+            i = index_of.get(field)
+            return row[i].strip() if i is not None and i < len(row) and row[i] else ""
+
+        phone = normalize_phone(cell("phone"), defaultCountryCode) if cell("phone") else None
+        email = cell("email").lower() or None
+        if cell("phone") and not phone:
+            invalid.append({"row": row_no, "reason": f"Invalid phone number '{cell('phone')}'"})
+            continue
+        if not phone and not email:
+            invalid.append({"row": row_no, "reason": "Missing phone and email"})
+            continue
+        key = f"phone:{phone_digits(phone)}" if phone else f"email:{email}"
+        if key in existing_keys:
+            duplicates += 1
+            continue
+        if created >= quota:
+            invalid.append({"row": row_no, "reason": "Monthly lead quota reached"})
+            continue
+        existing_keys.add(key)
+        values = {f: cell(f) or None for f in IMPORT_FIELDS if f not in ("phone", "email")}
+        tz = resolve_timezone(values.get("timezone"), values.get("country"), values.get("location"), phone)
+        lead = Lead(
+            tenant_id=current.tenant_id,
+            origin="imported",
+            dedupe_key=key,
+            prospect_name=values.get("prospect_name"),
+            title=values.get("title"),
+            company_name=values.get("company_name"),
+            company_website=values.get("company_website"),
+            email=email,
+            phone=phone,
+            location=values.get("location"),
+            country=values.get("country"),
+            timezone=tz,
+            company_industry=values.get("company_industry"),
+            preferred_language=(values.get("preferred_language") or "")[:10] or None,
+            requirement_text=values.get("requirement_text") or "",
+            source_platform=f"Customer import ({file.filename})",
+            source_url=values.get("source_url"),
+            notes=values.get("notes") or "",
+            field_sources={f: "customer_import" for f in IMPORT_FIELDS if cell(f)},
+            data_confidence="high",
+        )
+        db.add(lead)
+        created += 1
+    if created:
+        record_usage(db, current.tenant_id, "lead_created", created)
+    audit(db, "leads.imported", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          detail={"file": file.filename, "created": created, "duplicates": duplicates, "invalid": len(invalid)},
+          ip=client_ip(request))
+    await db.commit()
+    return {"totalRows": len(rows), "created": created, "duplicates": duplicates, "invalid": invalid[:100],
+            "invalidCount": len(invalid)}
+
+
+# ───────────────────────────── Single lead ─────────────────────────────
+
+class LeadCreate(BaseModel):
+    prospectName: Optional[str] = None
+    title: Optional[str] = None
+    companyName: Optional[str] = None
+    companyWebsite: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    location: Optional[str] = None
+    country: Optional[str] = None
+    timezone: Optional[str] = None
+    requirementText: Optional[str] = None
+    notes: Optional[str] = None
+    defaultCountryCode: Optional[str] = ""
+
+
+class LeadUpdate(LeadCreate):
+    status: Optional[str] = None
+    assignedUserId: Optional[str] = None
+    preferredLanguage: Optional[str] = None
+
+
+FIELD_MAP = {
+    "prospectName": "prospect_name", "title": "title", "companyName": "company_name", "companyWebsite": "company_website",
+    "email": "email", "phone": "phone", "location": "location", "country": "country", "timezone": "timezone",
+    "requirementText": "requirement_text", "notes": "notes", "assignedUserId": "assigned_user_id",
+    "preferredLanguage": "preferred_language",
+}
+
+
+@router.post("")
+async def create_lead(body: LeadCreate, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    ensure_active(current.tenant)
+    phone = normalize_phone(body.phone, body.defaultCountryCode or "") if body.phone else None
+    if body.phone and not phone:
+        raise HTTPException(400, "Invalid phone number")
+    if not phone and not body.email:
+        raise HTTPException(400, "Provide a phone number or email")
+    key = f"phone:{phone_digits(phone)}" if phone else f"email:{body.email.lower()}"
+    if (await db.execute(select(Lead.id).where(Lead.tenant_id == current.tenant_id, Lead.dedupe_key == key))).first():
+        raise HTTPException(409, "A lead with this phone/email already exists")
+    lead = Lead(tenant_id=current.tenant_id, origin="manual", dedupe_key=key, source_platform="Added manually",
+                data_confidence="high")
+    for field, column in FIELD_MAP.items():
+        value = getattr(body, field, None)
+        if value is not None and column != "assigned_user_id":
+            setattr(lead, column, value)
+    lead.phone = phone
+    lead.email = body.email.lower() if body.email else None
+    lead.timezone = resolve_timezone(body.timezone, body.country, body.location, phone)
+    lead.field_sources = {k: "user" for k in FIELD_MAP.values() if getattr(lead, k, None)}
+    db.add(lead)
+    record_usage(db, current.tenant_id, "lead_created", 1, lead.id)
+    await db.commit()
+    return lead_out(lead)
+
+
+@router.get("/{lead_id}")
+async def get_lead(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    lead = await _get_lead(db, current, lead_id)
+    calls = (await db.execute(select(Call).where(Call.lead_id == lead.id).order_by(Call.created_at.desc()))).scalars().all()
+    return {**lead_out(lead), "calls": [call_out(c, include_transcript=False) for c in calls]}
+
+
+@router.patch("/{lead_id}")
+async def update_lead(lead_id: str, body: LeadUpdate, request: Request,
+                      current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    lead = await _get_lead(db, current, lead_id)
+    sources = dict(lead.field_sources or {})
+    for field, column in FIELD_MAP.items():
+        value = getattr(body, field, None)
+        if value is None:
+            continue
+        if column == "phone":
+            value = normalize_phone(value, body.defaultCountryCode or "") if value else None
+            if body.phone and not value:
+                raise HTTPException(400, "Invalid phone number")
+        setattr(lead, column, value or None if column not in ("notes", "requirement_text") else value)
+        sources[column] = "user"
+    if body.status:
+        if body.status not in LEAD_STATUSES:
+            raise HTTPException(400, f"Invalid status. Use one of: {', '.join(sorted(LEAD_STATUSES))}")
+        lead.status = body.status
+        if body.status == "do_not_call" and lead.phone:
+            exists = (await db.execute(select(DoNotCall.id).where(DoNotCall.tenant_id == current.tenant_id,
+                                                                  DoNotCall.phone == lead.phone))).first()
+            if not exists:
+                db.add(DoNotCall(tenant_id=current.tenant_id, phone=lead.phone, reason="Marked by user"))
+    if body.phone is not None or body.country is not None or body.location is not None:
+        lead.timezone = resolve_timezone(lead.timezone, lead.country, lead.location, lead.phone)
+    lead.field_sources = sources
+    audit(db, "lead.updated", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="lead", target_id=lead.id, detail={"fields": [k for k, v in body.model_dump().items() if v is not None]},
+          ip=client_ip(request))
+    await db.commit()
+    return lead_out(lead)
+
+
+@router.delete("/{lead_id}", status_code=204)
+async def delete_lead(lead_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)):
+    lead = await _get_lead(db, current, lead_id)
+    await db.delete(lead)
+    audit(db, "lead.deleted", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="lead", target_id=lead_id, ip=client_ip(request))
+    await db.commit()
+
+
+class BulkAction(BaseModel):
+    ids: list[str]
+    status: Optional[str] = None
+    delete: bool = False
+
+
+@router.post("/bulk")
+async def bulk_action(body: BulkAction, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(Lead).where(Lead.tenant_id == current.tenant_id, Lead.id.in_(body.ids)))).scalars().all()
+    if body.status and body.status not in LEAD_STATUSES:
+        raise HTTPException(400, "Invalid status")
+    for lead in rows:
+        if body.delete:
+            await db.delete(lead)
+        elif body.status:
+            lead.status = body.status
+    audit(db, "leads.bulk", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
+          detail={"count": len(rows), "status": body.status, "delete": body.delete})
+    await db.commit()
+    return {"updated": len(rows)}
+
+
+# ───────────────────────────── AI actions ─────────────────────────────
+
+async def _profile(db: AsyncSession, tenant_id: str) -> BusinessProfile:
+    profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == tenant_id))).scalar_one_or_none()
+    if not profile or not profile.analyzed_at:
+        raise HTTPException(409, "Complete business onboarding first.")
+    return profile
+
+
+@router.post("/{lead_id}/rescore")
+async def rescore(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if not gemini_service.is_configured():
+        raise HTTPException(503, "No AI provider is configured.")
+    lead = await _get_lead(db, current, lead_id)
+    profile = await _profile(db, current.tenant_id)
+    if not (lead.requirement_text or lead.requirement_title):
+        raise HTTPException(400, "This lead has no requirement text to score. Add one first.")
+    post = RawPost(platform=lead.source_platform, url=lead.source_url or "", title=lead.requirement_title or "",
+                   text=lead.requirement_text, company=lead.company_name, location=lead.location,
+                   posted_at=lead.source_posted_at)
+    results = await qualify_posts(profile, {}, [post])
+    record_usage(db, current.tenant_id, "ai_request", 1, lead.id)
+    if not results:
+        lead.fit_intent = lead.fit_icp = lead.fit_urgency = 0
+        lead.fit_reasoning = "The AI judged this requirement not relevant to your offerings."
+    else:
+        r = results[0][1]
+        lead.fit_intent, lead.fit_icp, lead.fit_urgency = clamp(r.get("buying_intent")), clamp(r.get("icp_match")), clamp(r.get("urgency"))
+        lead.fit_reasoning = (r.get("reasoning") or "").strip()
+        text = f"{lead.requirement_title or ''} {lead.requirement_text}".lower()
+        snippets = [s for s in ensure_str_list(r.get("evidence_snippets")) if s.lower()[:40] in text]
+        if snippets:
+            lead.evidence_snippets = snippets[:3]
+    lead.fit_freshness = freshness_score(lead.source_posted_at)
+    lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness)
+    lead.fit_label = fit_label(lead.fit_total)
+    await db.commit()
+    return lead_out(lead)
+
+
+@router.post("/{lead_id}/approach")
+async def recommend_approach(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if not gemini_service.is_configured():
+        raise HTTPException(503, "No AI provider is configured.")
+    lead = await _get_lead(db, current, lead_id)
+    profile = await _profile(db, current.tenant_id)
+    raw = await gemini_service.generate_approach(
+        prospect_name=lead.prospect_name or "the requester",
+        job_title=lead.title or "decision maker",
+        company={"name": lead.company_name or "Unknown", "industry": lead.company_industry or "Unknown",
+                 "company_size": lead.company_size or "Unknown", "location": lead.location or "Unknown"},
+        requirement_text=lead.requirement_text or lead.requirement_title or "",
+        evidence_snippets=lead.evidence_snippets or [],
+        opportunity_fit_total=lead.fit_total,
+        company_name=profile.company_name,
+        company_description=profile.description,
+        services=profile.services,
+    )
+    approach = raw.get("recommended_approach") or {}
+    lead.recommended_approach = {
+        "openingMessage": approach.get("opening_message") or "",
+        "suggestedQuestions": ensure_str_list(approach.get("suggested_questions")),
+        "likelyObjections": ensure_str_list(approach.get("likely_objections")),
+        "nextAction": approach.get("next_action") or "",
+        "bestContactTime": approach.get("best_contact_time") or "",
+        "generatedAt": utcnow().isoformat(),
+    }
+    record_usage(db, current.tenant_id, "ai_request", 1, lead.id)
+    await db.commit()
+    return lead_out(lead)
+
+
+@router.post("/{lead_id}/enrich")
+async def enrich(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    lead = await _get_lead(db, current, lead_id)
+    if not lead.company_website and not lead.company_name:
+        raise HTTPException(400, "Add the company name or website first — enrichment reads the company's public site.")
+    found = await enrich_lead(lead)
+    await db.commit()
+    return {**lead_out(lead), "enriched": found}

@@ -1,0 +1,403 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { clsx } from 'clsx';
+import {
+  ArrowLeft, ExternalLink, Flame, Headphones, Lightbulb, PhoneCall, PhoneOutgoing, RefreshCw, Search, Trash2
+} from 'lucide-react';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Badge';
+import { Modal } from '../../components/ui/Modal';
+import { ScoreRing } from '../../components/ui/ScoreRing';
+import { Input, Label, Select, Textarea } from '../../components/ui/Field';
+import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
+import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
+import { LanguageSelect } from '../../components/shared/LanguageSelect';
+import { api, errorText } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import type { Call, Lead } from '../../lib/types';
+import { fmtDate, fmtDateTime, fmtDuration, hostname, titleCase } from '../../lib/format';
+
+const STATUSES = ['new', 'reviewed', 'in_campaign', 'contacted', 'callback', 'interested', 'not_interested', 'handed_off', 'do_not_call'];
+const PROVENANCE: Record<string, string> = {
+  source_post: 'from post',
+  customer_import: 'imported',
+  user: 'edited',
+  inferred_from_location: 'inferred'
+};
+
+const provenanceLabel = (src?: string) => (src ? PROVENANCE[src] || (src.startsWith('company_website') ? 'company site' : src) : null);
+
+const FitBar: React.FC<{ label: string; weight: number; value: number }> = ({ label, weight, value }) => (
+  <div>
+    <div className="flex justify-between text-xs mb-1">
+      <span className="font-medium">
+        {label} <span className="text-text-muted">· {weight}%</span>
+      </span>
+      <span className="num-mono font-semibold">{value}</span>
+    </div>
+    <div className="h-2 bg-canvas rounded-full overflow-hidden">
+      <div className={clsx('h-full rounded-full', value >= 70 ? 'bg-emerald-500' : value >= 45 ? 'bg-accent' : 'bg-coral')} style={{ width: `${value}%` }} />
+    </div>
+  </div>
+);
+
+export const LeadDetailPage: React.FC = () => {
+  const { leadId } = useParams<{ leadId: string }>();
+  const navigate = useNavigate();
+  const { tenant, validationStatus } = useAuth();
+  const [lead, setLead] = useState<Lead | null>(null);
+  const [form, setForm] = useState<Partial<Lead>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [campaignOpen, setCampaignOpen] = useState(false);
+  const [dialOpen, setDialOpen] = useState(false);
+  const [dialLang, setDialLang] = useState('en');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [hubspot, setHubspot] = useState(false);
+
+  useEffect(() => {
+    api.get<{ hubspotConnected: boolean }>('/integrations').then((s) => setHubspot(s.hubspotConnected)).catch(() => undefined);
+  }, []);
+
+  const load = () =>
+    api
+      .get<Lead>(`/leads/${leadId}`)
+      .then((l) => {
+        setLead(l);
+        setForm(l);
+        if (l.preferredLanguage) setDialLang(l.preferredLanguage);
+      })
+      .catch((e) => setError(errorText(e)));
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leadId]);
+
+  const act = async (name: string, fn: () => Promise<Lead | void>) => {
+    setBusy(name);
+    setError(null);
+    try {
+      const res = await fn();
+      if (res) setLead((prev) => ({ ...res, calls: prev?.calls }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const save = () =>
+    act('save', async () => {
+      const updated = await api.patch<Lead>(`/leads/${leadId}`, {
+        prospectName: form.prospectName ?? '',
+        title: form.title ?? '',
+        companyName: form.companyName ?? '',
+        companyWebsite: form.companyWebsite ?? '',
+        email: form.email ?? '',
+        phone: form.phone ?? '',
+        location: form.location ?? '',
+        country: form.country ?? '',
+        timezone: form.timezone ?? '',
+        notes: form.notes ?? '',
+        preferredLanguage: form.preferredLanguage ?? ''
+      });
+      setForm(updated);
+      setNotice('Saved');
+      setTimeout(() => setNotice(null), 2000);
+      return updated;
+    });
+
+  const dial = () =>
+    act('dial', async () => {
+      const call = await api.post<Call>('/calls/dial', { leadId, language: dialLang });
+      setDialOpen(false);
+      navigate(`/calls/${call.id}`);
+    });
+
+  if (error && !lead) return <ErrorBanner message={error} />;
+  if (!lead) return <FullPageSpinner />;
+
+  const field = (key: keyof Lead, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <div>
+      <Label>
+        {label}
+        {provenanceLabel(lead.fieldSources[key as string]) && (
+          <span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-canvas text-text-muted">{provenanceLabel(lead.fieldSources[key as string])}</span>
+        )}
+      </Label>
+      <Input value={(form[key] as string) || ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...props} />
+    </div>
+  );
+
+  const canCall = tenant?.callingEnabled && validationStatus === 'approved';
+
+  return (
+    <div className="space-y-6">
+      <button onClick={() => navigate(-1)} className="text-sm text-text-secondary hover:text-text-primary inline-flex items-center gap-1">
+        <ArrowLeft className="w-4 h-4" /> Back
+      </button>
+
+      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-2xl font-bold tracking-tight">{lead.prospectName || lead.companyName || 'Unnamed requester'}</h1>
+            {lead.isHot && (
+              <Badge variant="danger" icon={<Flame className="w-3 h-3" />}>
+                Hot
+              </Badge>
+            )}
+            <StatusBadge status={lead.status} />
+          </div>
+          <p className="text-sm text-text-secondary mt-1">{[lead.title, lead.companyName, lead.location].filter(Boolean).join(' · ') || lead.sourcePlatform}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Select
+            value={lead.status}
+            onChange={(e) => act('status', () => api.patch<Lead>(`/leads/${leadId}`, { status: e.target.value }))}
+            className="w-44"
+            aria-label="Lead status"
+          >
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {titleCase(s)}
+              </option>
+            ))}
+          </Select>
+          <Link to={`/test-call?leadId=${lead.id}`}>
+            <Button variant="outline" leftIcon={<Headphones className="w-4 h-4" />}>
+              Test call in browser
+            </Button>
+          </Link>
+          {tenant?.callingEnabled && (
+            <>
+              <Button variant="outline" leftIcon={<PhoneCall className="w-4 h-4" />} onClick={() => setCampaignOpen(true)}>
+                Add to campaign
+              </Button>
+              <Button
+                variant="secondary"
+                leftIcon={<PhoneOutgoing className="w-4 h-4" />}
+                disabled={!lead.phone || !canCall}
+                title={!lead.phone ? 'Add a phone number first' : !canCall ? 'AI calling needs an approved offering' : ''}
+                onClick={() => setDialOpen(true)}
+              >
+                Call now with AI
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      <ErrorBanner message={error} />
+      {lead.status === 'interested' && (
+        <InfoBanner tone="success" icon={<Flame className="w-4 h-4" />}>
+          This prospect responded positively — the AI has stopped contacting them. Your team owns the follow-up from here.
+        </InfoBanner>
+      )}
+
+      <div className="grid lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <Card className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Requirement</div>
+                <h2 className="text-base font-semibold mt-1">{lead.requirementTitle || 'Requirement'}</h2>
+              </div>
+              {lead.sourceUrl && (
+                <a href={lead.sourceUrl} target="_blank" rel="noreferrer">
+                  <Button size="sm" variant="outline" rightIcon={<ExternalLink className="w-3.5 h-3.5" />}>
+                    Original post
+                  </Button>
+                </a>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+              <span>
+                Source: <strong>{lead.sourcePlatform}</strong>
+              </span>
+              {lead.sourceUrl && <span>{hostname(lead.sourceUrl)}</span>}
+              <span>Posted: {fmtDate(lead.sourcePostedAt)}</span>
+              <span>Found: {fmtDate(lead.createdAt)}</span>
+              <span>Data confidence: {lead.dataConfidence}</span>
+            </div>
+            {lead.evidenceSnippets.length > 0 && (
+              <div className="space-y-1.5">
+                {lead.evidenceSnippets.map((s, i) => (
+                  <blockquote key={i} className="text-sm border-l-4 border-evidence bg-evidence-tint/60 px-3 py-2 rounded-r-xl">
+                    “{s}”
+                  </blockquote>
+                ))}
+              </div>
+            )}
+            <p className="text-sm text-text-secondary whitespace-pre-line max-h-64 overflow-y-auto">{lead.requirementText || 'No requirement text.'}</p>
+          </Card>
+
+          {lead.origin !== 'imported' && (
+            <Card>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-semibold">Why this lead — opportunity fit</h2>
+                <Button size="sm" variant="ghost" leftIcon={<RefreshCw className="w-3.5 h-3.5" />} isLoading={busy === 'rescore'} onClick={() => act('rescore', () => api.post<Lead>(`/leads/${leadId}/rescore`))}>
+                  Re-score
+                </Button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-6 items-center">
+                <ScoreRing score={lead.fit.total} size="lg" label={lead.fit.label} />
+                <div className="flex-1 w-full space-y-3">
+                  <FitBar label="Buying intent" weight={35} value={lead.fit.intent} />
+                  <FitBar label="ICP match" weight={30} value={lead.fit.icp} />
+                  <FitBar label="Urgency" weight={20} value={lead.fit.urgency} />
+                  <FitBar label="Freshness" weight={15} value={lead.fit.freshness} />
+                </div>
+              </div>
+              {lead.fit.reasoning && <p className="text-sm text-text-secondary mt-4">{lead.fit.reasoning}</p>}
+            </Card>
+          )}
+
+          <Card>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                <Lightbulb className="w-4 h-4 text-amber-500" /> Recommended approach
+              </h2>
+              <Button size="sm" variant="outline" isLoading={busy === 'approach'} onClick={() => act('approach', () => api.post<Lead>(`/leads/${leadId}/approach`))}>
+                {lead.recommendedApproach ? 'Regenerate' : 'Generate with AI'}
+              </Button>
+            </div>
+            {lead.recommendedApproach ? (
+              <div className="space-y-3 text-sm">
+                <p className="p-3 bg-canvas rounded-xl">{lead.recommendedApproach.openingMessage}</p>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-xs font-semibold text-text-muted mb-1">Questions to ask</div>
+                    <ul className="list-disc pl-5 space-y-1">{lead.recommendedApproach.suggestedQuestions.map((q) => <li key={q}>{q}</li>)}</ul>
+                  </div>
+                  <div>
+                    <div className="text-xs font-semibold text-text-muted mb-1">Likely objections</div>
+                    <ul className="list-disc pl-5 space-y-1">{lead.recommendedApproach.likelyObjections.map((q) => <li key={q}>{q}</li>)}</ul>
+                  </div>
+                </div>
+                <p>
+                  <strong>Next action:</strong> {lead.recommendedApproach.nextAction}
+                  {lead.recommendedApproach.bestContactTime && <span className="text-text-muted"> · best time: {lead.recommendedApproach.bestContactTime}</span>}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-text-muted">Get an AI-written opening, questions and objection handling tailored to this requirement.</p>
+            )}
+          </Card>
+
+          <Card padding="none">
+            <div className="px-5 py-4 border-b border-border-hairline">
+              <h2 className="text-sm font-semibold">Call history</h2>
+            </div>
+            {!lead.calls?.length ? (
+              <p className="p-6 text-sm text-text-muted text-center">No calls yet.</p>
+            ) : (
+              <ul className="divide-y divide-border-hairline">
+                {lead.calls.map((c) => (
+                  <li key={c.id}>
+                    <Link to={`/calls/${c.id}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-canvas">
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2">
+                          <StatusBadge status={c.status} />
+                          {c.interestLevel && <StatusBadge status={c.interestLevel} />}
+                          <span className="text-xs text-text-muted">{c.channel === 'web' ? 'Browser test' : c.direction}</span>
+                        </span>
+                        <span className="block text-xs text-text-secondary mt-1 truncate">{c.summary || c.error || '—'}</span>
+                      </span>
+                      <span className="text-xs text-text-muted whitespace-nowrap text-right">
+                        {fmtDateTime(c.createdAt)}
+                        <span className="block">{fmtDuration(c.durationSeconds)}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Contact & company</h2>
+              <div className="flex gap-1">
+                {hubspot && (
+                  <Button size="sm" variant="ghost" isLoading={busy === 'hubspot'} onClick={() => act('hubspot', async () => {
+                    await api.post(`/integrations/hubspot/push/${leadId}`);
+                    setNotice('Pushed to HubSpot');
+                    setTimeout(() => setNotice(null), 2500);
+                  })}>
+                    Push to HubSpot
+                  </Button>
+                )}
+                {(lead.companyWebsite || lead.companyName) && (
+                  <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />} isLoading={busy === 'enrich'} onClick={() => act('enrich', () => api.post<Lead>(`/leads/${leadId}/enrich`))}>
+                    Enrich
+                  </Button>
+                )}
+              </div>
+            </div>
+            {field('prospectName', 'Name')}
+            {field('title', 'Job title')}
+            {field('companyName', 'Company')}
+            {field('companyWebsite', 'Website')}
+            {field('phone', 'Phone', { placeholder: '+91…' })}
+            {field('email', 'Email', { type: 'email' })}
+            <div className="grid grid-cols-2 gap-3">
+              {field('location', 'Location')}
+              {field('country', 'Country')}
+            </div>
+            {field('timezone', 'Time zone', { placeholder: 'e.g. Asia/Kolkata' })}
+            <div>
+              <Label>Call language</Label>
+              <LanguageSelect value={form.preferredLanguage || 'en'} onChange={(v) => setForm({ ...form, preferredLanguage: v })} />
+            </div>
+            <div>
+              <Label>Notes</Label>
+              <Textarea rows={3} value={form.notes || ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <button
+                className="text-xs text-rose-600 hover:underline inline-flex items-center gap-1"
+                onClick={() => confirm('Delete this lead?') && act('delete', async () => {
+                  await api.del(`/leads/${leadId}`);
+                  navigate('/leads');
+                })}
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete lead
+              </button>
+              <span className="flex items-center gap-2">
+                {notice && <span className="text-xs text-emerald-600">{notice}</span>}
+                <Button size="sm" isLoading={busy === 'save'} onClick={save}>
+                  Save
+                </Button>
+              </span>
+            </div>
+            <p className="text-[11px] text-text-muted">Labels show where each value came from. Contact details are only kept when publicly available or provided by you.</p>
+          </Card>
+        </div>
+      </div>
+
+      <AddToCampaignModal open={campaignOpen} onClose={() => setCampaignOpen(false)} leadIds={[lead.id]} onDone={load} />
+      <Modal isOpen={dialOpen} onClose={() => setDialOpen(false)} title="Call now with the AI agent" subtitle={`${lead.phone}`} maxWidth="max-w-md">
+        <div className="space-y-4">
+          <div>
+            <Label>Language</Label>
+            <LanguageSelect value={dialLang} onChange={setDialLang} />
+          </div>
+          <p className="text-xs text-text-secondary">
+            The AI will introduce itself as an assistant for your company, disclose recording, and hand the prospect to your team if they're interested.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDialOpen(false)}>
+              Cancel
+            </Button>
+            <Button isLoading={busy === 'dial'} onClick={dial} leftIcon={<PhoneOutgoing className="w-4 h-4" />}>
+              Place call
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+};

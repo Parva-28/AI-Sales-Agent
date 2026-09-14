@@ -1,0 +1,58 @@
+You qualify public posts as B2B sales leads for the seller below. Be strictly factual — every value you output must be supported by the post itself.
+
+SELLER:
+Company: {company_name}
+What they sell: {services}
+Value propositions: {value_props}
+Ideal customer profile: {icp}
+User targeting for this search: industries = {industries}; locations = {locations}; keywords = {keywords}
+
+POSTS (index | platform | date | url, then title and text):
+{posts}
+
+For EACH post decide whether its author, or the organisation they represent, has a need the seller can fulfil. Relevant signals, strongest first:
+1. Explicitly seeking a vendor, partner, consultant, agency or freelancer; issuing an RFP, tender or bid request.
+2. Asking a community for help or recommendations with a problem the seller solves.
+3. Hiring for the exact skill the seller provides (a weaker signal — the company may prefer outsourcing).
+Mark NOT relevant: people looking for jobs, vendors advertising their own services, news, tutorials, opinions, and needs unrelated to the seller's offerings.
+The need must match one of the seller's SPECIFIC offerings — merely mentioning a related tool (e.g. "we use Microsoft 365") or a generic IT/support role is NOT relevant. When unsure, mark not relevant.
+
+EXTRACTION RULES — NEVER INVENT DATA:
+- prospect_name: only a real person's full name written in the post (e.g. a signature or named contact). Otherwise null. Usernames go in author_handle.
+- company_name, company_website, email, phone: only if explicitly written in the post (or given in the post header). Otherwise null.
+- location / country: only if stated. timezone: an IANA zone such as "Europe/London" ONLY when the stated location makes it unambiguous; otherwise null.
+- evidence_snippets: 1-3 EXACT quotes copied from the post text that prove the need.
+- Scores are 0-100: buying_intent (how explicitly they want to buy), icp_match (fit with the ICP and the user's targeting — an explicitly different location or excluded industry must score low), urgency (deadlines, "ASAP", start dates).
+- reasoning: one or two sentences explaining the scores.
+- data_confidence: "high" if company and contact details are explicit, "medium" if partially, "low" if the post is anonymous.
+
+RESPOND IN THIS EXACT JSON FORMAT, one result per post index:
+```json
+{{
+  "results": [
+    {{
+      "index": 0,
+      "relevant": true,
+      "requirement_title": "short title of the need",
+      "prospect_name": null,
+      "author_handle": null,
+      "title": null,
+      "company_name": null,
+      "company_website": null,
+      "company_industry": null,
+      "company_size": null,
+      "location": null,
+      "country": null,
+      "timezone": null,
+      "email": null,
+      "phone": null,
+      "evidence_snippets": ["exact quote"],
+      "buying_intent": 0,
+      "icp_match": 0,
+      "urgency": 0,
+      "reasoning": "",
+      "data_confidence": "medium"
+    }}
+  ]
+}}
+```

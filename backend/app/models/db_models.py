@@ -1,0 +1,367 @@
+"""
+ORM models — the platform's persistent data. Every tenant-owned row carries
+tenant_id and every query in the routers is scoped by it.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+from uuid import uuid4
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
+
+from app.db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """Always stores UTC and always returns timezone-aware datetimes.
+
+    SQLite drops tzinfo even for DateTime(timezone=True), which makes aware/naive
+    comparisons blow up; Postgres keeps it. This type behaves the same on both.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(DateTime(timezone=dialect.name != "sqlite"))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        value = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return value.replace(tzinfo=None) if dialect.name == "sqlite" else value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid4().hex[:16]}"
+
+
+# ───────────────────────────── Tenancy & users ─────────────────────────────
+
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ten"))
+    name: Mapped[str] = mapped_column(String(200))
+    account_type: Mapped[str] = mapped_column(String(20), default="business")  # individual | business
+    plan: Mapped[str] = mapped_column(String(40), default="trial")  # trial | starter | growth | enterprise
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | suspended
+    trial_ends_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # Which products the tenant subscribed to (journey step 4)
+    lead_gen_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    calling_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=False)
+    lead_quota: Mapped[int] = mapped_column(Integer, default=100)
+    voice_minutes_quota: Mapped[int] = mapped_column(Integer, default=30)
+    # Calling infrastructure (journey step 5): platform Twilio or the tenant's own
+    telephony_mode: Mapped[str] = mapped_column(String(20), default="platform")  # platform | own
+    twilio_account_sid_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    twilio_auth_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    twilio_from_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Integrations: outbound signed webhooks, HubSpot CRM, inbound API key
+    webhook_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    webhook_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    hubspot_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    api_key_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    api_key_prefix: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("usr"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    password_hash: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(20), default="owner")  # owner | member | platform_admin
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    preferred_language: Mapped[str] = mapped_column(String(10), default="en")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    signup_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+
+# ───────────────────────────── Business understanding ─────────────────────────────
+
+class BusinessProfile(Base):
+    __tablename__ = "business_profiles"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("biz"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), unique=True, index=True)
+    company_name: Mapped[str] = mapped_column(String(200), default="")
+    website: Mapped[str] = mapped_column(String(500), default="")
+    industry: Mapped[str] = mapped_column(String(200), default="")
+    location: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    services: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # [{name, description, keywords}]
+    value_propositions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    icp: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    faqs: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)  # [{question, answer}]
+    search_queries: Mapped[list[str]] = mapped_column(JSON, default=list)
+    source_documents: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    raw_context: Mapped[str] = mapped_column(Text, default="")
+    # Journey step 6: suitability for AI selling
+    validation_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|rejected|needs_review
+    validation_reason: Mapped[str] = mapped_column(Text, default="")
+    validation_confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    analyzed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+# ───────────────────────────── Discovery & leads ─────────────────────────────
+
+class DiscoveryRun(Base):
+    __tablename__ = "discovery_runs"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("run"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    trigger: Mapped[str] = mapped_column(String(20), default="manual")  # manual | scheduled
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running | completed | failed
+    criteria: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    source_stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {source: {fetched, errors}}
+    records_scanned: Mapped[int] = mapped_column(Integer, default=0)
+    relevant_found: Mapped[int] = mapped_column(Integer, default=0)
+    leads_created: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+    __table_args__ = (UniqueConstraint("tenant_id", "dedupe_key", name="uq_lead_tenant_dedupe"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("lead"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    origin: Mapped[str] = mapped_column(String(20), default="discovered")  # discovered | imported | manual | crm
+    discovery_run_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    dedupe_key: Mapped[str] = mapped_column(String(300))
+
+    prospect_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    title: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    company_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    company_website: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    company_industry: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    company_size: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    country: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    linkedin_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    preferred_language: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
+    # Source transparency
+    source_platform: Mapped[str] = mapped_column(String(100), default="")
+    source_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    source_posted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    requirement_title: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    requirement_text: Mapped[str] = mapped_column(Text, default="")
+    evidence_snippets: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # field name -> where the value came from ("source_post", "company_website:<url>", "csv_import", "user")
+    field_sources: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+
+    # AI qualification (each dimension 0-100; total is the weighted average)
+    fit_intent: Mapped[int] = mapped_column(Integer, default=0)
+    fit_icp: Mapped[int] = mapped_column(Integer, default=0)
+    fit_urgency: Mapped[int] = mapped_column(Integer, default=0)
+    fit_freshness: Mapped[int] = mapped_column(Integer, default=0)
+    fit_total: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    fit_label: Mapped[str] = mapped_column(String(50), default="")
+    fit_reasoning: Mapped[str] = mapped_column(Text, default="")
+    data_confidence: Mapped[str] = mapped_column(String(10), default="medium")
+    recommended_approach: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    enriched_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+
+    # Lifecycle
+    status: Mapped[str] = mapped_column(String(30), default="new", index=True)
+    # new | reviewed | in_campaign | contacted | callback | interested | not_interested | handed_off | do_not_call
+    interest_score: Mapped[int] = mapped_column(Integer, default=0)
+    is_hot: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    assigned_user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+# ───────────────────────────── Campaigns & calls ─────────────────────────────
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("cmp"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    mode: Mapped[str] = mapped_column(String(30), default="calling_only")  # calling_only | leads_and_calling
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|scheduled|running|paused|completed
+    language: Mapped[str] = mapped_column(String(10), default="en")
+    agent_name: Mapped[str] = mapped_column(String(60), default="Maya")
+    objective: Mapped[str] = mapped_column(Text, default="")
+    qualifying_questions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Scheduling (journey step 10)
+    start_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    window_start: Mapped[str] = mapped_column(String(5), default="09:00")
+    window_end: Mapped[str] = mapped_column(String(5), default="18:00")
+    respect_lead_timezone: Mapped[bool] = mapped_column(Boolean, default=True)
+    default_timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    # Retry / callback / voicemail (journey step 11)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    retry_interval_minutes: Mapped[int] = mapped_column(Integer, default=120)
+    voicemail_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    voicemail_message: Mapped[str] = mapped_column(Text, default="")
+    # Repeat (journey step 12)
+    recurrence: Mapped[str] = mapped_column(String(10), default="none")  # none | daily | weekly | monthly
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+    # For leads_and_calling: auto-enroll newly discovered leads above this fit score
+    auto_enroll_min_fit: Mapped[int] = mapped_column(Integer, default=75)
+    created_by: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class CampaignLead(Base):
+    __tablename__ = "campaign_leads"
+    __table_args__ = (UniqueConstraint("campaign_id", "lead_id", name="uq_campaign_lead"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("cl"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
+    # pending | calling | no_answer | busy | failed | voicemail | callback_scheduled | completed
+    # | interested | not_interested | handed_off | skipped
+    outcome: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_attempt_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    next_attempt_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    callback_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_call_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    skip_reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+
+class Call(Base):
+    __tablename__ = "calls"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("call"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[Optional[str]] = mapped_column(ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    campaign_lead_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    direction: Mapped[str] = mapped_column(String(10), default="outbound")  # outbound | inbound
+    channel: Mapped[str] = mapped_column(String(10), default="phone")  # phone | web
+    provider_call_sid: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    to_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    from_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    # queued | ringing | in_progress | completed | no_answer | busy | failed | voicemail | canceled
+    answered_by: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    language: Mapped[str] = mapped_column(String(10), default="en")
+    started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    recording_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    transcript: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # [{speaker, text, at}]
+    turn_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Post-call AI insights
+    analyzed: Mapped[bool] = mapped_column(Boolean, default=False)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    sentiment: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    interest_level: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # hot|warm|cold|not_interested
+    interest_score: Mapped[int] = mapped_column(Integer, default=0)
+    qualification: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    objections: Mapped[list[str]] = mapped_column(JSON, default=list)
+    questions_asked: Mapped[list[str]] = mapped_column(JSON, default=list)
+    next_best_action: Mapped[str] = mapped_column(Text, default="")
+    next_best_action_reason: Mapped[str] = mapped_column(Text, default="")
+    follow_up_email: Mapped[str] = mapped_column(Text, default="")
+    # Last intent the live agent detected: continue|interested|callback|not_interested|do_not_call|handoff|end
+    agent_outcome: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    silence_count: Mapped[int] = mapped_column(Integer, default=0)
+    callback_requested_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+# ───────────────────────────── Platform ─────────────────────────────
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ntf"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("aud"))
+    tenant_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    actor_user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    actor_email: Mapped[str] = mapped_column(String(255), default="system")
+    action: Mapped[str] = mapped_column(String(100), index=True)
+    target_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    target_id: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class UsageRecord(Base):
+    __tablename__ = "usage_records"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("use"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30), index=True)  # voice_seconds | ai_request | discovery_run | lead_created
+    quantity: Mapped[float] = mapped_column(Float, default=1)
+    ref_id: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class FraudFlag(Base):
+    __tablename__ = "fraud_flags"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("frd"))
+    tenant_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    rule: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(10), default="medium")  # low | medium | high
+    detail: Mapped[str] = mapped_column(Text, default="")
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class DoNotCall(Base):
+    __tablename__ = "do_not_call"
+    __table_args__ = (UniqueConstraint("tenant_id", "phone", name="uq_dnc_tenant_phone"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("dnc"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    phone: Mapped[str] = mapped_column(String(40))
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

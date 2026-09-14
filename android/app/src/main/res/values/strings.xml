@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AI Sales Agent</string>
+    <string name="title_activity_main">AI Sales Agent</string>
+    <string name="package_name">com.aisalesagent.app</string>
+    <string name="custom_url_scheme">com.aisalesagent.app</string>
+</resources>

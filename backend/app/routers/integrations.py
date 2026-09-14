@@ -1,0 +1,251 @@
+"""
+Integrations router — webhooks, HubSpot CRM (import contacts / push prospects),
+workspace API keys, and the public leads API used by CRMs and Zapier.
+"""
+
+import hashlib
+import secrets
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, EmailStr
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.activity import audit, record_usage
+from app.core.entitlements import remaining_lead_quota
+from app.core.security import CurrentUser, client_ip, decrypt_secret, encrypt_secret, get_current_user, require_owner
+from app.core.serializers import call_out, lead_out
+from app.db import get_db
+from app.models.db_models import Call, Lead, Tenant
+from app.services.integrations import (
+    HubSpotError, call_note, deliver_webhook, hubspot_list_contacts, hubspot_push, hubspot_verify,
+)
+from app.services.phones import normalize_phone, phone_digits
+from app.services.timezones import resolve_timezone
+from app.services.web_fetch import FetchError, _assert_public_host
+
+router = APIRouter(prefix="/integrations", tags=["Integrations"])
+public_router = APIRouter(prefix="/public", tags=["Public API"])
+
+
+def _status(t: Tenant) -> dict:
+    return {
+        "webhookUrl": t.webhook_url,
+        "hubspotConnected": bool(t.hubspot_token_enc),
+        "apiKeyPrefix": t.api_key_prefix,
+        "events": ["prospect.interested", "call.analyzed", "discovery.completed"],
+    }
+
+
+@router.get("")
+async def status(current: CurrentUser = Depends(get_current_user)):
+    return _status(current.tenant)
+
+
+# ───────────────────────────── Webhooks ─────────────────────────────
+
+class WebhookIn(BaseModel):
+    url: Optional[str] = None
+
+
+@router.put("/webhook")
+async def set_webhook(body: WebhookIn, request: Request, current: CurrentUser = Depends(require_owner),
+                      db: AsyncSession = Depends(get_db)):
+    t = current.tenant
+    if not body.url:
+        t.webhook_url, t.webhook_secret_enc = None, None
+        await db.commit()
+        return {**_status(t), "secret": None}
+    if not body.url.startswith("https://"):
+        raise HTTPException(400, "Webhook URL must use https://")
+    try:
+        await _assert_public_host(body.url)
+    except FetchError as e:
+        raise HTTPException(400, str(e))
+    secret = "whsec_" + secrets.token_urlsafe(24)
+    t.webhook_url, t.webhook_secret_enc = body.url, encrypt_secret(secret)
+    audit(db, "integration.webhook_set", tenant_id=t.id, actor_user_id=current.id, actor_email=current.user.email,
+          detail={"url": body.url}, ip=client_ip(request))
+    await db.commit()
+    # The signing secret is shown once; verify deliveries with HMAC-SHA256 of the raw body.
+    return {**_status(t), "secret": secret}
+
+
+@router.post("/webhook/test")
+async def test_webhook(current: CurrentUser = Depends(require_owner)):
+    t = current.tenant
+    if not (t.webhook_url and t.webhook_secret_enc):
+        raise HTTPException(400, "Set a webhook URL first.")
+    ok, detail = await deliver_webhook(t.webhook_url, decrypt_secret(t.webhook_secret_enc), t.id, "test.ping",
+                                       {"message": "Webhook connected to AI Sales Agent"})
+    return {"delivered": ok, "detail": detail}
+
+
+# ───────────────────────────── HubSpot ─────────────────────────────
+
+class HubSpotIn(BaseModel):
+    token: str
+
+
+@router.put("/hubspot")
+async def connect_hubspot(body: HubSpotIn, request: Request, current: CurrentUser = Depends(require_owner),
+                          db: AsyncSession = Depends(get_db)):
+    try:
+        await hubspot_verify(body.token.strip())
+    except HubSpotError as e:
+        raise HTTPException(400, str(e))
+    current.tenant.hubspot_token_enc = encrypt_secret(body.token.strip())
+    audit(db, "integration.hubspot_connected", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, ip=client_ip(request))
+    await db.commit()
+    return _status(current.tenant)
+
+
+@router.delete("/hubspot")
+async def disconnect_hubspot(current: CurrentUser = Depends(require_owner), db: AsyncSession = Depends(get_db)):
+    current.tenant.hubspot_token_enc = None
+    await db.commit()
+    return _status(current.tenant)
+
+
+def _token(t: Tenant) -> str:
+    if not t.hubspot_token_enc:
+        raise HTTPException(400, "Connect HubSpot first.")
+    return decrypt_secret(t.hubspot_token_enc)
+
+
+@router.post("/hubspot/import")
+async def import_hubspot(request: Request, defaultCountryCode: str = "", current: CurrentUser = Depends(get_current_user),
+                         db: AsyncSession = Depends(get_db)):
+    try:
+        contacts = await hubspot_list_contacts(_token(current.tenant))
+    except HubSpotError as e:
+        raise HTTPException(502, str(e))
+    existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == current.tenant_id))).scalars().all())
+    quota = await remaining_lead_quota(db, current.tenant)
+    created = duplicates = skipped = 0
+    for c in contacts:
+        phone = normalize_phone(c.get("phone") or c.get("mobilephone"), defaultCountryCode)
+        email = (c.get("email") or "").lower() or None
+        if not phone and not email:
+            skipped += 1
+            continue
+        key = f"phone:{phone_digits(phone)}" if phone else f"email:{email}"
+        if key in existing:
+            duplicates += 1
+            continue
+        if created >= quota:
+            break
+        existing.add(key)
+        name = " ".join(x for x in (c.get("firstname"), c.get("lastname")) if x) or None
+        db.add(Lead(
+            tenant_id=current.tenant_id, origin="crm", dedupe_key=key, prospect_name=name, title=c.get("jobtitle"),
+            company_name=c.get("company"), company_website=c.get("website"), email=email, phone=phone,
+            location=c.get("city"), country=c.get("country"),
+            timezone=resolve_timezone(None, c.get("country"), c.get("city"), phone),
+            source_platform="HubSpot CRM", source_url=f"hubspot:contact/{c.get('hs_id')}",
+            field_sources={"crm": "hubspot"}, data_confidence="high",
+        ))
+        created += 1
+    if created:
+        record_usage(db, current.tenant_id, "lead_created", created)
+    audit(db, "integration.hubspot_import", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, detail={"created": created, "duplicates": duplicates}, ip=client_ip(request))
+    await db.commit()
+    return {"fetched": len(contacts), "created": created, "duplicates": duplicates, "skipped": skipped}
+
+
+@router.post("/hubspot/push/{lead_id}")
+async def push_lead(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Lead not found")
+    call = (await db.execute(select(Call).where(Call.lead_id == lead.id, Call.analyzed.is_(True))
+                             .order_by(Call.created_at.desc()).limit(1))).scalar_one_or_none()
+    lead_d = lead_out(lead)
+    note = call_note(lead_d, call_out(call)) if call else f"Lead from AI Sales Agent: {lead.requirement_title or ''} {lead.source_url or ''}"
+    try:
+        contact_id = await hubspot_push(_token(current.tenant), lead_d, note)
+    except HubSpotError as e:
+        raise HTTPException(502, str(e))
+    return {"hubspotContactId": contact_id}
+
+
+# ───────────────────────────── API keys ─────────────────────────────
+
+def _hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+@router.post("/api-key")
+async def rotate_api_key(request: Request, current: CurrentUser = Depends(require_owner), db: AsyncSession = Depends(get_db)):
+    key = "asa_live_" + secrets.token_urlsafe(24)
+    current.tenant.api_key_hash, current.tenant.api_key_prefix = _hash(key), key[:13]
+    audit(db, "integration.api_key_rotated", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, ip=client_ip(request))
+    await db.commit()
+    return {**_status(current.tenant), "apiKey": key}  # shown once
+
+
+async def api_key_tenant(x_api_key: Optional[str] = Header(None, alias="X-API-Key"), db: AsyncSession = Depends(get_db)) -> Tenant:
+    if not x_api_key:
+        raise HTTPException(401, "Missing X-API-Key header")
+    tenant = (await db.execute(select(Tenant).where(Tenant.api_key_hash == _hash(x_api_key)))).scalar_one_or_none()
+    if not tenant or tenant.status != "active":
+        raise HTTPException(401, "Invalid API key")
+    return tenant
+
+
+class PublicLead(BaseModel):
+    name: Optional[str] = None
+    company: Optional[str] = None
+    title: Optional[str] = None
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = None
+    country: Optional[str] = None
+    requirement: Optional[str] = None
+    sourceUrl: Optional[str] = None
+    language: Optional[str] = None
+
+
+@public_router.post("/leads")
+async def public_create_leads(leads: list[PublicLead], tenant: Tenant = Depends(api_key_tenant), db: AsyncSession = Depends(get_db)):
+    """Push leads from a CRM, form or Zapier. Deduplicated by phone/email."""
+    existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == tenant.id))).scalars().all())
+    created, results = 0, []
+    for item in leads[:500]:
+        phone = normalize_phone(item.phone) if item.phone else None
+        email = item.email.lower() if item.email else None
+        if not phone and not email:
+            results.append({"status": "invalid", "reason": "phone or email required"})
+            continue
+        key = f"phone:{phone_digits(phone)}" if phone else f"email:{email}"
+        if key in existing:
+            results.append({"status": "duplicate"})
+            continue
+        existing.add(key)
+        lead = Lead(tenant_id=tenant.id, origin="crm", dedupe_key=key, prospect_name=item.name, company_name=item.company,
+                    title=item.title, email=email, phone=phone, country=item.country, requirement_text=item.requirement or "",
+                    source_url=item.sourceUrl, preferred_language=item.language, source_platform="API",
+                    timezone=resolve_timezone(None, item.country, None, phone), field_sources={"api": "customer_api"},
+                    data_confidence="high")
+        db.add(lead)
+        await db.flush()
+        created += 1
+        results.append({"status": "created", "id": lead.id})
+    if created:
+        record_usage(db, tenant.id, "lead_created", created)
+    await db.commit()
+    return {"created": created, "results": results}
+
+
+@public_router.get("/leads")
+async def public_list_leads(status: Optional[str] = None, tenant: Tenant = Depends(api_key_tenant),
+                            db: AsyncSession = Depends(get_db)):
+    """Pull leads (e.g. interested prospects) into a CRM."""
+    q = select(Lead).where(Lead.tenant_id == tenant.id)
+    if status:
+        q = q.where(Lead.status.in_(status.split(",")))
+    rows = (await db.execute(q.order_by(Lead.updated_at.desc()).limit(200))).scalars().all()
+    return [lead_out(l) for l in rows]

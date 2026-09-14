@@ -1,0 +1,293 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { clsx } from 'clsx';
+import { CheckCircle2, Compass, ExternalLink, Globe2, Loader2, Lock, ShieldCheck, XCircle } from 'lucide-react';
+import { Card } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
+import { ChipsInput, Label, Toggle } from '../components/ui/Field';
+import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, StatusBadge } from '../components/ui/Common';
+import { api, errorText } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import type { BusinessProfile, DiscoveryRun, SourceInfo, Tenant } from '../lib/types';
+import { fmtDateTime } from '../lib/format';
+
+export const DiscoverPage: React.FC = () => {
+  const { tenant, setTenant } = useAuth();
+  const [sources, setSources] = useState<SourceInfo[]>([]);
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const [runs, setRuns] = useState<DiscoveryRun[]>([]);
+  const [keywords, setKeywords] = useState<string[]>([]);
+  const [industries, setIndustries] = useState<string[]>([]);
+  const [locations, setLocations] = useState<string[]>([]);
+  const [globalSearch, setGlobalSearch] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [minFit, setMinFit] = useState(50);
+  const [active, setActive] = useState<DiscoveryRun | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const poll = useRef<number | null>(null);
+
+  const loadRuns = () => api.get<DiscoveryRun[]>('/discovery/runs').then(setRuns);
+
+  useEffect(() => {
+    Promise.all([api.get<SourceInfo[]>('/discovery/sources'), api.get<BusinessProfile>('/business/profile'), loadRuns()])
+      .then(([s, p]) => {
+        setSources(s);
+        setSelected(s.filter((x) => x.available).map((x) => x.id));
+        setProfile(p);
+        setIndustries(p.icp.target_industries || []);
+        setLocations(p.icp.locations || []);
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+    return () => {
+      if (poll.current) window.clearInterval(poll.current);
+    };
+  }, []);
+
+  const track = (run: DiscoveryRun) => {
+    setActive(run);
+    if (poll.current) window.clearInterval(poll.current);
+    poll.current = window.setInterval(async () => {
+      try {
+        const r = await api.get<DiscoveryRun>(`/discovery/runs/${run.id}`);
+        setActive(r);
+        if (r.status !== 'running') {
+          if (poll.current) window.clearInterval(poll.current);
+          loadRuns();
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 2500);
+  };
+
+  useEffect(() => {
+    const running = runs.find((r) => r.status === 'running');
+    if (running && !active) track(running);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runs]);
+
+  const start = async () => {
+    setError(null);
+    setStarting(true);
+    try {
+      track(await api.post<DiscoveryRun>('/discovery/run', { keywords, industries, locations, sources: selected, minFit, globalSearch }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const toggleContinuous = async (v: boolean) => {
+    try {
+      setTenant(
+        await api.put<Tenant>('/business/products', {
+          leadGenEnabled: true,
+          callingEnabled: tenant?.callingEnabled ?? true,
+          continuousDiscovery: v
+        })
+      );
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  if (loading) return <FullPageSpinner />;
+  if (tenant && !tenant.leadGenEnabled) {
+    return (
+      <InfoBanner tone="warning" action={<Link to="/plans"><Button size="sm">Enable Lead Generation</Button></Link>}>
+        Lead Generation isn't part of your subscription. You can still <Link to="/leads/import" className="underline">import your own leads</Link> for AI calling.
+      </InfoBanner>
+    );
+  }
+  const running = active?.status === 'running';
+  const byCategory = sources.reduce<Record<string, SourceInfo[]>>((acc, s) => ({ ...acc, [s.category]: [...(acc[s.category] || []), s] }), {});
+  const continuousAllowed = tenant?.plan === 'growth' || tenant?.plan === 'enterprise';
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Discover opportunities"
+        subtitle="The AI searches public sources for organisations posting requirements that match what you sell."
+      />
+      <InfoBanner icon={<ShieldCheck className="w-4 h-4" />}>
+        Only publicly available posts and official APIs are used. Every lead links to its original post, and contact details are kept only when
+        they appear in the post or on the company's public website.
+      </InfoBanner>
+      <ErrorBanner message={error} />
+
+      <div className="grid lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-2 space-y-5">
+          <div>
+            <Label hint="leave empty to use your profile's search phrases">Keywords</Label>
+            <ChipsInput value={keywords} onChange={setKeywords} placeholder="e.g. SharePoint migration, Power Automate" />
+            {keywords.length === 0 && profile?.searchQueries.length ? (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {profile.searchQueries.slice(0, 6).map((q) => (
+                  <button key={q} onClick={() => setKeywords([...keywords, q])} className="text-xs px-2.5 py-1 rounded-full bg-canvas border border-border-hairline hover:border-accent">
+                    + {q}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <Label>Target industries</Label>
+              <ChipsInput value={industries} onChange={setIndustries} placeholder="Any industry" />
+            </div>
+            <div>
+              <Label>Locations</Label>
+              <div className={clsx(globalSearch && 'opacity-50 pointer-events-none')}>
+                <ChipsInput value={locations} onChange={setLocations} placeholder="Any location" />
+              </div>
+              <div className="mt-2">
+                <Toggle checked={globalSearch} onChange={setGlobalSearch} label={<span className="text-xs">Global search (ignore locations)</span>} />
+              </div>
+            </div>
+          </div>
+          <div>
+            <Label>Minimum opportunity fit: {minFit}</Label>
+            <input type="range" min={30} max={90} step={5} value={minFit} onChange={(e) => setMinFit(Number(e.target.value))} className="w-full accent-accent" />
+          </div>
+          <div className="flex justify-end">
+            <Button size="lg" isLoading={starting} disabled={running || selected.length === 0} onClick={start} leftIcon={<Compass className="w-4 h-4" />}>
+              {running ? 'Discovery running…' : 'Run discovery'}
+            </Button>
+          </div>
+        </Card>
+
+        <Card className="space-y-4">
+          <h2 className="text-sm font-semibold">Sources</h2>
+          {Object.entries(byCategory).map(([cat, list]) => (
+            <div key={cat}>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">{cat}</div>
+              {list.map((s) => (
+                <label key={s.id} className={clsx('flex items-start gap-2 py-1.5 text-sm', !s.available && 'opacity-60')}>
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 accent-accent"
+                    disabled={!s.available}
+                    checked={selected.includes(s.id)}
+                    onChange={(e) => setSelected(e.target.checked ? [...selected, s.id] : selected.filter((x) => x !== s.id))}
+                  />
+                  <span>
+                    {s.name}
+                    {!s.available && (
+                      <span className="block text-[11px] text-text-muted">
+                        <Lock className="w-3 h-3 inline -mt-0.5" /> Needs {s.requires} on the server
+                      </span>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </div>
+          ))}
+          <div className="pt-3 border-t border-border-hairline">
+            <Toggle
+              checked={!!tenant?.continuousDiscovery}
+              onChange={toggleContinuous}
+              disabled={!continuousAllowed}
+              label={<span className="text-sm">Continuous discovery</span>}
+              description={continuousAllowed ? 'Re-scan automatically every few hours.' : 'Growth plan and above.'}
+            />
+          </div>
+        </Card>
+      </div>
+
+      {active && (
+        <Card className={clsx(running && 'border-accent/40')}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {running ? (
+                <Loader2 className="w-6 h-6 text-accent animate-spin" />
+              ) : active.status === 'completed' ? (
+                <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+              ) : (
+                <XCircle className="w-6 h-6 text-coral" />
+              )}
+              <div>
+                <div className="text-sm font-semibold">
+                  {running
+                    ? 'Searching public sources and qualifying posts with AI…'
+                    : active.status === 'completed'
+                    ? `${active.leadsCreated} new opportunities found`
+                    : 'Discovery failed'}
+                </div>
+                <div className="text-xs text-text-secondary">
+                  {active.recordsScanned} posts scanned · {active.relevantFound} relevant · {active.duplicatesSkipped} already known
+                  {active.criteria.queries?.length ? ` · queries: ${active.criteria.queries.join(', ')}` : ''}
+                </div>
+                {active.error && <div className="text-xs text-rose-700 mt-1">{active.error}</div>}
+              </div>
+            </div>
+            {active.status === 'completed' && active.leadsCreated > 0 && (
+              <Link to={`/leads?runId=${active.id}`}>
+                <Button>View new leads</Button>
+              </Link>
+            )}
+          </div>
+          {Object.keys(active.sourceStats).length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-4">
+              {Object.entries(active.sourceStats)
+                .filter(([id]) => !id.startsWith('_'))
+                .map(([id, s]) => (
+                  <span key={id} className={clsx('text-xs px-2.5 py-1 rounded-full border', s.errors.length ? 'border-rose-200 bg-coral-tint text-rose-700' : 'border-border-hairline bg-canvas')} title={s.errors.join('\n')}>
+                    {sources.find((x) => x.id === id)?.name || id}: {s.fetched} posts{s.errors.length ? ' · error' : ''}
+                  </span>
+                ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      <Card padding="none">
+        <div className="px-5 py-4 border-b border-border-hairline flex items-center gap-2">
+          <Globe2 className="w-4 h-4 text-text-muted" />
+          <h2 className="text-sm font-semibold">Discovery history</h2>
+        </div>
+        {runs.length === 0 ? (
+          <p className="p-8 text-center text-sm text-text-muted">Your discovery runs will appear here.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-text-muted">
+                <tr>
+                  <th className="px-5 py-2.5 font-medium">Started</th>
+                  <th className="px-3 py-2.5 font-medium">Trigger</th>
+                  <th className="px-3 py-2.5 font-medium">Status</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Scanned</th>
+                  <th className="px-3 py-2.5 font-medium text-right">New leads</th>
+                  <th className="px-5 py-2.5" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {runs.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-5 py-2.5 whitespace-nowrap">{fmtDateTime(r.startedAt)}</td>
+                    <td className="px-3 py-2.5 capitalize">{r.trigger}</td>
+                    <td className="px-3 py-2.5">
+                      <StatusBadge status={r.status === 'running' ? 'running_run' : r.status} label={r.status} />
+                    </td>
+                    <td className="px-3 py-2.5 text-right num-mono">{r.recordsScanned}</td>
+                    <td className="px-3 py-2.5 text-right num-mono font-semibold">{r.leadsCreated}</td>
+                    <td className="px-5 py-2.5 text-right">
+                      {r.leadsCreated > 0 && (
+                        <Link to={`/leads?runId=${r.id}`} className="text-accent text-xs inline-flex items-center gap-1 hover:underline">
+                          Leads <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+};
