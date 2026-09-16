@@ -39,42 +39,27 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-text-primary/40 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
-      />
+      <div className="fixed inset-0 bg-ink/50" onClick={onClose} />
 
-      {/* Modal Surface */}
-      <div
-        className={clsx(
-          'relative w-full bg-surface border border-border-hairline rounded-modal shadow-elevated overflow-hidden z-10 my-auto transform transition-all',
-          maxWidth
-        )}
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between px-6 py-4.5 border-b border-border-hairline bg-surface">
+      <div className={clsx('relative w-full bg-surface border-[1.5px] border-ink shadow-elevated z-10 my-auto', maxWidth)}>
+        <div className="flex items-start justify-between px-5 py-3 border-b-[1.5px] border-ink bg-surface-dim">
           <div>
-            <h3 className="text-base font-semibold text-text-primary">{title}</h3>
+            <h3 className="font-display text-base font-bold uppercase text-text-primary">{title}</h3>
             {subtitle && <p className="text-xs text-text-secondary mt-0.5">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-text-muted hover:text-text-primary hover:bg-canvas rounded-ctrl transition-colors focus-ring cursor-pointer"
+            className="p-1.5 text-text-muted hover:text-ink hover:bg-surface border border-transparent hover:border-ink transition-colors focus-ring cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-6">{children}</div>
+        <div className="p-5">{children}</div>
 
-        {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-3 px-6 py-3.5 bg-canvas border-t border-border-hairline">
-            {footer}
-          </div>
+          <div className="flex items-center justify-end gap-3 px-5 py-3 bg-surface-dim border-t-[1.5px] border-ink">{footer}</div>
         )}
       </div>
     </div>

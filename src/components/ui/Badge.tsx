@@ -7,6 +7,10 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   icon?: React.ReactNode;
 }
 
+/**
+ * Pill chips are the one deliberate counter-rhythm to the sharp containers:
+ * fully capped, monospaced, uppercase, always fenced by a black stroke.
+ */
 export const Badge: React.FC<BadgeProps> = ({
   children,
   variant = 'brand',
@@ -15,22 +19,23 @@ export const Badge: React.FC<BadgeProps> = ({
   className,
   ...props
 }) => {
-  const baseStyle = 'inline-flex items-center font-semibold rounded-full shrink-0 transition-colors';
+  const baseStyle =
+    'inline-flex items-center font-mono font-semibold uppercase tracking-term rounded-full shrink-0 border border-ink';
 
   const sizes = {
-    sm: 'px-2 py-0.5 text-[10px] gap-1 leading-none',
-    md: 'px-2.5 py-1 text-xs gap-1.5 leading-none'
+    sm: 'px-2 py-0.5 text-[9px] gap-1 leading-none',
+    md: 'px-2.5 py-1 text-[10px] gap-1.5 leading-none'
   };
 
   const variants = {
-    brand: 'bg-[#CEF500]/25 text-[#4E6300] border border-[#CEF500]/40 font-bold',
-    accent: 'bg-accent-tint text-accent border border-purple-200/60 font-semibold',
-    evidence: 'bg-evidence-tint text-[#0891B2] border border-cyan-200/60 font-semibold',
-    success: 'bg-success-tint text-emerald-700 border border-emerald-200/60 font-semibold',
-    warning: 'bg-warning-tint text-amber-700 border border-amber-200/60 font-semibold',
-    danger: 'bg-coral-tint text-rose-700 border border-rose-200/60 font-semibold',
-    muted: 'bg-slate-100 text-slate-700 border border-slate-200/60 font-medium',
-    outline: 'bg-transparent text-slate-600 border border-border-hairline font-medium'
+    brand: 'bg-brand text-ink',
+    accent: 'bg-accent text-white',
+    evidence: 'bg-evidence-tint text-ink',
+    success: 'bg-brand-tint text-success',
+    warning: 'bg-warning-tint text-warning',
+    danger: 'bg-coral text-white',
+    muted: 'bg-surface-dim text-ink',
+    outline: 'bg-transparent text-text-secondary'
   };
 
   return (

@@ -26,6 +26,7 @@ from app.models.db_models import BusinessProfile, Call, DoNotCall, Lead, utcnow
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service
+from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import normalize_phone, phone_digits
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
 from app.services.timezones import resolve_timezone
@@ -61,7 +62,7 @@ async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lea
     return lead
 
 
-def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id):
+def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id, opp_type=None):
     conds = [Lead.tenant_id == tenant_id]
     if q:
         like = f"%{q.lower()}%"
@@ -86,6 +87,13 @@ def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot
         conds.append(and_(Lead.phone.is_not(None), Lead.phone != ""))
     if run_id:
         conds.append(Lead.discovery_run_id == run_id)
+    if opp_type in OPPORTUNITY_TYPES:
+        platform = func.lower(Lead.source_platform)
+        conds.append(Lead.origin == "discovered")
+        if opp_type == "post":
+            conds.extend(~platform.like(f"%{needle}%") for needle in OPPORTUNITY_PATTERNS.values())
+        else:
+            conds.append(platform.like(f"%{OPPORTUNITY_PATTERNS[opp_type]}%"))
     return stmt.where(*conds)
 
 
@@ -107,15 +115,17 @@ async def list_leads(
     hot: bool = False,
     hasPhone: bool = False,
     runId: Optional[str] = None,
+    oppType: Optional[str] = None,
     sort: str = "fit",
     page: int = Query(1, ge=1),
     pageSize: int = Query(50, ge=1, le=200),
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    base = _apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot, hasPhone, runId)
+    base = _apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot, hasPhone, runId,
+                          oppType)
     total = (await db.execute(_apply_filters(select(func.count(Lead.id)), current.tenant_id, q, status, origin,
-                                             minFit, source, hot, hasPhone, runId))).scalar_one()
+                                             minFit, source, hot, hasPhone, runId, oppType))).scalar_one()
     rows = (await db.execute(base.order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc())
                              .offset((page - 1) * pageSize).limit(pageSize))).scalars().all()
     platforms = (await db.execute(select(Lead.source_platform).where(Lead.tenant_id == current.tenant_id)
@@ -132,11 +142,12 @@ async def export_leads(
     minFit: int = 0,
     source: Optional[str] = None,
     hot: bool = False,
+    oppType: Optional[str] = None,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (await db.execute(_apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot,
-                                            False, None).order_by(Lead.fit_total.desc()))).scalars().all()
+                                            False, None, oppType).order_by(Lead.fit_total.desc()))).scalars().all()
     buf = io.StringIO()
     writer = csv.writer(buf)
     header = ["id", "status", "fit_total", "fit_label", "interest_score", "hot", "prospect_name", "title", "company_name",
@@ -427,7 +438,7 @@ async def rescore(lead_id: str, current: CurrentUser = Depends(get_current_user)
     post = RawPost(platform=lead.source_platform, url=lead.source_url or "", title=lead.requirement_title or "",
                    text=lead.requirement_text, company=lead.company_name, location=lead.location,
                    posted_at=lead.source_posted_at)
-    results = await qualify_posts(profile, {}, [post])
+    results = await qualify_posts(profile, {}, [post], current.tenant.account_type)
     record_usage(db, current.tenant_id, "ai_request", 1, lead.id)
     if not results:
         lead.fit_intent = lead.fit_icp = lead.fit_urgency = 0
@@ -464,6 +475,7 @@ async def recommend_approach(lead_id: str, current: CurrentUser = Depends(get_cu
         company_name=profile.company_name,
         company_description=profile.description,
         services=profile.services,
+        seller_context=approach_context(current.tenant.account_type),
     )
     approach = raw.get("recommended_approach") or {}
     lead.recommended_approach = {

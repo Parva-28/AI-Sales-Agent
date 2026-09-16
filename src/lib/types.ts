@@ -131,6 +131,7 @@ export interface Lead {
   linkedinUrl: string | null;
   preferredLanguage: string | null;
   sourcePlatform: string;
+  opportunityType: 'tender' | 'project' | 'job' | 'post' | null;
   sourceUrl: string | null;
   sourcePostedAt: string | null;
   requirementTitle: string | null;
@@ -364,4 +365,133 @@ export interface AdminTenant extends Tenant {
   ownerEmail: string | null;
   validationStatus: ValidationStatus;
   usage: { leads: number; voiceMinutes: number; aiRequests: number };
+}
+
+// ── Talent marketplace (individual ↔ company) ──
+
+export type Availability = 'available' | 'open' | 'unavailable';
+export type Engagement = 'full_time' | 'part_time' | 'contract' | 'freelance';
+export type MatchStatus = 'new' | 'agent_talked' | 'meeting_proposed' | 'meeting_confirmed' | 'declined' | 'closed';
+
+export interface TalentProfile {
+  id: string;
+  headline: string;
+  summary: string;
+  skills: string[];
+  roleTitles: string[];
+  yearsExperience: number;
+  seniority: string;
+  engagement: Engagement[];
+  availability: Availability;
+  hoursPerWeek: number;
+  noticePeriod: string;
+  rateExpectation: string;
+  locations: string[];
+  remoteOk: boolean;
+  languages: string[];
+  timezone: string;
+  portfolioUrl: string;
+  agentName: string;
+  hasResumeContext: boolean;
+  published: boolean;
+  publishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface TalentFit {
+  total: number;
+  skills: number;
+  experience: number;
+  availability: number;
+  reasoning: string;
+  evidence?: string[];
+  gaps?: string[];
+}
+
+export interface TalentCard {
+  talentTenantId: string;
+  name: string;
+  headline: string;
+  summary: string;
+  skills: string[];
+  roleTitles: string[];
+  yearsExperience: number;
+  seniority: string;
+  engagement: Engagement[];
+  availability: Availability;
+  hoursPerWeek: number;
+  noticePeriod: string;
+  rateExpectation: string;
+  locations: string[];
+  remoteOk: boolean;
+  languages: string[];
+  portfolioUrl: string;
+  agentName: string;
+  fit: TalentFit | null;
+}
+
+/** A company person talking to an individual's agent — a different pairing from a call transcript. */
+export interface AgentTranscriptLine {
+  speaker: 'agent' | 'company';
+  text: string;
+  at: string;
+}
+
+export interface AgentSession {
+  id: string;
+  matchId: string;
+  language: string;
+  status: 'in_progress' | 'completed';
+  turnCount: number;
+  outcome: string | null;
+  summary: string;
+  questionsAsked: string[];
+  openPoints: string[];
+  nextStep: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number;
+  transcript?: AgentTranscriptLine[];
+}
+
+export interface Meeting {
+  id: string;
+  matchId: string;
+  companyTenantId: string;
+  talentTenantId: string;
+  proposedBy: 'company' | 'talent';
+  title: string;
+  agenda: string;
+  startAt: string;
+  durationMinutes: number;
+  timezone: string;
+  joinUrl: string;
+  status: 'proposed' | 'confirmed' | 'declined' | 'cancelled';
+  decidedAt: string | null;
+  createdAt: string;
+  // only on GET /meetings
+  side?: 'company' | 'talent';
+  withName?: string;
+  roleTitle?: string;
+}
+
+export interface Match {
+  id: string;
+  companyTenantId: string;
+  talentTenantId: string;
+  companyName: string;
+  talentName: string;
+  createdBy: 'company' | 'talent';
+  roleTitle: string;
+  roleDescription: string;
+  fit: TalentFit;
+  evidence: string[];
+  gaps: string[];
+  status: MatchStatus;
+  companyInterest: 'high' | 'medium' | 'low' | 'none' | null;
+  talent: TalentCard | null;
+  meetings: Meeting[];
+  sessions: AgentSession[];
+  createdAt: string;
+  updatedAt: string;
 }

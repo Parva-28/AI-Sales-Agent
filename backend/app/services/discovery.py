@@ -22,6 +22,7 @@ from app.db import SessionLocal
 from app.services.integrations import emit
 from app.models.db_models import BusinessProfile, DiscoveryRun, Lead, Tenant, utcnow
 from app.services.connectors import SOURCES, RawPost, source_available
+from app.services.persona import qualify_intro, qualify_signals
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
 from app.services.timezones import resolve_timezone
@@ -45,6 +46,11 @@ GENERIC_TERMS = {
     "web development", "website", "technology", "digital transformation", "optimization", "analytics", "microsoft",
     "governance", "maintenance", "outsourcing", "managed services", "project management", "it support",
 }
+
+
+# Role words stripped from a keyword to get the underlying skill ("React developer" -> "React").
+ROLE_WORDS = {"developer", "developers", "engineer", "engineers", "consultant", "consultants", "expert", "experts",
+              "specialist", "specialists", "freelancer", "freelance", "contractor", "programmer", "architect"}
 
 
 def dedupe_key_for_url(url: str) -> str:
@@ -115,6 +121,8 @@ def relevance_terms(profile: BusinessProfile, criteria: dict[str, Any], keywords
         terms.extend(s.get("keywords") or [])
     terms.extend((profile.icp or {}).get("keywords") or [])
     terms.extend(ensure_str_list(criteria.get("keywords")))
+    # A post that says "React" is evidence for "React developer": also match the skill without the role word.
+    terms.extend(" ".join(w for w in t.split() if w.lower() not in ROLE_WORDS) for t in list(terms))
     return sorted({t.lower() for t in _distinctive(terms)})
 
 
@@ -138,13 +146,16 @@ def _format_posts(posts: list[RawPost]) -> str:
     return "\n\n".join(lines)
 
 
-async def qualify_posts(profile: BusinessProfile, criteria: dict[str, Any], posts: list[RawPost]) -> list[tuple[RawPost, dict]]:
+async def qualify_posts(profile: BusinessProfile, criteria: dict[str, Any], posts: list[RawPost],
+                        account_type: str = "business") -> list[tuple[RawPost, dict]]:
     template = gemini_service.load_prompt("lead_extraction_prompt.txt")
     services = "; ".join(f"{s.get('name')}: {s.get('description', '')}" for s in profile.services or []) or profile.description
     qualified: list[tuple[RawPost, dict]] = []
 
     async def run_batch(batch: list[RawPost]):
         prompt = template.format(
+            qualify_intro=qualify_intro(account_type),
+            qualify_signals=qualify_signals(account_type),
             company_name=profile.company_name,
             services=services,
             value_props="; ".join(profile.value_propositions or []),
@@ -335,7 +346,7 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     run.source_stats = {**stats, "_prefilter": {"fetched": len(fresh_posts), "errors": []}}
     await db.commit()
 
-    qualified = await qualify_posts(profile, criteria, fresh_posts) if fresh_posts else []
+    qualified = await qualify_posts(profile, criteria, fresh_posts, tenant.account_type) if fresh_posts else []
     record_usage(db, tenant.id, "ai_request", max(1, (len(fresh_posts) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
 
     min_fit = clamp(criteria.get("minFit", 50))

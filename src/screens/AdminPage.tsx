@@ -4,10 +4,37 @@ import { Check, ShieldAlert, X } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input, Select, Textarea } from '../components/ui/Field';
-import { EmptyState, ErrorBanner, FullPageSpinner, PageHeader, Stat, StatusBadge, Tabs } from '../components/ui/Common';
+import { EmptyState, ErrorBanner, FullPageSpinner, Meter, PageHeader, StatusBadge, Tabs } from '../components/ui/Common';
 import { api, errorText } from '../lib/api';
 import type { AdminTenant, AuditEntry, BusinessProfile, FraudFlag, Tenant } from '../lib/types';
 import { fmtDate, fmtDateTime } from '../lib/format';
+
+/** A framed terminal compartment with a titled header bar. */
+const Panel: React.FC<{ title: string; meta?: React.ReactNode; children: React.ReactNode }> = ({ title, meta, children }) => (
+  <Card padding="none">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b-[1.5px] border-ink bg-surface-dim">
+      <span className="term-label">▪ {title}</span>
+      {meta && <span className="term-label text-text-muted">{meta}</span>}
+    </div>
+    {children}
+  </Card>
+);
+
+const Readout: React.FC<{
+  label: string;
+  value: React.ReactNode;
+  hint?: React.ReactNode;
+  meter?: number;
+  meterTone?: 'auto' | 'brand' | 'accent' | 'coral';
+  tone?: string;
+}> = ({ label, value, hint, meter, meterTone = 'accent', tone }) => (
+  <div className="p-3.5 space-y-1.5">
+    <div className="term-label text-text-muted">{label}</div>
+    <div className={`num-mono text-2xl font-bold ${tone || 'text-text-primary'}`}>{value}</div>
+    {meter !== undefined && <Meter value={meter} tone={meterTone} />}
+    {hint && <div className="text-[11px] text-text-secondary">{hint}</div>}
+  </div>
+);
 
 const OverviewTab: React.FC = () => {
   const [o, setO] = useState<Record<string, number> | null>(null);
@@ -16,16 +43,61 @@ const OverviewTab: React.FC = () => {
     api.get<Record<string, number>>('/admin/overview').then(setO).catch((e) => setError(errorText(e)));
   }, []);
   if (!o) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
+
+  const conversion = o.tenants ? (o.paying / o.tenants) * 100 : 0;
+  const attention = o.pendingApprovals + o.openFraudFlags;
+
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <Stat label="Workspaces" value={o.tenants} hint={`${o.activeTrials} on trial · ${o.paying} paying`} />
-      <Stat label="MRR" value={`$${o.mrr}`} />
-      <Stat label="Users" value={o.users} />
-      <Stat label="Suspended" value={o.suspended} tone="text-coral" />
-      <Stat label="Leads (all time)" value={o.leadsTotal} />
-      <Stat label="Calls this month" value={o.callsThisMonth} hint={`${o.voiceMinutesThisMonth} voice minutes`} />
-      <Stat label="AI requests (month)" value={o.aiRequestsThisMonth} />
-      <Stat label="Needs attention" value={o.pendingApprovals + o.openFraudFlags} hint={`${o.pendingApprovals} approvals · ${o.openFraudFlags} fraud flags`} tone="text-amber-600" />
+    <div className="space-y-5">
+      <Panel title="PLATFORM TELEMETRY // LIVE" meta={`${o.tenants} WORKSPACES · ${o.users} USERS`}>
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y divide-ink/15">
+          <Readout label="WORKSPACES" value={o.tenants} meter={Math.min(100, o.tenants * 5)} hint={`${o.activeTrials} on trial · ${o.paying} paying`} />
+          <Readout label="MRR" value={`$${o.mrr}`} meter={conversion} hint={`${Math.round(conversion)}% paid conversion`} />
+          <Readout label="USERS" value={o.users} meter={Math.min(100, o.users * 5)} hint={`${(o.users / Math.max(1, o.tenants)).toFixed(1)} per workspace`} />
+          <Readout
+            label="SUSPENDED"
+            value={o.suspended}
+            tone={o.suspended ? 'text-coral' : 'text-text-primary'}
+            meterTone="coral"
+            meter={o.tenants ? (o.suspended / o.tenants) * 100 : 0}
+            hint="enforcement actions"
+          />
+        </div>
+      </Panel>
+
+      <div className="grid lg:grid-cols-2 gap-5">
+        <Panel title="WORKLOAD // THIS MONTH">
+          <div className="grid grid-cols-2 divide-x divide-ink/15">
+            <Readout label="AI CALLS" value={o.callsThisMonth} hint={`${o.voiceMinutesThisMonth} voice minutes`} />
+            <Readout label="AI REQUESTS" value={o.aiRequestsThisMonth} hint="analysis, qualification, agents" />
+          </div>
+          <div className="px-3.5 pb-3.5">
+            <Readout label="LEADS (ALL TIME)" value={o.leadsTotal} hint="discovered, imported and API-created" />
+          </div>
+        </Panel>
+
+        <Panel title="NEEDS ATTENTION" meta={attention ? 'ACTION REQUIRED' : 'ALL CLEAR'}>
+          <div className="grid grid-cols-2 divide-x divide-ink/15">
+            <Readout
+              label="OFFERING APPROVALS"
+              value={o.pendingApprovals}
+              tone={o.pendingApprovals ? 'text-warning' : 'text-text-primary'}
+              hint="AI could not decide"
+            />
+            <Readout
+              label="OPEN FRAUD FLAGS"
+              value={o.openFraudFlags}
+              tone={o.openFraudFlags ? 'text-coral' : 'text-text-primary'}
+              hint="velocity, disposable email, call volume"
+            />
+          </div>
+          <p className="px-3.5 pb-3.5 text-[13px] text-text-secondary">
+            {attention
+              ? 'Queued items block customers from calling. Clear approvals first — AI calling stays locked until an offering is approved.'
+              : 'No approvals waiting and no open flags. Rules keep running in the background.'}
+          </p>
+        </Panel>
+      </div>
     </div>
   );
 };
@@ -47,68 +119,90 @@ const TenantsTab: React.FC = () => {
   };
   if (!rows) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
   return (
-    <Card padding="none">
+    <Panel title="WORKSPACE REGISTRY" meta={`${rows.length} RECORDS`}>
       <ErrorBanner message={error} className="m-4" />
       <div className="overflow-x-auto">
-        <table className="w-full text-sm min-w-[900px]">
-          <thead className="text-left text-xs text-text-muted border-b border-border-hairline">
+        <table className="w-full text-sm min-w-[980px]">
+          <thead className="text-left text-text-muted border-b-[1.5px] border-ink bg-surface-dim">
             <tr>
-              <th className="px-5 py-3 font-medium">Workspace</th>
-              <th className="px-3 py-3 font-medium">Plan</th>
-              <th className="px-3 py-3 font-medium">Validation</th>
-              <th className="px-3 py-3 font-medium">Usage (month)</th>
-              <th className="px-3 py-3 font-medium">Status</th>
-              <th className="px-5 py-3 font-medium text-right">Actions</th>
+              <th className="px-4 py-2.5">Workspace</th>
+              <th className="px-3 py-2.5">Plan</th>
+              <th className="px-3 py-2.5">Validation</th>
+              <th className="px-3 py-2.5">Usage this month</th>
+              <th className="px-3 py-2.5">State</th>
+              <th className="px-4 py-2.5 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border-hairline">
-            {rows.map((t) => (
-              <tr key={t.id}>
-                <td className="px-5 py-3">
-                  <div className="font-medium">{t.name}</div>
-                  <div className="text-xs text-text-muted">
-                    {t.ownerEmail} · {t.accountType} · since {fmtDate(t.createdAt)}
-                  </div>
-                </td>
-                <td className="px-3 py-3 w-40">
-                  <Select value={t.plan} onChange={(e) => patch(t.id, { plan: e.target.value })}>
-                    {['trial', 'starter', 'growth', 'enterprise'].map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </Select>
-                  {t.plan === 'trial' && <div className="text-[11px] text-text-muted mt-1">ends {fmtDate(t.trialEndsAt)}</div>}
-                </td>
-                <td className="px-3 py-3">
-                  <StatusBadge status={t.validationStatus} />
-                </td>
-                <td className="px-3 py-3 text-xs">
-                  {t.usage.leads}/{t.leadQuota} leads · {t.usage.voiceMinutes}/{t.voiceMinutesQuota} min · {t.usage.aiRequests} AI
-                </td>
-                <td className="px-3 py-3">
-                  <StatusBadge status={t.status} />
-                </td>
-                <td className="px-5 py-3 text-right whitespace-nowrap space-x-2">
-                  {t.plan === 'trial' && (
-                    <Button size="sm" variant="ghost" onClick={() => patch(t.id, { extendTrialDays: 14 })}>
-                      +14d trial
+          <tbody className="divide-y divide-ink/15">
+            {rows.map((t) => {
+              const leadPct = t.leadQuota ? (t.usage.leads / t.leadQuota) * 100 : 0;
+              const voicePct = t.voiceMinutesQuota ? (t.usage.voiceMinutes / t.voiceMinutesQuota) * 100 : 0;
+              return (
+                <tr key={t.id} className="hover:bg-surface-dim">
+                  <td className="px-4 py-3">
+                    <div className="font-semibold">{t.name}</div>
+                    <div className="term-label text-text-muted mt-0.5">
+                      {t.ownerEmail} · {t.accountType} · SINCE {fmtDate(t.createdAt)}
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 w-40">
+                    <Select value={t.plan} onChange={(e) => patch(t.id, { plan: e.target.value })}>
+                      {['trial', 'starter', 'growth', 'enterprise'].map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </Select>
+                    {t.plan === 'trial' && <div className="term-label text-text-muted mt-1">ENDS {fmtDate(t.trialEndsAt)}</div>}
+                  </td>
+                  <td className="px-3 py-3">
+                    <StatusBadge status={t.validationStatus} />
+                  </td>
+                  <td className="px-3 py-3 w-56 space-y-1.5">
+                    <div className="flex items-center justify-between term-label text-text-muted">
+                      <span>LEADS</span>
+                      <span className="num-mono text-text-primary">
+                        {t.usage.leads}/{t.leadQuota}
+                      </span>
+                    </div>
+                    <Meter value={leadPct} tone={leadPct > 90 ? 'coral' : 'accent'} />
+                    <div className="flex items-center justify-between term-label text-text-muted">
+                      <span>VOICE MIN</span>
+                      <span className="num-mono text-text-primary">
+                        {t.usage.voiceMinutes}/{t.voiceMinutesQuota}
+                      </span>
+                    </div>
+                    <Meter value={voicePct} tone={voicePct > 90 ? 'coral' : 'accent'} />
+                    <div className="term-label text-text-muted">{t.usage.aiRequests} AI REQUESTS</div>
+                  </td>
+                  <td className="px-3 py-3">
+                    <StatusBadge status={t.status} />
+                  </td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                    {t.plan === 'trial' && (
+                      <Button size="sm" variant="ghost" onClick={() => patch(t.id, { extendTrialDays: 14 })}>
+                        +14d trial
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={t.status === 'active' ? 'outline' : 'brand'}
+                      onClick={() =>
+                        t.status === 'active'
+                          ? confirm(`Suspend ${t.name}?`) && patch(t.id, { status: 'suspended' })
+                          : patch(t.id, { status: 'active' })
+                      }
+                    >
+                      {t.status === 'active' ? 'Suspend' : 'Reactivate'}
                     </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant={t.status === 'active' ? 'outline' : 'brand'}
-                    onClick={() => (t.status === 'active' ? confirm(`Suspend ${t.name}?`) && patch(t.id, { status: 'suspended' }) : patch(t.id, { status: 'active' }))}
-                  >
-                    {t.status === 'active' ? 'Suspend' : 'Reactivate'}
-                  </Button>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-    </Card>
+    </Panel>
   );
 };
 
@@ -129,38 +223,49 @@ const ApprovalsTab: React.FC = () => {
     }
   };
   if (!rows) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
-  if (rows.length === 0) return <Card><EmptyState icon={<Check className="w-5 h-5" />} title="No offerings waiting for review" /></Card>;
+  if (rows.length === 0)
+    return (
+      <Panel title="APPROVAL QUEUE" meta="EMPTY">
+        <EmptyState icon={<Check className="w-5 h-5" />} title="NO OFFERINGS WAITING FOR REVIEW" />
+      </Panel>
+    );
   return (
     <div className="space-y-4">
       <ErrorBanner message={error} />
       {rows.map((p) => (
-        <Card key={p.id} className="space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-base font-semibold">{p.companyName || p.tenant.name}</h3>
-              <p className="text-xs text-text-muted">
-                {p.website || 'no website'} · {p.industry} · analysed {fmtDateTime(p.analyzedAt)}
-              </p>
+        <Panel
+          key={p.id}
+          title={`REVIEW // ${(p.companyName || p.tenant.name).toUpperCase()}`}
+          meta={`AI CONFIDENCE ${Math.round(p.validationConfidence * 100)}%`}
+        >
+          <div className="p-4 space-y-3">
+            <div className="term-label text-text-muted">
+              {p.website || 'NO WEBSITE'} · {p.industry || 'INDUSTRY N/A'} · ANALYSED {fmtDateTime(p.analyzedAt)}
             </div>
-            <span className="text-xs text-amber-700">AI confidence {Math.round(p.validationConfidence * 100)}%</span>
+            <Meter value={Math.round(p.validationConfidence * 100)} />
+            <p className="text-sm">{p.description}</p>
+            <div className="text-sm text-text-secondary">
+              <span className="term-label">OFFERINGS:</span> {p.services.map((s) => s.name).join(', ') || '—'}
+            </div>
+            <div className="p-3 bg-warning-tint border border-ink text-sm">
+              <span className="term-label">AI NOTE:</span> {p.validationReason || '—'}
+            </div>
+            <Textarea
+              rows={2}
+              placeholder="Note to the customer (optional)"
+              value={notes[p.tenant.id] || ''}
+              onChange={(e) => setNotes({ ...notes, [p.tenant.id]: e.target.value })}
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" leftIcon={<X className="w-4 h-4" />} onClick={() => decide(p.tenant.id, 'reject')}>
+                Reject
+              </Button>
+              <Button leftIcon={<Check className="w-4 h-4" />} onClick={() => decide(p.tenant.id, 'approve')}>
+                Approve for AI selling
+              </Button>
+            </div>
           </div>
-          <p className="text-sm">{p.description}</p>
-          <div className="text-sm text-text-secondary">
-            <strong>Offerings:</strong> {p.services.map((s) => s.name).join(', ') || '—'}
-          </div>
-          <div className="p-3 bg-warning-tint rounded-xl text-sm">
-            <strong>AI note:</strong> {p.validationReason || '—'}
-          </div>
-          <Textarea rows={2} placeholder="Note to the customer (optional)" value={notes[p.tenant.id] || ''} onChange={(e) => setNotes({ ...notes, [p.tenant.id]: e.target.value })} />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" leftIcon={<X className="w-4 h-4" />} onClick={() => decide(p.tenant.id, 'reject')}>
-              Reject
-            </Button>
-            <Button leftIcon={<Check className="w-4 h-4" />} onClick={() => decide(p.tenant.id, 'approve')}>
-              Approve for AI selling
-            </Button>
-          </div>
-        </Card>
+        </Panel>
       ))}
     </div>
   );
@@ -174,20 +279,28 @@ const FraudTab: React.FC = () => {
     load();
   }, []);
   if (!rows) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
-  if (rows.length === 0) return <Card><EmptyState icon={<ShieldAlert className="w-5 h-5" />} title="No open fraud flags" description="Signup velocity, disposable emails and abnormal call volume are monitored automatically." /></Card>;
+  if (rows.length === 0)
+    return (
+      <Panel title="FRAUD MONITOR" meta="NO OPEN FLAGS">
+        <EmptyState
+          icon={<ShieldAlert className="w-5 h-5" />}
+          title="NO OPEN FRAUD FLAGS"
+          description="Signup velocity, disposable emails and abnormal call volume are monitored automatically."
+        />
+      </Panel>
+    );
   return (
-    <Card padding="none">
-      <ul className="divide-y divide-border-hairline">
+    <Panel title="FRAUD MONITOR" meta={`${rows.length} OPEN`}>
+      <ul className="divide-y divide-ink/15">
         {rows.map((f) => (
-          <li key={f.id} className="flex items-center justify-between gap-3 px-5 py-3">
-            <span>
+          <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <span className="min-w-0">
               <span className="flex items-center gap-2">
                 <StatusBadge status={f.severity} />
-                <span className="text-sm font-medium">{f.rule.replace(/_/g, ' ')}</span>
+                <span className="font-mono text-sm font-semibold uppercase tracking-wide">{f.rule.replace(/_/g, ' ')}</span>
               </span>
-              <span className="block text-xs text-text-muted mt-0.5">
-                {f.detail} · {fmtDateTime(f.createdAt)}
-              </span>
+              <span className="block text-[13px] text-text-secondary mt-1">{f.detail}</span>
+              <span className="block term-label text-text-muted mt-0.5">{fmtDateTime(f.createdAt)}</span>
             </span>
             <Button size="sm" variant="outline" onClick={() => api.post(`/admin/fraud/${f.id}/resolve`).then(load)}>
               Resolve
@@ -195,7 +308,7 @@ const FraudTab: React.FC = () => {
           </li>
         ))}
       </ul>
-    </Card>
+    </Panel>
   );
 };
 
@@ -210,34 +323,34 @@ const AuditTab: React.FC = () => {
   return (
     <div className="space-y-3">
       <Input placeholder="Filter by action or user…" value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" />
-      <Card padding="none">
+      <Panel title="AUDIT STREAM" meta={`${visible.length} / ${rows.length} EVENTS`}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[760px]">
-            <thead className="text-left text-xs text-text-muted border-b border-border-hairline">
+            <thead className="text-left text-text-muted border-b-[1.5px] border-ink bg-surface-dim">
               <tr>
-                <th className="px-5 py-2.5 font-medium">When</th>
-                <th className="px-3 py-2.5 font-medium">Actor</th>
-                <th className="px-3 py-2.5 font-medium">Action</th>
-                <th className="px-3 py-2.5 font-medium">Target</th>
-                <th className="px-5 py-2.5 font-medium">IP</th>
+                <th className="px-4 py-2.5">When</th>
+                <th className="px-3 py-2.5">Actor</th>
+                <th className="px-3 py-2.5">Action</th>
+                <th className="px-3 py-2.5">Target</th>
+                <th className="px-4 py-2.5">IP</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-hairline">
+            <tbody className="divide-y divide-ink/15">
               {visible.map((r) => (
-                <tr key={r.id}>
-                  <td className="px-5 py-2 whitespace-nowrap text-xs">{fmtDateTime(r.createdAt)}</td>
+                <tr key={r.id} className="hover:bg-surface-dim">
+                  <td className="px-4 py-2 whitespace-nowrap num-mono text-xs">{fmtDateTime(r.createdAt)}</td>
                   <td className="px-3 py-2 text-xs">{r.actorEmail}</td>
                   <td className="px-3 py-2">
-                    <code className="text-xs">{r.action}</code>
+                    <span className="font-mono text-xs font-semibold">{r.action}</span>
                   </td>
-                  <td className="px-3 py-2 text-xs text-text-muted">{r.targetType ? `${r.targetType} ${r.targetId || ''}` : '—'}</td>
-                  <td className="px-5 py-2 text-xs text-text-muted">{r.ip || '—'}</td>
+                  <td className="px-3 py-2 term-label text-text-muted">{r.targetType ? `${r.targetType} ${r.targetId || ''}` : '—'}</td>
+                  <td className="px-4 py-2 num-mono text-xs text-text-muted">{r.ip || '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </Card>
+      </Panel>
     </div>
   );
 };
@@ -246,8 +359,11 @@ export const AdminPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'overview';
   return (
-    <div className="space-y-6">
-      <PageHeader title="Platform administration" subtitle="Workspaces, offering approvals, fraud monitoring and audit trail." />
+    <div className="space-y-5">
+      <PageHeader
+        title="Platform control"
+        subtitle="Workspaces, offering approvals, fraud monitoring and the full audit trail across every tenant."
+      />
       <Tabs
         tabs={[
           { id: 'overview', label: 'Overview' },

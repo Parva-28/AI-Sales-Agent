@@ -1,4 +1,4 @@
-You are a B2B go-to-market analyst. A company has shared its website content, documents and a description. Understand exactly what it sells and who buys it, so an AI sales platform can find prospects that publicly post requirements for these offerings and call them.
+{seller_context}
 
 USER-PROVIDED DESCRIPTION:
 {user_description}
@@ -17,7 +17,9 @@ TASKS:
    - "unsuitable" if it involves illegal, adult, gambling, weapons, controlled substances, unlicensed financial/investment schemes, debt collection, political campaigning, or anything deceptive.
    - "inconclusive" if the content is too thin to know what is sold or who buys it, or the offering is heavily regulated (medical treatment, legal advice, insurance, lending) and needs human review.
    - "suitable" otherwise.
+   Set "confidence" to how sure you are of the verdict, from 0 to 1 (e.g. 0.9 when the offering and its buyers are clear). Never leave it at 0.0 unless you cannot tell at all.
 
+{persona_notes}
 RULES:
 - Use only information supported by the content. Do not invent certifications, clients, prices or locations.
 - Keep keywords short (1-4 words).

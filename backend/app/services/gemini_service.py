@@ -303,19 +303,23 @@ class UnifiedLLMService:
         requirement_text: str,
         evidence_snippets: list[str],
         opportunity_fit_total: int,
-        company_name: str = "Futurrizon IT Solutions",
+        company_name: str = "",
         company_description: str = "",
         services: list[dict] | None = None,
+        seller_context: str = "",
     ) -> dict:
         """Generate a consultative outreach approach and market intelligence."""
         from datetime import date
 
+        from app.services.persona import approach_context
+
         template = self._load_prompt("approach_prompt.txt")
         services_str = "; ".join(
             f"{s.get('name', '')}: {s.get('description', '')}" for s in (services or [])
-        ) if services else "SharePoint Online Implementation, Microsoft 365 Migration"
+        ) if services else "(not specified)"
 
         prompt = template.format(
+            seller_context=seller_context or approach_context("business"),
             company_name=company_name,
             company_description=company_description,
             services=services_str,

@@ -84,7 +84,8 @@ async def analyze(
         doc_meta.append({"filename": f.filename, "characters": len(text)})
 
     try:
-        result = await analyze_business(website.strip(), description, documents)
+        result = await analyze_business(website.strip(), description, documents, current.tenant.account_type,
+                                        current.tenant.name)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception:

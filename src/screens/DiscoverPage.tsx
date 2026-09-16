@@ -8,11 +8,13 @@ import { ChipsInput, Label, Toggle } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, StatusBadge } from '../components/ui/Common';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePersona } from '../lib/persona';
 import type { BusinessProfile, DiscoveryRun, SourceInfo, Tenant } from '../lib/types';
 import { fmtDateTime } from '../lib/format';
 
 export const DiscoverPage: React.FC = () => {
   const { tenant, setTenant } = useAuth();
+  const { individual } = usePersona();
   const [sources, setSources] = useState<SourceInfo[]>([]);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [runs, setRuns] = useState<DiscoveryRun[]>([]);
@@ -111,7 +113,11 @@ export const DiscoverPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Discover opportunities"
-        subtitle="The AI searches public sources for organisations posting requirements that match what you sell."
+        subtitle={
+          individual
+            ? 'The AI searches public sources for freelance projects, contract and remote roles, tenders and requests that match your skills.'
+            : 'The AI searches public sources for organisations posting requirements that match what you sell.'
+        }
       />
       <InfoBanner icon={<ShieldCheck className="w-4 h-4" />}>
         Only publicly available posts and official APIs are used. Every lead links to its original post, and contact details are kept only when

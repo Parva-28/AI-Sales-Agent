@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from app.services.gemini_service import ensure_str_list, gemini_service
+from app.services.persona import analysis_context, analysis_notes
 from app.services.web_fetch import crawl_site
 
 logger = logging.getLogger(__name__)
@@ -87,13 +88,16 @@ async def gather_context(website: str, description: str, documents: list[tuple[s
     }
 
 
-async def analyze_business(website: str, description: str, documents: list[tuple[str, str]]) -> dict[str, Any]:
+async def analyze_business(website: str, description: str, documents: list[tuple[str, str]],
+                           account_type: str = "business", seller_name: str = "") -> dict[str, Any]:
     ctx = await gather_context(website, description, documents)
     if not ctx["content"] and not ctx["description"]:
         detail = "; ".join(ctx["errors"]) or "No readable content was provided."
         raise ValueError(f"Could not read any business content. {detail}")
 
     prompt = gemini_service.load_prompt("business_analysis_prompt.txt").format(
+        seller_context=analysis_context(account_type),
+        persona_notes=analysis_notes(account_type, seller_name),
         user_description=ctx["description"] or "(none provided)",
         content=ctx["content"] or "(no website or documents — rely on the description)",
     )

@@ -8,8 +8,9 @@ export const Spinner: React.FC<{ className?: string }> = ({ className }) => (
 );
 
 export const FullPageSpinner: React.FC = () => (
-  <div className="min-h-[60vh] flex items-center justify-center">
-    <Spinner className="w-8 h-8" />
+  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
+    <Spinner className="w-7 h-7" />
+    <span className="term-label text-text-muted">Loading module…</span>
   </div>
 );
 
@@ -18,10 +19,10 @@ export const PageHeader: React.FC<{
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
 }> = ({ title, subtitle, actions }) => (
-  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b-[1.5px] border-ink pb-3">
     <div className="min-w-0">
-      <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">{title}</h1>
-      {subtitle && <p className="text-sm text-text-secondary mt-1">{subtitle}</p>}
+      <h1 className="marker font-display text-xl sm:text-2xl font-bold uppercase text-text-primary">{title}</h1>
+      {subtitle && <p className="text-sm text-text-secondary mt-1.5">{subtitle}</p>}
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>
@@ -31,9 +32,9 @@ export const ErrorBanner: React.FC<{ message: string | null | undefined; classNa
   message ? (
     <div
       role="alert"
-      className={clsx('flex items-start gap-2 p-3 text-sm bg-coral-tint text-rose-800 border border-rose-200 rounded-ctrl', className)}
+      className={clsx('flex items-start gap-2 p-3 text-sm bg-coral-tint text-ink border-[1.5px] border-ink shadow-xs', className)}
     >
-      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-coral" />
       <span>{message}</span>
     </div>
   ) : null;
@@ -46,12 +47,12 @@ export const InfoBanner: React.FC<{
   className?: string;
 }> = ({ tone = 'info', icon, children, action, className }) => {
   const tones = {
-    info: 'bg-accent-tint/60 border-purple-200 text-purple-900',
-    warning: 'bg-warning-tint border-amber-200 text-amber-900',
-    success: 'bg-success-tint border-emerald-200 text-emerald-900'
+    info: 'bg-accent-tint text-ink',
+    warning: 'bg-warning-tint text-ink',
+    success: 'bg-brand-tint text-ink'
   };
   return (
-    <div className={clsx('flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 text-sm border rounded-ctrl', tones[tone], className)}>
+    <div className={clsx('flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 text-sm border-[1.5px] border-ink', tones[tone], className)}>
       <div className="flex items-start gap-2 flex-1">
         {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
         <div>{children}</div>
@@ -68,41 +69,64 @@ export const EmptyState: React.FC<{
   action?: React.ReactNode;
 }> = ({ icon, title, description, action }) => (
   <div className="flex flex-col items-center justify-center text-center py-12 px-6">
-    {icon && <div className="w-12 h-12 rounded-2xl bg-canvas border border-border-hairline flex items-center justify-center text-text-muted mb-3">{icon}</div>}
-    <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
-    {description && <p className="text-sm text-text-secondary mt-1 max-w-md">{description}</p>}
+    {icon && (
+      <div className="w-12 h-12 bg-surface-dim border-[1.5px] border-ink flex items-center justify-center text-text-muted mb-3">{icon}</div>
+    )}
+    <h3 className="term-label text-sm text-text-primary">{title}</h3>
+    {description && <p className="text-sm text-text-secondary mt-1.5 max-w-md">{description}</p>}
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
 
+/** Telemetry readout: mono value over an uppercase diagnostic label. */
 export const Stat: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: string }> = ({
   label,
   value,
   hint,
   tone
 }) => (
-  <div className="bg-surface border border-border-hairline rounded-3xl p-4 shadow-card">
-    <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">{label}</div>
-    <div className={clsx('num-mono text-2xl font-bold mt-1', tone || 'text-text-primary')}>{value}</div>
-    {hint && <div className="text-xs text-text-secondary mt-1">{hint}</div>}
+  <div className="bg-surface border-[1.5px] border-ink p-3.5">
+    <div className="term-label text-text-muted">{label}</div>
+    <div className={clsx('num-mono text-2xl font-bold mt-1.5', tone || 'text-text-primary')}>{value}</div>
+    {hint && <div className="text-[11px] text-text-secondary mt-1">{hint}</div>}
   </div>
 );
 
+/** Horizontal impact meter — the terminal's primary gauge. */
+export const Meter: React.FC<{ value: number; max?: number; tone?: 'auto' | 'brand' | 'accent' | 'coral'; className?: string }> = ({
+  value,
+  max = 100,
+  tone = 'auto',
+  className
+}) => {
+  const pct = Math.max(0, Math.min(100, (value / max) * 100));
+  // Explicit classes: Tailwind cannot see dynamically built names.
+  const FILLS = { brand: 'bg-brand', accent: 'bg-accent', coral: 'bg-coral' } as const;
+  const fill = tone === 'auto' ? (value >= 80 ? FILLS.brand : value >= 60 ? FILLS.accent : FILLS.coral) : FILLS[tone];
+  return (
+    <div className={clsx('meter', className)} role="img" aria-label={`${value} of ${max}`}>
+      <span className={fill} style={{ width: `${pct}%` }} />
+    </div>
+  );
+};
+
+/** Contiguous segmented control: shared internal strokes, active segment floods violet. */
 export const Tabs: React.FC<{
   tabs: { id: string; label: React.ReactNode }[];
   active: string;
   onChange: (id: string) => void;
 }> = ({ tabs, active, onChange }) => (
-  <div className="flex gap-1 p-1 bg-surface border border-border-hairline rounded-2xl overflow-x-auto" role="tablist">
-    {tabs.map((t) => (
+  <div className="flex bg-surface border-[1.5px] border-ink overflow-x-auto" role="tablist">
+    {tabs.map((t, i) => (
       <button
         key={t.id}
         role="tab"
         aria-selected={active === t.id}
         onClick={() => onChange(t.id)}
         className={clsx(
-          'px-3.5 py-1.5 text-sm rounded-xl whitespace-nowrap transition-colors cursor-pointer',
-          active === t.id ? 'bg-darknav text-white font-semibold' : 'text-text-secondary hover:bg-canvas'
+          'px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-term whitespace-nowrap transition-colors cursor-pointer',
+          i > 0 && 'border-l border-ink',
+          active === t.id ? 'bg-accent text-white' : 'text-text-secondary hover:bg-surface-dim'
         )}
       >
         {t.label}
@@ -120,15 +144,15 @@ export const Pagination: React.FC<{ page: number; pageSize: number; total: numbe
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (pages <= 1) return null;
   return (
-    <div className="flex items-center justify-between text-sm text-text-secondary">
-      <span>
-        {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}
+    <div className="flex items-center justify-between term-label text-text-secondary">
+      <span className="num-mono">
+        {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} / {total}
       </span>
-      <div className="flex gap-1">
+      <div className="flex">
         <button
           disabled={page <= 1}
           onClick={() => onChange(page - 1)}
-          className="p-1.5 rounded-lg border border-border-hairline disabled:opacity-40 hover:bg-canvas"
+          className="p-1.5 border-[1.5px] border-ink bg-surface disabled:opacity-40 hover:bg-surface-dim"
           aria-label="Previous page"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -136,7 +160,7 @@ export const Pagination: React.FC<{ page: number; pageSize: number; total: numbe
         <button
           disabled={page >= pages}
           onClick={() => onChange(page + 1)}
-          className="p-1.5 rounded-lg border border-border-hairline disabled:opacity-40 hover:bg-canvas"
+          className="p-1.5 border-[1.5px] border-l-0 border-ink bg-surface disabled:opacity-40 hover:bg-surface-dim"
           aria-label="Next page"
         >
           <ChevronRight className="w-4 h-4" />
@@ -156,7 +180,10 @@ const STATUS_TONES: Record<string, Tone> = {
   callback_scheduled: 'warning', unreachable: 'danger', skipped: 'outline', queued: 'muted', ringing: 'accent',
   in_progress: 'accent', canceled: 'outline', hot: 'success', warm: 'warning', cold: 'muted',
   approved: 'success', rejected: 'danger', needs_review: 'warning', active: 'success', suspended: 'danger', trial: 'evidence',
-  high: 'danger', medium: 'warning', low: 'muted', running_run: 'accent'
+  high: 'danger', medium: 'warning', low: 'muted', running_run: 'accent',
+  // talent marketplace
+  agent_talked: 'accent', meeting_proposed: 'warning', meeting_confirmed: 'success', declined: 'danger', closed: 'outline',
+  proposed: 'warning', confirmed: 'success', cancelled: 'outline', available: 'success', open: 'accent', unavailable: 'muted'
 };
 
 export const StatusBadge: React.FC<{ status: string | null | undefined; label?: string }> = ({ status, label }) => {
@@ -169,23 +196,17 @@ export const StatusBadge: React.FC<{ status: string | null | undefined; label?: 
 };
 
 export function fitTone(score: number): string {
-  if (score >= 80) return 'text-emerald-600';
+  if (score >= 80) return 'text-success';
   if (score >= 60) return 'text-accent';
-  if (score >= 40) return 'text-evidence-hover';
+  if (score >= 40) return 'text-evidence';
   return 'text-coral';
 }
 
 export const FitPill: React.FC<{ score: number }> = ({ score }) => (
   <span
     className={clsx(
-      'inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 rounded-full text-xs font-bold num-mono border',
-      score >= 80
-        ? 'bg-success-tint text-emerald-700 border-emerald-200'
-        : score >= 60
-        ? 'bg-accent-tint text-accent border-purple-200'
-        : score >= 40
-        ? 'bg-evidence-tint text-cyan-700 border-cyan-200'
-        : 'bg-coral-tint text-rose-700 border-rose-200'
+      'inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 text-[11px] font-bold num-mono border border-ink',
+      score >= 80 ? 'bg-brand text-ink' : score >= 60 ? 'bg-accent text-white' : score >= 40 ? 'bg-evidence-tint text-ink' : 'bg-coral text-white'
     )}
   >
     {score}

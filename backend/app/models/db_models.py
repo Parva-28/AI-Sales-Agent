@@ -365,3 +365,110 @@ class DoNotCall(Base):
     phone: Mapped[str] = mapped_column(String(40))
     reason: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+# ───────────────────────── Talent marketplace (individual ↔ company) ─────────────────────────
+
+
+class TalentProfile(Base):
+    """An individual's open-to-work profile. Visible to companies only once published."""
+
+    __tablename__ = "talent_profiles"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("tal"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), unique=True, index=True)
+    headline: Mapped[str] = mapped_column(String(200), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    skills: Mapped[list[str]] = mapped_column(JSON, default=list)
+    role_titles: Mapped[list[str]] = mapped_column(JSON, default=list)
+    years_experience: Mapped[int] = mapped_column(Integer, default=0)
+    seniority: Mapped[str] = mapped_column(String(30), default="")  # junior | mid | senior | lead
+    engagement: Mapped[list[str]] = mapped_column(JSON, default=list)  # full_time | part_time | contract | freelance
+    availability: Mapped[str] = mapped_column(String(20), default="open")  # available | open | unavailable
+    hours_per_week: Mapped[int] = mapped_column(Integer, default=0)
+    notice_period: Mapped[str] = mapped_column(String(60), default="")
+    rate_expectation: Mapped[str] = mapped_column(String(120), default="")
+    locations: Mapped[list[str]] = mapped_column(JSON, default=list)
+    remote_ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    languages: Mapped[list[str]] = mapped_column(JSON, default=list)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    portfolio_url: Mapped[str] = mapped_column(String(500), default="")
+    agent_name: Mapped[str] = mapped_column(String(60), default="Ava")
+    # Extract of the CV/profile the AI analysed — the only extra facts the agent may use.
+    resume_context: Mapped[str] = mapped_column(Text, default="")
+    # Opt-in: nothing is shown to companies until the person publishes.
+    published: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    published_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class Match(Base):
+    """A company's interest in one person for one role — the object both sides work from."""
+
+    __tablename__ = "matches"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("mat"))
+    company_tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    talent_tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[str] = mapped_column(String(20), default="company")  # company | talent
+    role_title: Mapped[str] = mapped_column(String(200), default="")
+    role_description: Mapped[str] = mapped_column(Text, default="")
+    fit_total: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    fit_skills: Mapped[int] = mapped_column(Integer, default=0)
+    fit_experience: Mapped[int] = mapped_column(Integer, default=0)
+    fit_availability: Mapped[int] = mapped_column(Integer, default=0)
+    fit_reasoning: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[list[str]] = mapped_column(JSON, default=list)
+    gaps: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # new | agent_talked | meeting_proposed | meeting_confirmed | declined | closed
+    status: Mapped[str] = mapped_column(String(30), default="new", index=True)
+    company_interest: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # high|medium|low|none
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class AgentSession(Base):
+    """A company person talking to an individual's AI agent about a role."""
+
+    __tablename__ = "agent_sessions"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ags"))
+    match_id: Mapped[str] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    company_tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    talent_tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    started_by_user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    language: Mapped[str] = mapped_column(String(10), default="en")
+    status: Mapped[str] = mapped_column(String(20), default="in_progress")  # in_progress | completed
+    transcript: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    turn_count: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    questions_asked: Mapped[list[str]] = mapped_column(JSON, default=list)
+    open_points: Mapped[list[str]] = mapped_column(JSON, default=list)
+    next_step: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Meeting(Base):
+    """A real meeting between the company and the person, with a join link."""
+
+    __tablename__ = "meetings"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("mtg"))
+    match_id: Mapped[str] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    company_tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    talent_tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    proposed_by: Mapped[str] = mapped_column(String(20), default="company")  # company | talent
+    title: Mapped[str] = mapped_column(String(200), default="")
+    agenda: Mapped[str] = mapped_column(Text, default="")
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    join_url: Mapped[str] = mapped_column(String(500), default="")
+    # proposed | confirmed | declined | cancelled
+    status: Mapped[str] = mapped_column(String(20), default="proposed", index=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

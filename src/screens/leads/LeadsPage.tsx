@@ -10,6 +10,8 @@ import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { api, errorText } from '../../lib/api';
 import type { Lead, Paginated } from '../../lib/types';
 import { hostname, timeAgo } from '../../lib/format';
+import { Badge } from '../../components/ui/Badge';
+import { OPPORTUNITY_LABELS, usePersona } from '../../lib/persona';
 
 const STATUSES = ['new', 'reviewed', 'in_campaign', 'contacted', 'callback', 'interested', 'not_interested', 'handed_off', 'do_not_call'];
 const PAGE_SIZE = 25;
@@ -82,6 +84,7 @@ const AddLeadModal: React.FC<{ open: boolean; onClose: () => void; onCreated: (l
 export const LeadsPage: React.FC = () => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const { individual, noun } = usePersona();
   const [data, setData] = useState<Paginated<Lead> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -94,6 +97,7 @@ export const LeadsPage: React.FC = () => {
     status: params.get('status') || '',
     origin: params.get('origin') || '',
     source: params.get('source') || '',
+    oppType: params.get('oppType') || '',
     minFit: Number(params.get('minFit') || 0),
     hot: params.get('hot') === '1',
     hasPhone: params.get('hasPhone') === '1',
@@ -114,7 +118,7 @@ export const LeadsPage: React.FC = () => {
     setError(null);
     api
       .get<Paginated<Lead>>('/leads', {
-        q: filters.q, status: filters.status, origin: filters.origin, source: filters.source, minFit: filters.minFit,
+        q: filters.q, status: filters.status, origin: filters.origin, source: filters.source, oppType: filters.oppType, minFit: filters.minFit,
         hot: filters.hot, hasPhone: filters.hasPhone, runId: filters.runId, sort: filters.sort, page: filters.page, pageSize: PAGE_SIZE
       })
       .then(setData)
@@ -141,7 +145,7 @@ export const LeadsPage: React.FC = () => {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      await api.download('/leads/export.csv', { q: filters.q, status: filters.status, origin: filters.origin, minFit: filters.minFit, source: filters.source, hot: filters.hot }, 'leads.csv');
+      await api.download('/leads/export.csv', { q: filters.q, status: filters.status, origin: filters.origin, minFit: filters.minFit, source: filters.source, oppType: filters.oppType, hot: filters.hot }, 'leads.csv');
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -155,8 +159,8 @@ export const LeadsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Leads"
-        subtitle={data ? `${data.total} lead${data.total === 1 ? '' : 's'}${filters.runId ? ' from this discovery run' : ''}` : 'Loading…'}
+        title={individual ? 'Opportunities' : 'Leads'}
+        subtitle={data ? `${data.total} ${noun(data.total)}${filters.runId ? ' from this discovery run' : ''}` : 'Loading…'}
         actions={
           <>
             <Button variant="outline" leftIcon={<Download className="w-4 h-4" />} isLoading={exporting} onClick={exportCsv}>
@@ -175,7 +179,7 @@ export const LeadsPage: React.FC = () => {
       />
       <ErrorBanner message={error} />
 
-      <Card padding="sm" className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2 items-end">
+      <Card padding="sm" className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2 items-end">
         <div className="col-span-2">
           <Label>Search</Label>
           <Input defaultValue={filters.q} placeholder="Name, company, requirement…" onKeyDown={(e) => e.key === 'Enter' && setFilter('q', (e.target as HTMLInputElement).value)} onBlur={(e) => e.target.value !== filters.q && setFilter('q', e.target.value)} />
@@ -207,6 +211,17 @@ export const LeadsPage: React.FC = () => {
             {data?.platforms?.map((p) => (
               <option key={p} value={p}>
                 {p}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <Label>Type</Label>
+          <Select value={filters.oppType} onChange={(e) => setFilter('oppType', e.target.value)}>
+            <option value="">All</option>
+            {Object.entries(OPPORTUNITY_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
               </option>
             ))}
           </Select>
@@ -321,7 +336,14 @@ export const LeadsPage: React.FC = () => {
                       <div className="text-xs text-text-muted truncate">{[l.title, l.prospectName ? l.companyName : null, l.location].filter(Boolean).join(' · ')}</div>
                     </td>
                     <td className="px-3 py-3 max-w-[22rem]">
-                      <div className="truncate">{l.requirementTitle || l.requirementText.slice(0, 80) || '—'}</div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {l.opportunityType && (
+                          <Badge size="sm" variant={l.opportunityType === 'post' ? 'muted' : 'evidence'}>
+                            {OPPORTUNITY_LABELS[l.opportunityType]}
+                          </Badge>
+                        )}
+                        <span className="truncate">{l.requirementTitle || l.requirementText.slice(0, 80) || '—'}</span>
+                      </div>
                       <div className="text-xs text-text-muted flex items-center gap-1.5">
                         <span className="truncate">{l.sourcePlatform}</span>
                         {l.sourceUrl && (

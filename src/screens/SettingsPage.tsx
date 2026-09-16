@@ -11,6 +11,7 @@ import { ValidationCard } from '../components/shared/ValidationCard';
 import { LanguageSelect } from '../components/shared/LanguageSelect';
 import { API_BASE_URL, api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePersona } from '../lib/persona';
 import type { BusinessProfile, TelephonyStatus, Tenant, User } from '../lib/types';
 import { fmtDate } from '../lib/format';
 
@@ -22,6 +23,7 @@ const Saved: React.FC<{ show: boolean }> = ({ show }) =>
   ) : null;
 
 const BusinessTab: React.FC = () => {
+  const { individual } = usePersona();
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +60,7 @@ const BusinessTab: React.FC = () => {
           </Button>
         </Link>
       </div>
-      <ProfileEditor value={draft} onChange={setDraft} />
+      <ProfileEditor value={draft} onChange={setDraft} individual={individual} />
       <div className="flex justify-end items-center gap-3 sticky bottom-0 py-3 bg-canvas/95">
         <Saved show={saved} />
         <Button size="lg" isLoading={busy} onClick={save}>
@@ -483,6 +485,7 @@ curl "${base}/public/leads?status=interested" -H "X-API-Key: <your key>"`}</pre>
 };
 
 export const SettingsPage: React.FC = () => {
+  const { individual } = usePersona();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'business';
   return (
@@ -490,10 +493,10 @@ export const SettingsPage: React.FC = () => {
       <PageHeader title="Settings" />
       <Tabs
         tabs={[
-          { id: 'business', label: 'Business profile' },
+          { id: 'business', label: individual ? 'Profile' : 'Business profile' },
           { id: 'calling', label: 'Calling' },
           { id: 'integrations', label: 'CRM & integrations' },
-          { id: 'team', label: 'Team' },
+          ...(individual ? [] : [{ id: 'team', label: 'Team' }]),
           { id: 'dnc', label: 'Do-Not-Call' },
           { id: 'account', label: 'Account' }
         ]}
@@ -503,7 +506,7 @@ export const SettingsPage: React.FC = () => {
       {tab === 'business' && <BusinessTab />}
       {tab === 'calling' && <CallingTab />}
       {tab === 'integrations' && <IntegrationsTab />}
-      {tab === 'team' && <TeamTab />}
+      {tab === 'team' && !individual && <TeamTab />}
       {tab === 'dnc' && <DncTab />}
       {tab === 'account' && <AccountTab />}
     </div>

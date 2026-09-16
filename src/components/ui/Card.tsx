@@ -6,6 +6,7 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   padding?: 'none' | 'sm' | 'md' | 'lg';
 }
 
+/** A raw boxed compartment: solid black stroke, zero radius, no ambient blur. */
 export const Card: React.FC<CardProps> = ({
   children,
   elevated = false,
@@ -16,15 +17,15 @@ export const Card: React.FC<CardProps> = ({
   const paddings = {
     none: 'p-0',
     sm: 'p-3 sm:p-4',
-    md: 'p-5 sm:p-6',
-    lg: 'p-6 sm:p-8'
+    md: 'p-4 sm:p-5',
+    lg: 'p-5 sm:p-7'
   };
 
   return (
     <div
       className={clsx(
-        'bg-surface border border-border-hairline rounded-3xl transition-all duration-150',
-        elevated ? 'shadow-elevated' : 'shadow-card',
+        'bg-surface border-[1.5px] border-ink transition-colors duration-100',
+        elevated && 'shadow-elevated',
         paddings[padding],
         className
       )}

@@ -12,9 +12,10 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.db_models import BusinessProfile, Call, Campaign, Lead
+from app.models.db_models import BusinessProfile, Call, Campaign, Lead, Tenant
 from app.services.gemini_service import gemini_service
 from app.services.languages import get_language, language_note
+from app.services.persona import default_objective, handoff_party, signoff
 from app.services.timezones import valid_tz
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,8 @@ class AgentContext:
     language: str
     timezone: str
     voicemail_message: str = ""
+    handoff_party: str = "a member of our team"  # who follows up after the AI hands over
+    signoff: str = "our team"
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -52,6 +55,8 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
     profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == call.tenant_id))).scalar_one_or_none()
     lead = await db.get(Lead, call.lead_id) if call.lead_id else None
     campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
+    tenant = await db.get(Tenant, call.tenant_id)
+    account_type = tenant.account_type if tenant else None
     company = (profile.company_name if profile else "") or "our company"
     services = "; ".join(f"{s.get('name')}: {s.get('description', '')}" for s in (profile.services if profile else []) or [])
     faqs = "\n".join(f"Q: {f.get('question')}\nA: {f.get('answer')}" for f in (profile.faqs if profile else []) or [])
@@ -62,8 +67,7 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         services=services or "(not specified)",
         value_props="; ".join(profile.value_propositions or []) if profile else "",
         faqs=faqs or "(none provided)",
-        objective=(campaign.objective if campaign and campaign.objective else
-                   "Qualify the prospect's need, timeline, budget and decision process, and book a meeting with our team."),
+        objective=(campaign.objective if campaign and campaign.objective else default_objective(account_type, company)),
         questions=(campaign.qualifying_questions if campaign and campaign.qualifying_questions else DEFAULT_QUESTIONS),
         prospect_name=(lead.prospect_name if lead and lead.prospect_name else ""),
         prospect_title=(lead.title if lead and lead.title else ""),
@@ -72,6 +76,8 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         language=call.language or "en",
         timezone=valid_tz(lead.timezone if lead else None) or (campaign.default_timezone if campaign else "UTC") or "UTC",
         voicemail_message=(campaign.voicemail_message if campaign else "") or "",
+        handoff_party=handoff_party(account_type, company),
+        signoff=signoff(account_type, company),
     )
 
 
@@ -101,6 +107,7 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
     prompt = gemini_service.load_prompt("call_agent_prompt.txt").format(
         agent_name=ctx.agent_name,
         company_name=ctx.company_name,
+        handoff_party=ctx.handoff_party,
         company_description=ctx.company_description,
         services=ctx.services,
         value_props=ctx.value_props,
@@ -154,4 +161,4 @@ def voicemail_text(ctx: AgentContext) -> str:
         return ctx.voicemail_message
     who = f"Hi {ctx.prospect_name}, " if ctx.prospect_name else "Hello, "
     return (f"{who}this is {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name} about "
-            f"{ctx.requirement[:120]}. We'd love to help — we'll try you again soon, or a member of our team will reach out. Thank you!")
+            f"{ctx.requirement[:120]}. We'd love to help — we'll try you again soon, or {ctx.handoff_party} will reach out. Thank you!")

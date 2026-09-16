@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AuthProvider, PublicOnly, RequireAdmin, RequireAuth } from './lib/auth';
 import { I18nProvider } from './lib/i18n';
+import { usePersona } from './lib/persona';
 import { FullPageSpinner } from './components/ui/Common';
 import { AppLayout } from './components/shell/AppLayout';
 
@@ -10,6 +11,14 @@ const LoginPage = lazy(() => import('./screens/auth/LoginPage').then((m) => ({ d
 const RegisterPage = lazy(() => import('./screens/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 const OnboardingPage = lazy(() => import('./screens/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
 const DashboardPage = lazy(() => import('./screens/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const IndividualDashboard = lazy(() =>
+  import('./screens/individual/IndividualDashboard').then((m) => ({ default: m.IndividualDashboard }))
+);
+const MyProfilePage = lazy(() => import('./screens/individual/MyProfilePage').then((m) => ({ default: m.MyProfilePage })));
+const TalentSearchPage = lazy(() => import('./screens/talent/TalentSearchPage').then((m) => ({ default: m.TalentSearchPage })));
+const MatchesPage = lazy(() => import('./screens/matches/MatchesPage').then((m) => ({ default: m.MatchesPage })));
+const MatchDetailPage = lazy(() => import('./screens/matches/MatchDetailPage').then((m) => ({ default: m.MatchDetailPage })));
+const MeetingsPage = lazy(() => import('./screens/MeetingsPage').then((m) => ({ default: m.MeetingsPage })));
 const DiscoverPage = lazy(() => import('./screens/DiscoverPage').then((m) => ({ default: m.DiscoverPage })));
 const LeadsPage = lazy(() => import('./screens/leads/LeadsPage').then((m) => ({ default: m.LeadsPage })));
 const LeadDetailPage = lazy(() => import('./screens/leads/LeadDetailPage').then((m) => ({ default: m.LeadDetailPage })));
@@ -26,6 +35,22 @@ const SettingsPage = lazy(() => import('./screens/SettingsPage').then((m) => ({ 
 const PlansPage = lazy(() => import('./screens/PlansPage').then((m) => ({ default: m.PlansPage })));
 const AdminPage = lazy(() => import('./screens/AdminPage').then((m) => ({ default: m.AdminPage })));
 
+/** The dashboard, the lead list and the nav all differ by interface. */
+function PersonaDashboard() {
+  const { individual } = usePersona();
+  return individual ? <IndividualDashboard /> : <DashboardPage />;
+}
+
+function IndividualOnly() {
+  const { individual } = usePersona();
+  return individual ? <Outlet /> : <Navigate to="/dashboard" replace />;
+}
+
+function CompanyOnly() {
+  const { individual } = usePersona();
+  return individual ? <Navigate to="/dashboard" replace /> : <Outlet />;
+}
+
 export default function App() {
   return (
     <I18nProvider>
@@ -39,25 +64,42 @@ export default function App() {
               </Route>
               <Route element={<RequireAuth />}>
                 <Route path="/onboarding" element={<OnboardingPage />} />
+
+                {/* Platform admin gets its own shell, not a page inside the workspace app. */}
+                <Route element={<RequireAdmin />}>
+                  <Route element={<AppLayout variant="admin" />}>
+                    <Route path="/admin" element={<AdminPage />} />
+                  </Route>
+                </Route>
+
                 <Route element={<AppLayout />}>
-                  <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/dashboard" element={<PersonaDashboard />} />
                   <Route path="/discover" element={<DiscoverPage />} />
                   <Route path="/leads" element={<LeadsPage />} />
                   <Route path="/leads/import" element={<ImportLeadsPage />} />
                   <Route path="/leads/:leadId" element={<LeadDetailPage />} />
-                  <Route path="/campaigns" element={<CampaignsPage />} />
-                  <Route path="/campaigns/new" element={<NewCampaignPage />} />
-                  <Route path="/campaigns/:campaignId" element={<CampaignDetailPage />} />
+                  <Route path="/matches" element={<MatchesPage />} />
+                  <Route path="/matches/:matchId" element={<MatchDetailPage />} />
+                  <Route path="/meetings" element={<MeetingsPage />} />
+
+                  <Route element={<IndividualOnly />}>
+                    <Route path="/my-profile" element={<MyProfilePage />} />
+                  </Route>
+
+                  <Route element={<CompanyOnly />}>
+                    <Route path="/talent" element={<TalentSearchPage />} />
+                    <Route path="/campaigns" element={<CampaignsPage />} />
+                    <Route path="/campaigns/new" element={<NewCampaignPage />} />
+                    <Route path="/campaigns/:campaignId" element={<CampaignDetailPage />} />
+                    <Route path="/prospects" element={<ProspectsPage />} />
+                    <Route path="/analytics" element={<AnalyticsPage />} />
+                  </Route>
+
                   <Route path="/calls" element={<CallsPage />} />
                   <Route path="/calls/:callId" element={<CallDetailPage />} />
                   <Route path="/test-call" element={<TestCallPage />} />
-                  <Route path="/prospects" element={<ProspectsPage />} />
-                  <Route path="/analytics" element={<AnalyticsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/plans" element={<PlansPage />} />
-                  <Route element={<RequireAdmin />}>
-                    <Route path="/admin" element={<AdminPage />} />
-                  </Route>
                 </Route>
               </Route>
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

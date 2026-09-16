@@ -33,6 +33,6 @@ RESPOND IN THIS EXACT JSON FORMAT:
   "questions_asked": ["questions the prospect asked"],
   "next_best_action": "the single most useful next step for the seller's team",
   "next_best_action_reason": "why, citing the transcript",
-  "follow_up_email": "a short, personalised follow-up email the seller's team can send, signed as the {company_name} team"
+  "follow_up_email": "a short, personalised follow-up email the seller's team can send, signed as {signoff}"
 }}
 ```

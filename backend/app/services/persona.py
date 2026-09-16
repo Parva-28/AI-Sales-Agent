@@ -6,7 +6,7 @@ than B2B prospects for a company. It also derives each lead's opportunity type
 from the source it came from (no extra column needed).
 """
 
-from typing import Any, Optional
+from typing import Optional
 
 
 def is_individual(account_type: Optional[str]) -> bool:
@@ -38,7 +38,7 @@ _ANALYSIS_NOTES = {
     "individual": """
 NOTES FOR AN INDIVIDUAL PROFESSIONAL:
 - "company_name" is the person's professional brand, or their own name if they have no brand.
-- "services" are the services the person personally delivers. Keywords are skills and job titles clients search for (e.g. "React developer", "Power BI consultant").
+- "services" are the services the person personally delivers. Keywords are mostly the specific skills, tools and technologies clients name in their posts (e.g. "React", "Next.js", "Power BI"), plus one or two job titles (e.g. "React developer").
 - The ICP describes their clients: startups, small and mid-size businesses, agencies, enterprises or private individuals. Use company sizes such as "1-10" or "individuals" where relevant. buyer_titles are the people who hire freelancers (founder, CTO, hiring manager, project manager).
 - Search queries must read like a client looking to hire, e.g. "looking for a freelance React developer", "need a Power BI consultant for 3 months", "contract SharePoint developer remote", "hiring part-time data analyst". Mix freelance-marketplace, contract-role and forum phrasing.
 - FAQs are what a client asks before hiring: availability, experience, rates, way of working. Answer only from the content.
@@ -50,8 +50,12 @@ def analysis_context(account_type: Optional[str]) -> str:
     return _pick(account_type, _ANALYSIS_CONTEXT)
 
 
-def analysis_notes(account_type: Optional[str]) -> str:
-    return _pick(account_type, _ANALYSIS_NOTES)
+def analysis_notes(account_type: Optional[str], seller_name: str = "") -> str:
+    notes = _pick(account_type, _ANALYSIS_NOTES)
+    if is_individual(account_type) and seller_name:
+        notes += (f'- The person registered as "{seller_name}". Use that as company_name unless the content names a '
+                  'different professional brand. Never use a generic job title as the name.\n')
+    return notes
 
 
 # ── Lead / opportunity qualification ──
@@ -143,6 +147,3 @@ def opportunity_type(source_platform: Optional[str], origin: Optional[str]) -> O
             return kind
     return "post"
 
-
-def persona_out(account_type: Optional[str]) -> dict[str, Any]:
-    return {"individual": is_individual(account_type)}

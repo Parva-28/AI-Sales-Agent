@@ -37,36 +37,25 @@ export const Drawer: React.FC<DrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-text-primary/40 backdrop-blur-[2px] transition-opacity duration-200"
-        onClick={onClose}
-      />
+      <div className="fixed inset-0 bg-ink/50" onClick={onClose} />
 
       <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
-        <div
-          className={clsx(
-            'w-screen bg-surface border-l border-border-hairline shadow-elevated rounded-l-modal flex flex-col transform transition-transform duration-300 ease-out',
-            width
-          )}
-        >
-          {/* Drawer Header */}
-          <div className="flex items-start justify-between px-6 py-5 border-b border-border-hairline bg-surface">
+        <div className={clsx('w-screen bg-surface border-l-[1.5px] border-ink flex flex-col', width)}>
+          <div className="flex items-start justify-between px-5 py-4 border-b-[1.5px] border-ink bg-surface-dim">
             <div>
-              <h2 className="text-lg font-semibold text-text-primary tracking-tight">{title}</h2>
+              <h2 className="font-display text-lg font-bold uppercase text-text-primary">{title}</h2>
               {subtitle && <p className="text-xs text-text-secondary mt-0.5">{subtitle}</p>}
             </div>
             <button
               onClick={onClose}
-              className="p-1.5 text-text-muted hover:text-text-primary hover:bg-canvas rounded-ctrl transition-colors focus-ring cursor-pointer"
+              className="p-1.5 text-text-muted hover:text-ink hover:bg-surface border border-transparent hover:border-ink transition-colors focus-ring cursor-pointer"
               aria-label="Close drawer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Drawer Content */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">{children}</div>
+          <div className="flex-1 overflow-y-auto p-5 space-y-5">{children}</div>
         </div>
       </div>
     </div>

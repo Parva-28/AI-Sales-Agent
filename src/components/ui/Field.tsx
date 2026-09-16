@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import { clsx } from 'clsx';
 import { X } from 'lucide-react';
 
+// Sharp rectangular enclosure; focus casts a hard offset block instead of a blurred ring.
 const inputBase =
-  'w-full px-3 py-2 text-sm bg-surface border border-border-hairline rounded-ctrl text-text-primary placeholder:text-slate-400 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/15 transition-all disabled:bg-canvas disabled:text-text-muted';
+  'w-full px-3 py-2 text-sm bg-surface border-[1.5px] border-ink text-text-primary placeholder:text-text-muted ' +
+  'placeholder:font-mono placeholder:text-xs focus:outline-none focus:shadow-xs transition-shadow duration-100 ' +
+  'disabled:bg-surface-dim disabled:text-text-muted';
 
 export const Label: React.FC<{ children: React.ReactNode; hint?: string; htmlFor?: string }> = ({ children, hint, htmlFor }) => (
-  <label htmlFor={htmlFor} className="block text-xs font-semibold text-text-primary mb-1">
+  <label htmlFor={htmlFor} className="block term-label text-text-primary mb-1.5">
     {children}
-    {hint && <span className="font-normal text-text-muted ml-1">— {hint}</span>}
+    {hint && <span className="font-normal normal-case tracking-normal text-text-muted ml-1.5">// {hint}</span>}
   </label>
 );
 
@@ -22,11 +25,12 @@ export const Textarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement
 );
 
 export const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({ className, children, ...props }) => (
-  <select className={clsx(inputBase, 'pr-8 cursor-pointer', className)} {...props}>
+  <select className={clsx(inputBase, 'pr-8 cursor-pointer font-mono text-xs uppercase tracking-wide', className)} {...props}>
     {children}
   </select>
 );
 
+/** A mechanical switch: square track, hard stroke, the knob slides with no easing blur. */
 export const Toggle: React.FC<{
   checked: boolean;
   onChange: (v: boolean) => void;
@@ -42,14 +46,14 @@ export const Toggle: React.FC<{
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={clsx(
-        'relative mt-0.5 w-10 h-6 rounded-full transition-colors shrink-0 focus-ring',
-        checked ? 'bg-accent' : 'bg-slate-300'
+        'relative mt-0.5 w-10 h-6 border-[1.5px] border-ink transition-colors shrink-0 focus-ring',
+        checked ? 'bg-brand' : 'bg-surface'
       )}
     >
       <span
         className={clsx(
-          'absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform',
-          checked && 'translate-x-4'
+          'absolute top-[2px] left-[2px] w-[16px] h-[16px] bg-ink transition-transform duration-100',
+          checked && 'translate-x-[16px]'
         )}
       />
     </button>
@@ -78,15 +82,18 @@ export const ChipsInput: React.FC<{
     setDraft('');
   };
   return (
-    <div className="flex flex-wrap gap-1.5 p-1.5 bg-surface border border-border-hairline rounded-ctrl focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
+    <div className="flex flex-wrap gap-1.5 p-1.5 bg-surface border-[1.5px] border-ink focus-within:shadow-xs transition-shadow">
       {value.map((chip) => (
-        <span key={chip} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 text-xs font-medium bg-accent-tint text-accent rounded-full">
+        <span
+          key={chip}
+          className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-term bg-accent-tint text-accent border border-ink rounded-full"
+        >
           {chip}
           <button
             type="button"
             aria-label={`Remove ${chip}`}
             onClick={() => onChange(value.filter((c) => c !== chip))}
-            className="p-0.5 rounded-full hover:bg-white/70"
+            className="p-0.5 hover:bg-white/70 rounded-full"
           >
             <X className="w-3 h-3" />
           </button>
@@ -105,7 +112,7 @@ export const ChipsInput: React.FC<{
         }}
         onBlur={add}
         placeholder={value.length ? '' : placeholder}
-        className="flex-1 min-w-[8rem] px-1.5 py-1 text-sm bg-transparent focus:outline-none"
+        className="flex-1 min-w-[8rem] px-1.5 py-1 text-sm bg-transparent focus:outline-none placeholder:font-mono placeholder:text-xs placeholder:text-text-muted"
       />
     </div>
   );

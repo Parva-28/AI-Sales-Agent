@@ -9,17 +9,32 @@ export const UI_LANGUAGES: { code: UiLanguage; label: string }[] = [
 ];
 
 const DICT: Record<string, Record<UiLanguage, string>> = {
-  'nav.dashboard': { en: 'Dashboard', hi: 'डैशबोर्ड', es: 'Panel' },
-  'nav.discover': { en: 'Discover Leads', hi: 'लीड खोजें', es: 'Descubrir leads' },
-  'nav.leads': { en: 'Leads', hi: 'लीड्स', es: 'Leads' },
+  'nav.dashboard': { en: 'Overview', hi: 'अवलोकन', es: 'Resumen' },
+  'nav.discover': { en: 'Lead Discovery', hi: 'लीड डिस्कवरी', es: 'Descubrir leads' },
+  'nav.leads': { en: 'Lead Management', hi: 'लीड प्रबंधन', es: 'Gestión de leads' },
   'nav.campaigns': { en: 'Campaigns', hi: 'कैंपेन', es: 'Campañas' },
-  'nav.calls': { en: 'Calls', hi: 'कॉल्स', es: 'Llamadas' },
-  'nav.prospects': { en: 'Interested Prospects', hi: 'इच्छुक ग्राहक', es: 'Prospectos interesados' },
-  'nav.analytics': { en: 'Analytics', hi: 'विश्लेषण', es: 'Analítica' },
-  'nav.plans': { en: 'Plans & Billing', hi: 'प्लान और बिलिंग', es: 'Planes y facturación' },
+  'nav.calls': { en: 'Voice Agents', hi: 'वॉइस एजेंट', es: 'Agentes de voz' },
+  'nav.testCall': { en: 'Live Call Demo', hi: 'लाइव कॉल डेमो', es: 'Demo de llamada' },
+  'nav.integrations': { en: 'CRM & Integrations', hi: 'CRM और इंटीग्रेशन', es: 'CRM e integraciones' },
+  'nav.prospects': { en: 'Qualification Review', hi: 'योग्यता समीक्षा', es: 'Revisión de calificación' },
+  'nav.analytics': { en: 'Performance Analytics', hi: 'प्रदर्शन विश्लेषण', es: 'Analítica de rendimiento' },
+  'nav.plans': { en: 'Workspace & Billing', hi: 'वर्कस्पेस और बिलिंग', es: 'Espacio y facturación' },
   'nav.settings': { en: 'Settings', hi: 'सेटिंग्स', es: 'Configuración' },
-  'nav.admin': { en: 'Platform Admin', hi: 'प्लेटफ़ॉर्म एडमिन', es: 'Administración' },
+  'nav.admin': { en: 'Admin Console', hi: 'एडमिन कंसोल', es: 'Consola de admin' },
   'nav.notifications': { en: 'Notifications', hi: 'सूचनाएं', es: 'Notificaciones' },
+  'nav.discover.individual': { en: 'Find Opportunities', hi: 'अवसर खोजें', es: 'Buscar oportunidades' },
+  'nav.talent': { en: 'Find People', hi: 'लोग खोजें', es: 'Buscar personas' },
+  'nav.matches': { en: 'Conversations', hi: 'बातचीत', es: 'Conversaciones' },
+  'nav.matches.individual': { en: 'Companies', hi: 'कंपनियाँ', es: 'Empresas' },
+  'nav.meetings': { en: 'Meetings', hi: 'मीटिंग', es: 'Reuniones' },
+  'nav.myProfile': { en: 'My Profile', hi: 'मेरी प्रोफ़ाइल', es: 'Mi perfil' },
+  'nav.admin.overview': { en: 'Overview', hi: 'अवलोकन', es: 'Resumen' },
+  'nav.admin.tenants': { en: 'Workspaces', hi: 'वर्कस्पेस', es: 'Espacios' },
+  'nav.admin.approvals': { en: 'Approvals', hi: 'अनुमोदन', es: 'Aprobaciones' },
+  'nav.admin.fraud': { en: 'Fraud Flags', hi: 'फ्रॉड फ्लैग', es: 'Alertas de fraude' },
+  'nav.admin.audit': { en: 'Audit Log', hi: 'ऑडिट लॉग', es: 'Registro' },
+  'nav.leads.individual': { en: 'Opportunities', hi: 'अवसर', es: 'Oportunidades' },
+  'nav.prospects.individual': { en: 'Interested Clients', hi: 'इच्छुक क्लाइंट', es: 'Clientes interesados' },
   'common.signOut': { en: 'Sign out', hi: 'साइन आउट', es: 'Cerrar sesión' },
   'common.search': { en: 'Search leads, companies…', hi: 'लीड, कंपनी खोजें…', es: 'Buscar leads, empresas…' },
   'common.save': { en: 'Save', hi: 'सहेजें', es: 'Guardar' },
@@ -35,6 +50,8 @@ const DICT: Record<string, Record<UiLanguage, string>> = {
     es: 'Entender → Descubrir → Calificar → Llamar → Seguimiento'
   }
 };
+
+export const hasTranslation = (key: string) => key in DICT;
 
 const STORAGE_KEY = 'asa_ui_lang';
 

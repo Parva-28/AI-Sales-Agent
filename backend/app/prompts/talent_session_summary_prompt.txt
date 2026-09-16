@@ -1,0 +1,23 @@
+Summarise this conversation between someone at {company_name} and {talent_name}'s AI agent about the role below. Use ONLY what the transcript says.
+
+ROLE: {role_title}
+TRANSCRIPT:
+{transcript}
+
+Produce:
+- summary: 2-3 sentences on what the company asked and what the agent answered.
+- company_interest: "high" if they asked to meet or move forward, "medium" if they engaged and asked real questions, "low" if they were only browsing, "none" if they said it is not a fit.
+- questions_asked: the questions the company asked, as short lines.
+- open_points: anything the agent could not answer and {talent_name} must confirm (empty list if none).
+- next_step: the single most useful next step, in one line.
+
+RESPOND IN THIS EXACT JSON FORMAT:
+```json
+{{
+  "summary": "",
+  "company_interest": "medium",
+  "questions_asked": [""],
+  "open_points": [""],
+  "next_step": ""
+}}
+```

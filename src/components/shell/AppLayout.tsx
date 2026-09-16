@@ -2,28 +2,165 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  BarChart3, Bell, Building2, Compass, CreditCard, Flame, LayoutDashboard, LogOut, Menu, PhoneCall,
-  PhoneForwarded, Search, Settings, ShieldCheck, Users, X
+  BarChart3, Bell, Briefcase, Building2, CalendarClock, Compass, CreditCard, Flame, Headphones, IdCard,
+  LayoutDashboard, LogOut, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText, Search, Settings,
+  ShieldCheck, UserSearch, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
-import { useI18n, UI_LANGUAGES, type UiLanguage } from '../../lib/i18n';
+import { usePersona } from '../../lib/persona';
+import { hasTranslation, useI18n, UI_LANGUAGES, type UiLanguage } from '../../lib/i18n';
 import { api } from '../../lib/api';
 import type { AppNotification } from '../../lib/types';
 import { daysLeft, timeAgo } from '../../lib/format';
 
-const NAV = [
-  { key: 'nav.dashboard', path: '/dashboard', icon: LayoutDashboard },
-  { key: 'nav.discover', path: '/discover', icon: Compass },
-  { key: 'nav.leads', path: '/leads', icon: Users },
-  { key: 'nav.campaigns', path: '/campaigns', icon: PhoneCall },
-  { key: 'nav.calls', path: '/calls', icon: PhoneForwarded },
-  { key: 'nav.prospects', path: '/prospects', icon: Flame },
-  { key: 'nav.analytics', path: '/analytics', icon: BarChart3 }
+type NavItem = { key: string; path: string; icon: React.ComponentType<{ className?: string }> };
+type NavSection = { code: string; title: string; items: NavItem[] };
+
+// Three interfaces, one terminal grammar: numbered modules down the rail.
+const COMPANY_SECTIONS: NavSection[] = [
+  {
+    code: '01',
+    title: 'DISCOVERY',
+    items: [
+      { key: 'nav.dashboard', path: '/dashboard', icon: LayoutDashboard },
+      { key: 'nav.discover', path: '/discover', icon: Compass }
+    ]
+  },
+  {
+    code: '02',
+    title: 'PIPELINE',
+    items: [
+      { key: 'nav.leads', path: '/leads', icon: Users },
+      { key: 'nav.prospects', path: '/prospects', icon: Flame },
+      { key: 'nav.campaigns', path: '/campaigns', icon: PhoneCall }
+    ]
+  },
+  {
+    code: '03',
+    title: 'TALENT',
+    items: [
+      { key: 'nav.talent', path: '/talent', icon: UserSearch },
+      { key: 'nav.matches', path: '/matches', icon: MessagesSquare },
+      { key: 'nav.meetings', path: '/meetings', icon: CalendarClock }
+    ]
+  },
+  {
+    code: '04',
+    title: 'VOICE ENGINE',
+    items: [
+      { key: 'nav.calls', path: '/calls', icon: PhoneForwarded },
+      { key: 'nav.testCall', path: '/test-call', icon: Headphones }
+    ]
+  },
+  {
+    code: '05',
+    title: 'ANALYTICS',
+    items: [
+      { key: 'nav.analytics', path: '/analytics', icon: BarChart3 },
+      { key: 'nav.integrations', path: '/settings?tab=integrations', icon: Plug }
+    ]
+  },
+  {
+    code: '06',
+    title: 'ADMIN',
+    items: [
+      { key: 'nav.plans', path: '/plans', icon: CreditCard },
+      { key: 'nav.settings', path: '/settings', icon: Settings }
+    ]
+  }
 ];
-const SECONDARY = [
-  { key: 'nav.plans', path: '/plans', icon: CreditCard },
-  { key: 'nav.settings', path: '/settings', icon: Settings }
+
+const INDIVIDUAL_SECTIONS: NavSection[] = [
+  {
+    code: '01',
+    title: 'DISCOVERY',
+    items: [
+      { key: 'nav.dashboard', path: '/dashboard', icon: LayoutDashboard },
+      { key: 'nav.discover', path: '/discover', icon: Compass }
+    ]
+  },
+  {
+    code: '02',
+    title: 'PIPELINE',
+    items: [
+      { key: 'nav.leads', path: '/leads', icon: Briefcase },
+      { key: 'nav.matches', path: '/matches', icon: Building2 },
+      { key: 'nav.meetings', path: '/meetings', icon: CalendarClock }
+    ]
+  },
+  {
+    code: '03',
+    title: 'VOICE ENGINE',
+    items: [
+      { key: 'nav.calls', path: '/calls', icon: PhoneForwarded },
+      { key: 'nav.testCall', path: '/test-call', icon: Headphones }
+    ]
+  },
+  {
+    code: '04',
+    title: 'PROFILE',
+    items: [{ key: 'nav.myProfile', path: '/my-profile', icon: IdCard }]
+  },
+  {
+    code: '05',
+    title: 'ACCOUNT',
+    items: [
+      { key: 'nav.plans', path: '/plans', icon: CreditCard },
+      { key: 'nav.settings', path: '/settings', icon: Settings }
+    ]
+  }
 ];
+
+const ADMIN_SECTIONS: NavSection[] = [
+  {
+    code: '01',
+    title: 'PLATFORM',
+    items: [
+      { key: 'nav.admin.overview', path: '/admin?tab=overview', icon: LayoutDashboard },
+      { key: 'nav.admin.tenants', path: '/admin?tab=tenants', icon: Building2 },
+      { key: 'nav.admin.approvals', path: '/admin?tab=approvals', icon: ShieldCheck },
+      { key: 'nav.admin.fraud', path: '/admin?tab=fraud', icon: Flame },
+      { key: 'nav.admin.audit', path: '/admin?tab=audit', icon: ScrollText }
+    ]
+  },
+  {
+    code: '02',
+    title: 'WORKSPACE',
+    items: [{ key: 'nav.dashboard', path: '/dashboard', icon: LayoutDashboard }]
+  }
+];
+
+const SECTION_TITLES: { match: string; label: string }[] = [
+  { match: '/dashboard', label: 'OVERVIEW' },
+  { match: '/discover', label: 'LEAD_DISCOVERY' },
+  { match: '/leads', label: 'LEAD_MGMT' },
+  { match: '/talent', label: 'TALENT_SEARCH' },
+  { match: '/matches', label: 'CONVERSATIONS' },
+  { match: '/meetings', label: 'MEETINGS' },
+  { match: '/campaigns', label: 'CAMPAIGNS' },
+  { match: '/calls', label: 'VOICE_AGENTS' },
+  { match: '/test-call', label: 'LIVE_CALL_DEMO' },
+  { match: '/prospects', label: 'QUALIFICATION' },
+  { match: '/analytics', label: 'ANALYTICS' },
+  { match: '/my-profile', label: 'MY_PROFILE' },
+  { match: '/settings', label: 'SETTINGS' },
+  { match: '/plans', label: 'BILLING' },
+  { match: '/admin', label: 'ADMIN_CONSOLE' }
+];
+
+const SysClock: React.FC = () => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-ink bg-surface term-label text-text-secondary">
+      SYS.TIME
+      <span className="num-mono text-text-primary">{now.toLocaleTimeString('en-GB')}</span>
+    </span>
+  );
+};
 
 const NotificationBell: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -59,37 +196,37 @@ const NotificationBell: React.FC = () => {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        className="relative w-9 h-9 flex items-center justify-center rounded-xl border border-border-hairline bg-surface hover:bg-canvas"
+        className="relative w-9 h-9 flex items-center justify-center border border-ink bg-surface hover:bg-surface-dim focus-ring"
         aria-label={`${t('nav.notifications')} (${data.unread} unread)`}
       >
         <Bell className="w-4 h-4 text-text-secondary" />
         {data.unread > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-coral text-white flex items-center justify-center">
+          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 text-[10px] font-mono font-bold border border-ink bg-coral text-white flex items-center justify-center">
             {data.unread > 9 ? '9+' : data.unread}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-surface border border-border-hairline rounded-2xl shadow-elevated z-40 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border-hairline">
-            <span className="text-sm font-semibold">{t('nav.notifications')}</span>
+        <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-surface border-[1.5px] border-ink shadow-elevated z-40">
+          <div className="flex items-center justify-between px-4 py-2.5 border-b-[1.5px] border-ink bg-surface-dim">
+            <span className="term-label">{t('nav.notifications')}</span>
             {data.unread > 0 && (
-              <button className="text-xs text-accent hover:underline" onClick={() => api.post('/notifications/read-all').then(load)}>
+              <button className="term-label text-accent hover:underline" onClick={() => api.post('/notifications/read-all').then(load)}>
                 Mark all read
               </button>
             )}
           </div>
-          <div className="max-h-96 overflow-y-auto divide-y divide-border-hairline">
+          <div className="max-h-96 overflow-y-auto divide-y divide-ink/15">
             {data.items.length === 0 && <p className="p-6 text-center text-sm text-text-muted">You're all caught up.</p>}
             {data.items.map((n) => (
               <button
                 key={n.id}
                 onClick={() => openItem(n)}
-                className={clsx('w-full text-left px-4 py-3 hover:bg-canvas', !n.read && 'bg-accent-tint/30')}
+                className={clsx('w-full text-left px-4 py-3 hover:bg-surface-dim', !n.read && 'bg-accent-tint')}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-sm font-medium text-text-primary">{n.title}</span>
-                  <span className="text-[11px] text-text-muted whitespace-nowrap">{timeAgo(n.createdAt)}</span>
+                  <span className="text-sm font-semibold text-text-primary">{n.title}</span>
+                  <span className="term-label text-text-muted whitespace-nowrap">{timeAgo(n.createdAt)}</span>
                 </div>
                 {n.body && <p className="text-xs text-text-secondary mt-0.5 line-clamp-2">{n.body}</p>}
               </button>
@@ -101,8 +238,11 @@ const NotificationBell: React.FC = () => {
   );
 };
 
-export const AppLayout: React.FC = () => {
+export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = 'app' }) => {
   const { user, tenant, validationStatus, logout } = useAuth();
+  const { individual } = usePersona();
+  const admin = variant === 'admin';
+  const sections = admin ? ADMIN_SECTIONS : individual ? INDIVIDUAL_SECTIONS : COMPANY_SECTIONS;
   const { t, lang, setLang } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -111,74 +251,104 @@ export const AppLayout: React.FC = () => {
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
-  const navLink = (item: { key: string; path: string; icon: React.ComponentType<{ className?: string }> }) => {
+  const label = (item: NavItem) =>
+    t(individual && hasTranslation(`${item.key}.individual`) ? `${item.key}.individual` : item.key);
+
+  const navLink = (item: NavItem) => {
     const Icon = item.icon;
+    const [itemPath, itemQuery] = item.path.split('?');
+    const itemTab = new URLSearchParams(itemQuery || '').get('tab');
+    const currentTab = new URLSearchParams(location.search).get('tab');
+    const onPath = location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`);
+    const active = onPath && (!itemTab || itemTab === (currentTab || 'overview'));
     return (
       <NavLink
         key={item.path}
         to={item.path}
-        className={({ isActive }) =>
-          clsx(
-            'flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-colors',
-            isActive ? 'bg-brand text-slate-950 font-bold' : 'text-slate-300 hover:bg-white/5 hover:text-white'
-          )
-        }
+        className={clsx(
+          'flex items-center gap-2.5 px-2.5 py-2 text-[12px] border transition-colors',
+          active
+            ? 'bg-brand text-ink font-bold border-ink'
+            : 'text-slate-300 border-transparent hover:bg-white/5 hover:text-white hover:border-white/20'
+        )}
       >
-        <Icon className="w-4 h-4 shrink-0" />
-        <span className="truncate">{t(item.key)}</span>
+        <Icon className="w-3.5 h-3.5 shrink-0" />
+        <span className="truncate">{label(item)}</span>
       </NavLink>
     );
   };
 
+  const trialDays = tenant?.plan === 'trial' ? daysLeft(tenant.trialEndsAt) : null;
+
   const sidebar = (
     <div className="flex flex-col h-full">
-      <Link to="/dashboard" className="h-16 px-5 flex items-center gap-2.5 border-b border-white/5">
-        <span className="w-8 h-8 rounded-xl bg-brand text-slate-950 font-black flex items-center justify-center">▲</span>
-        <span className="flex flex-col leading-tight">
-          <span className="text-sm font-black text-white tracking-tight">AI Sales Agent</span>
-          <span className="text-[10px] text-slate-400 truncate max-w-[10rem]">{tenant?.name}</span>
+      <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between">
+        <span className="term-label text-brand">V2.4 · RT-VOICE</span>
+        <span className="w-2 h-2 bg-brand" aria-hidden />
+      </div>
+
+      <Link to="/dashboard" className="px-4 py-3.5 border-b border-white/10 block">
+        <span className="block font-display text-lg font-bold tracking-tight text-brand">
+          KHOJ.AI <span className="text-white script-indic">खोज.AI</span>
+        </span>
+        <span className="block term-label text-slate-400 mt-1 leading-relaxed">
+          {admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON'}
         </span>
       </Link>
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {NAV.map(navLink)}
-        <div className="pt-4 mt-4 border-t border-white/5 space-y-1">
-          {SECONDARY.map(navLink)}
-          {user?.role === 'platform_admin' && navLink({ key: 'nav.admin', path: '/admin', icon: ShieldCheck })}
-        </div>
+
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+        {sections.map((section) => (
+          <div key={section.code} className="space-y-1">
+            <p className="term-label text-slate-500 px-2.5 pb-1">
+              ▪ {section.code} // {section.title}
+            </p>
+            {section.items.map(navLink)}
+          </div>
+        ))}
+        {!admin && user?.role === 'platform_admin' && (
+          <div className="space-y-1">
+            <p className="term-label text-slate-500 px-2.5 pb-1">▪ 99 // PLATFORM</p>
+            {navLink({ key: 'nav.admin', path: '/admin', icon: ShieldCheck })}
+          </div>
+        )}
       </nav>
-      <div className="p-3 border-t border-white/5">
-        <div className="flex items-center gap-2.5 px-2 py-2">
-          <span className="w-8 h-8 rounded-full bg-white/10 text-white text-xs font-bold flex items-center justify-center">
-            {user?.name
-              .split(' ')
-              .map((p) => p[0])
-              .join('')
-              .slice(0, 2)
-              .toUpperCase()}
-          </span>
-          <span className="flex-1 min-w-0">
-            <span className="block text-xs font-semibold text-white truncate">{user?.name}</span>
-            <span className="block text-[10px] text-slate-400 truncate">{user?.email}</span>
-          </span>
-          <button onClick={logout} className="p-1.5 text-slate-400 hover:text-white rounded-lg" aria-label={t('common.signOut')} title={t('common.signOut')}>
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
+
+      <div className="m-2.5 border border-white/20 bg-white/5 p-3">
+        <p className="term-label text-brand flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 bg-brand" aria-hidden /> {trialDays !== null ? 'TRIAL ACTIVE' : 'WORKSPACE'}
+        </p>
+        <p className="text-[11px] text-slate-300 mt-1.5 leading-snug">
+          {trialDays !== null ? (
+            <>
+              <strong className="num-mono text-white">{trialDays}</strong> {t('common.trialLeft')}
+            </>
+          ) : (
+            <span className="uppercase font-mono text-[10px] tracking-term text-white">{tenant?.plan} plan</span>
+          )}
+        </p>
+        {trialDays !== null && (
+          <Link
+            to="/plans"
+            className="mt-2.5 block text-center bg-brand text-ink border border-ink font-mono text-[10px] font-bold uppercase tracking-term py-1.5 press shadow-xs"
+          >
+            {t('common.upgrade')}
+          </Link>
+        )}
       </div>
     </div>
   );
 
-  const trialDays = tenant?.plan === 'trial' ? daysLeft(tenant.trialEndsAt) : null;
+  const section = SECTION_TITLES.find((s) => location.pathname.startsWith(s.match))?.label || 'TERMINAL';
 
   return (
     <div className="min-h-screen flex bg-canvas">
-      <aside className="hidden lg:block w-60 shrink-0 bg-darknav h-screen sticky top-0">{sidebar}</aside>
+      <aside className="hidden lg:block w-60 shrink-0 bg-darknav h-screen sticky top-0 border-r-[1.5px] border-ink">{sidebar}</aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute left-0 top-0 bottom-0 w-64 bg-darknav">
-            <button onClick={() => setMobileOpen(false)} className="absolute top-4 right-3 p-1.5 text-slate-300" aria-label="Close menu">
+          <div className="absolute inset-0 bg-ink/60" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute left-0 top-0 bottom-0 w-64 bg-darknav border-r-[1.5px] border-ink">
+            <button onClick={() => setMobileOpen(false)} className="absolute top-2.5 right-3 p-1.5 text-slate-300 z-10" aria-label="Close menu">
               <X className="w-5 h-5" />
             </button>
             {sidebar}
@@ -187,59 +357,80 @@ export const AppLayout: React.FC = () => {
       )}
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-16 bg-surface/95 backdrop-blur border-b border-border-hairline px-4 sm:px-6 flex items-center gap-3 pt-[env(safe-area-inset-top)]">
-          <button onClick={() => setMobileOpen(true)} className="lg:hidden p-2 -ml-2 rounded-lg hover:bg-canvas" aria-label="Open menu">
-            <Menu className="w-5 h-5" />
+        <header className="sticky top-0 z-30 bg-surface border-b-[1.5px] border-ink px-3 sm:px-4 py-2 flex items-center gap-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+          <button onClick={() => setMobileOpen(true)} className="lg:hidden p-2 -ml-1 border border-ink" aria-label="Open menu">
+            <Menu className="w-4 h-4" />
           </button>
+
+          <span className="hidden sm:inline-flex items-center gap-2 term-label text-text-secondary">
+            KHOJ_OS
+            <span className="px-2 py-1 border border-ink bg-surface-dim text-text-primary">{section}</span>
+          </span>
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (query.trim()) navigate(`/leads?q=${encodeURIComponent(query.trim())}`);
             }}
-            className="relative flex-1 max-w-md"
+            className={clsx('relative flex-1 max-w-xs ml-auto sm:ml-4', admin && 'hidden')}
           >
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('common.search')}
-              className="w-full pl-9 pr-3 py-2 text-sm bg-canvas border border-border-hairline rounded-xl focus:outline-none focus:border-accent focus:bg-white"
+              className="w-full pl-8 pr-2 py-1.5 font-mono text-xs bg-surface border border-ink focus:outline-none focus:shadow-xs"
             />
           </form>
-          <div className="flex-1 hidden sm:block" />
-          <select
-            value={lang}
-            onChange={(e) => setLang(e.target.value as UiLanguage)}
-            className="text-xs bg-surface border border-border-hairline rounded-xl px-2 py-2 cursor-pointer"
-            aria-label="Interface language"
-          >
+
+          <div className="hidden lg:flex border border-ink" role="group" aria-label="Interface language">
             {UI_LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.label}
-              </option>
+              <button
+                key={l.code}
+                onClick={() => setLang(l.code as UiLanguage)}
+                aria-pressed={lang === l.code}
+                className={clsx(
+                  'px-2 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-term border-ink',
+                  l.code !== UI_LANGUAGES[0].code && 'border-l',
+                  lang === l.code ? 'bg-accent text-white' : 'bg-surface text-text-secondary hover:bg-surface-dim'
+                )}
+              >
+                {l.code}
+              </button>
             ))}
-          </select>
+          </div>
+
+          <SysClock />
           <NotificationBell />
+
+          <div className="flex items-center border border-ink bg-surface">
+            <span className="w-8 h-8 flex items-center justify-center bg-accent text-white font-mono text-[10px] font-bold">
+              {user?.name
+                .split(' ')
+                .map((p) => p[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase()}
+            </span>
+            <button
+              onClick={logout}
+              className="px-2 py-2 border-l border-ink term-label text-text-secondary hover:bg-surface-dim hover:text-ink flex items-center gap-1.5"
+              title={t('common.signOut')}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('common.signOut')}</span>
+            </button>
+          </div>
         </header>
 
-        {trialDays !== null && (
-          <div className="bg-accent text-white text-xs sm:text-sm px-4 py-2 flex items-center justify-center gap-3">
-            <span>
-              <strong>{trialDays}</strong> {t('common.trialLeft')}
-            </span>
-            <Link to="/plans" className="underline font-semibold">
-              {t('common.upgrade')}
-            </Link>
-          </div>
-        )}
         {validationStatus === 'needs_review' && (
-          <div className="bg-warning-tint text-amber-900 text-xs sm:text-sm px-4 py-2 text-center border-b border-amber-200">
+          <div className="bg-warning-tint text-ink text-xs sm:text-sm px-4 py-2 text-center border-b-[1.5px] border-ink">
             <Building2 className="w-3.5 h-3.5 inline mr-1.5 -mt-0.5" />
             Your offering is being reviewed by our team. Lead discovery works now; AI calling unlocks after approval.
           </div>
         )}
         {validationStatus === 'rejected' && (
-          <div className="bg-coral-tint text-rose-900 text-xs sm:text-sm px-4 py-2 text-center border-b border-rose-200">
+          <div className="bg-coral-tint text-ink text-xs sm:text-sm px-4 py-2 text-center border-b-[1.5px] border-ink">
             Your offering was not approved for AI selling.{' '}
             <Link to="/settings?tab=business" className="underline font-semibold">
               Review details
@@ -247,7 +438,7 @@ export const AppLayout: React.FC = () => {
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-[1400px] mx-auto p-4 sm:p-6 space-y-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+        <main className="flex-1 w-full max-w-[1400px] mx-auto p-3 sm:p-5 space-y-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
           <Outlet />
         </main>
       </div>

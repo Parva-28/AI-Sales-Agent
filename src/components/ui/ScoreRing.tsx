@@ -6,7 +6,7 @@ export interface ScoreRingProps {
   label?: string;
   size?: 'sm' | 'md' | 'lg' | 'hero';
   animate?: boolean;
-  color?: string; // default is #0E7C86
+  color?: string;
   subtitle?: string;
 }
 
@@ -18,7 +18,8 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
   color,
   subtitle
 }) => {
-  const defaultRingColor = score >= 80 ? '#10B981' : score >= 60 ? '#8B5CF6' : score >= 40 ? '#06B6D4' : '#FF6B6B';
+  // Terminal palette: lime for strong, violet for mid, graphite for weak, neon red for poor.
+  const defaultRingColor = score >= 80 ? '#A8CC00' : score >= 60 ? '#6936F5' : score >= 40 ? '#2E323B' : '#FF334B';
   const effectiveColor = color || defaultRingColor;
   const [currentScore, setCurrentScore] = useState(animate ? 0 : score);
 
@@ -36,10 +37,8 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
     const timer = setInterval(() => {
       step++;
       const progress = step / steps;
-      // Ease out quad
       const eased = 1 - (1 - progress) * (1 - progress);
-      const val = Math.round(eased * score);
-      setCurrentScore(val);
+      setCurrentScore(Math.round(eased * score));
 
       if (step >= steps) {
         clearInterval(timer);
@@ -51,10 +50,10 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
   }, [score, animate]);
 
   const config = {
-    sm: { radius: 20, stroke: 4, svgSize: 48, fontSize: 'text-xs', labelSize: 'text-[10px]' },
-    md: { radius: 32, stroke: 5, svgSize: 76, fontSize: 'text-lg', labelSize: 'text-xs' },
-    lg: { radius: 46, stroke: 6, svgSize: 104, fontSize: 'text-2xl', labelSize: 'text-xs' },
-    hero: { radius: 60, stroke: 8, svgSize: 136, fontSize: 'text-3xl', labelSize: 'text-sm' }
+    sm: { radius: 20, stroke: 5, svgSize: 48, fontSize: 'text-xs', labelSize: 'text-[10px]' },
+    md: { radius: 32, stroke: 7, svgSize: 76, fontSize: 'text-lg', labelSize: 'text-xs' },
+    lg: { radius: 46, stroke: 9, svgSize: 104, fontSize: 'text-2xl', labelSize: 'text-xs' },
+    hero: { radius: 60, stroke: 11, svgSize: 136, fontSize: 'text-3xl', labelSize: 'text-sm' }
   }[size];
 
   const circumference = 2 * Math.PI * config.radius;
@@ -64,16 +63,14 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
     <div className="inline-flex flex-col items-center justify-center text-center">
       <div className="relative inline-flex items-center justify-center">
         <svg width={config.svgSize} height={config.svgSize} className="transform -rotate-90">
-          {/* Background Ring */}
           <circle
             cx={config.svgSize / 2}
             cy={config.svgSize / 2}
             r={config.radius}
-            stroke="#EAEFF5"
+            stroke="#EAEAE5"
             strokeWidth={config.stroke}
             fill="transparent"
           />
-          {/* Evidence Value Ring */}
           <circle
             cx={config.svgSize / 2}
             cy={config.svgSize / 2}
@@ -82,19 +79,17 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
             strokeWidth={config.stroke}
             strokeDasharray={circumference}
             strokeDashoffset={offset}
-            strokeLinecap="round"
+            strokeLinecap="butt"
             fill="transparent"
             className="transition-all duration-300 ease-out"
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className={clsx('num-mono font-bold tracking-tight text-text-primary', config.fontSize)}>
-            {currentScore}
-          </span>
-          <span className="text-[10px] text-text-muted font-medium uppercase -mt-0.5">/100</span>
+          <span className={clsx('num-mono font-bold tracking-tight text-text-primary', config.fontSize)}>{currentScore}</span>
+          <span className="term-label text-text-muted -mt-0.5">/100</span>
         </div>
       </div>
-      {label && <span className={clsx('font-semibold text-text-primary mt-1.5', config.labelSize)}>{label}</span>}
+      {label && <span className={clsx('term-label text-text-primary mt-1.5', config.labelSize)}>{label}</span>}
       {subtitle && <span className="text-[11px] text-text-secondary mt-0.5">{subtitle}</span>}
     </div>
   );

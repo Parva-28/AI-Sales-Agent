@@ -34,7 +34,20 @@ const ICP_FIELDS: { key: keyof Icp; label: string; hint: string }[] = [
   { key: 'excluded_industries', label: 'Excluded industries', hint: 'never target' }
 ];
 
-export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: ProfileDraft) => void }> = ({ value, onChange }) => {
+const INDIVIDUAL_ICP_FIELDS: { key: keyof Icp; label: string; hint: string }[] = [
+  { key: 'target_industries', label: 'Client industries', hint: 'who hires you' },
+  { key: 'company_sizes', label: 'Client sizes', hint: 'e.g. startups, 1-10, individuals' },
+  { key: 'locations', label: 'Where you work', hint: 'countries, "Remote" or "Global"' },
+  { key: 'buyer_titles', label: 'Who hires you', hint: 'founder, CTO, hiring manager' },
+  { key: 'keywords', label: 'Keywords clients use', hint: 'terms in project posts' },
+  { key: 'excluded_industries', label: 'Excluded industries', hint: 'never target' }
+];
+
+export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: ProfileDraft) => void; individual?: boolean }> = ({
+  value,
+  onChange,
+  individual = false
+}) => {
   const set = <K extends keyof ProfileDraft>(k: K, v: ProfileDraft[K]) => onChange({ ...value, [k]: v });
   const setService = (i: number, patch: Partial<Service>) =>
     set('services', value.services.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
@@ -43,10 +56,10 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
   return (
     <div className="space-y-5">
       <Card className="space-y-4">
-        <h3 className="text-sm font-semibold">Company</h3>
+        <h3 className="text-sm font-semibold">{individual ? 'Your profile' : 'Company'}</h3>
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <Label>Company name</Label>
+            <Label>{individual ? 'Name or brand' : 'Company name'}</Label>
             <Input value={value.companyName} onChange={(e) => set('companyName', e.target.value)} />
           </div>
           <div>
@@ -54,7 +67,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
             <Input value={value.website} onChange={(e) => set('website', e.target.value)} placeholder="https://" />
           </div>
           <div>
-            <Label>Industry</Label>
+            <Label>{individual ? 'Field / specialism' : 'Industry'}</Label>
             <Input value={value.industry} onChange={(e) => set('industry', e.target.value)} />
           </div>
           <div>
@@ -74,7 +87,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
 
       <Card className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Products & services</h3>
+          <h3 className="text-sm font-semibold">{individual ? 'Skills & services' : 'Products & services'}</h3>
           <Button
             size="sm"
             variant="outline"
@@ -99,15 +112,15 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
               </button>
             </div>
             <Textarea rows={2} value={s.description} placeholder="Short description" onChange={(e) => setService(i, { description: e.target.value })} />
-            <ChipsInput value={s.keywords} onChange={(k) => setService(i, { keywords: k })} placeholder="Keywords buyers use" />
+            <ChipsInput value={s.keywords} onChange={(k) => setService(i, { keywords: k })} placeholder={individual ? 'Skills and titles clients search for' : 'Keywords buyers use'} />
           </div>
         ))}
       </Card>
 
       <Card className="space-y-4">
-        <h3 className="text-sm font-semibold">Ideal customer profile</h3>
+        <h3 className="text-sm font-semibold">{individual ? 'Ideal client' : 'Ideal customer profile'}</h3>
         <div className="grid md:grid-cols-2 gap-4">
-          {ICP_FIELDS.map((f) => (
+          {(individual ? INDIVIDUAL_ICP_FIELDS : ICP_FIELDS).map((f) => (
             <div key={f.key}>
               <Label hint={f.hint}>{f.label}</Label>
               <ChipsInput value={value.icp[f.key] || []} onChange={(v) => set('icp', { ...value.icp, [f.key]: v })} />
@@ -116,7 +129,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
         </div>
         <div>
           <Label hint="how the AI searches public sources">Discovery search phrases</Label>
-          <ChipsInput value={value.searchQueries} onChange={(v) => set('searchQueries', v)} placeholder='e.g. "looking for SharePoint partner"' />
+          <ChipsInput value={value.searchQueries} onChange={(v) => set('searchQueries', v)} placeholder={individual ? 'e.g. "need a freelance React developer"' : 'e.g. "looking for SharePoint partner"'} />
         </div>
       </Card>
 

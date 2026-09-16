@@ -4,52 +4,112 @@
 
 @layer base {
   body {
-    @apply bg-canvas text-text-primary font-sans antialiased selection:bg-brand selection:text-slate-950;
+    @apply bg-canvas text-text-primary font-sans antialiased selection:bg-brand selection:text-ink;
+  }
+
+  /* Structural headers carry the display face everywhere, with no per-screen edits. */
+  h1, h2, h3 {
+    font-family: 'Space Grotesk', Inter, system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  /* Devanagari and Gujarati need more leading so diacritics never clip in dense cells. */
+  :lang(hi), :lang(gu), .script-indic {
+    line-height: 1.6;
+  }
+
+  /* Terminal data grids: sticky uppercase mono headers on a sub-panel ground. */
+  thead th {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 }
 
-/* Custom Sleek Scrollbars */
+/* Square mechanical scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #EAEAE5;
+  border-left: 1px solid #111111;
 }
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
-  border-radius: 9999px;
+  background: #111111;
+  border: 2px solid #EAEAE5;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #2E323B;
 }
 
-/* Numeric Mono Rule utility */
+/* Tabular telemetry numerals */
 .num-mono {
-  font-family: 'IBM Plex Mono', SFMono-Regular, Consolas, monospace;
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', SFMono-Regular, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth Focus Ring */
+/* Uppercase monospaced diagnostic label */
+.term-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Hard focus: an offset block, never a blurred ring */
 .focus-ring {
   outline: none;
 }
 .focus-ring:focus-visible {
-  @apply ring-2 ring-accent ring-offset-2 ring-offset-surface;
+  outline: 2px solid #111111;
+  outline-offset: 2px;
+  box-shadow: 2px 2px 0 0 #6936F5;
+}
+:focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 1px;
 }
 
-/* OnPoint CRM Ambient Glows & Glass */
-.ambient-glow-purple {
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.15) 0%, rgba(245, 247, 250, 0) 70%);
+/* Press physics: the element depresses into the surface and its shadow collapses. */
+.press:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 0 #111111 !important;
 }
 
+/* Structural section marker used before terminal headings */
+.marker::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  background: #6936F5;
+  vertical-align: baseline;
+}
+
+/* Linear impact meter (telemetry gauge) */
+.meter {
+  height: 6px;
+  border: 1px solid #111111;
+  background: #EAEAE5;
+}
+.meter > span {
+  display: block;
+  height: 100%;
+}
+
+/* Ambient glows from the previous theme are flattened to solid panels. */
+.ambient-glow-purple,
 .ambient-glow-lime {
-  background: radial-gradient(circle, rgba(206, 245, 0, 0.18) 0%, rgba(245, 247, 250, 0) 70%);
+  background: transparent;
 }
 
-/* OnPoint CRM segmented pill button active states */
 .pill-tab-active {
-  @apply bg-brand text-slate-950 font-bold shadow-xs;
+  @apply bg-brand text-ink font-bold;
 }
 
 /* Recording-friendly type sizes, scoped to the optional presentation view. */
@@ -58,21 +118,5 @@
   line-height: 1.5;
 }
 .presentation-mode main .text-sm {
-  font-size: 1rem;
-  line-height: 1.6;
-}
-.presentation-mode main :is(h1, h2).text-base {
-  font-size: 1.5rem;
-  line-height: 1.35;
-}
-.presentation-mode main .demo-caption {
-  font-size: 1.25rem;
-  line-height: 1.6;
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+  font-size: 0.9375rem;
 }

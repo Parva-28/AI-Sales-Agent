@@ -10,6 +10,7 @@ import { ProfileEditor, toDraft, type ProfileDraft } from '../components/shared/
 import { ValidationCard } from '../components/shared/ValidationCard';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePersona } from '../lib/persona';
 import type { BusinessProfile, Tenant } from '../lib/types';
 
 const ANALYZE_STEPS = [
@@ -20,9 +21,19 @@ const ANALYZE_STEPS = [
   'Preparing call FAQs and validating your offering…'
 ];
 
+const INDIVIDUAL_STEPS = [
+  'Reading your profile, CV and portfolio…',
+  'Identifying your skills and services…',
+  'Working out who hires people like you…',
+  'Writing search phrases clients use…',
+  'Preparing FAQs and validating your offering…'
+];
+
 export const OnboardingPage: React.FC = () => {
   const navigate = useNavigate();
   const { tenant, refresh, setTenant, logout } = useAuth();
+  const { individual } = usePersona();
+  const steps = individual ? INDIVIDUAL_STEPS : ANALYZE_STEPS;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
@@ -123,7 +134,7 @@ export const OnboardingPage: React.FC = () => {
         </div>
         <div className="flex items-center gap-4">
           <ol className="hidden sm:flex items-center gap-2 text-xs">
-            {['Your business', 'Review', 'Products'].map((label, i) => (
+            {[individual ? 'Your profile' : 'Your business', 'Review', 'Products'].map((label, i) => (
               <li
                 key={label}
                 className={clsx(
@@ -147,34 +158,39 @@ export const OnboardingPage: React.FC = () => {
         {step === 1 && (
           <form onSubmit={analyze} className="space-y-6">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">Teach the AI about your business</h1>
+              <h1 className="text-2xl font-bold tracking-tight">{individual ? 'Teach the AI about your work' : 'Teach the AI about your business'}</h1>
               <p className="text-sm text-text-secondary mt-1">
-                Share your website, a short description, or documents (brochures, service decks, price lists). The AI works out what you sell,
-                who buys it and where they post their requirements.
+                {individual
+                  ? 'Share your portfolio or personal website, a short description of what you do, or your CV. The AI works out your skills, who hires people like you, and where clients post projects, contracts and roles.'
+                  : 'Share your website, a short description, or documents (brochures, service decks, price lists). The AI works out what you sell, who buys it and where they post their requirements.'}
               </p>
             </div>
             <Card className="space-y-5">
               <div>
                 <Label htmlFor="website">
                   <Globe className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
-                  Company website
+                  {individual ? 'Portfolio or personal website' : 'Company website'}
                 </Label>
-                <Input id="website" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://yourcompany.com" />
+                <Input id="website" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={individual ? 'https://yourportfolio.com' : 'https://yourcompany.com'} />
               </div>
               <div>
                 <Label htmlFor="desc" hint="optional if you give a website">
-                  Describe your products / services
+                  {individual ? 'Describe your skills and services' : 'Describe your products / services'}
                 </Label>
                 <Textarea
                   id="desc"
                   rows={5}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. We are an IT company specialising in Microsoft 365 and SharePoint: migrations, intranets, Power Automate workflows, for mid-size companies in India and the UK."
+                  placeholder={
+                    individual
+                      ? "e.g. Freelance Power BI and SQL developer with 6 years' experience. I build dashboards and data models for startups and SMEs, remote, 20 hours a week. You can paste your LinkedIn About and Experience sections here."
+                      : 'e.g. We are an IT company specialising in Microsoft 365 and SharePoint: migrations, intranets, Power Automate workflows, for mid-size companies in India and the UK.'
+                  }
                 />
               </div>
               <div>
-                <Label hint="PDF, DOCX, TXT, CSV, XLSX · up to 5 files, 10 MB each">Business documents</Label>
+                <Label hint="PDF, DOCX, TXT, CSV, XLSX · up to 5 files, 10 MB each">{individual ? 'CV, portfolio or service sheet' : 'Business documents'}</Label>
                 <input
                   ref={fileRef}
                   type="file"
@@ -210,7 +226,7 @@ export const OnboardingPage: React.FC = () => {
             </Card>
             {busy && (
               <InfoBanner icon={<Sparkles className="w-4 h-4 animate-pulse" />}>
-                <strong>{ANALYZE_STEPS[progress]}</strong> This usually takes 20–40 seconds.
+                <strong>{steps[progress]}</strong> This usually takes 20–40 seconds.
               </InfoBanner>
             )}
             <div className="flex justify-between">
@@ -228,7 +244,7 @@ export const OnboardingPage: React.FC = () => {
                 disabled={!website.trim() && !description.trim() && files.length === 0}
                 leftIcon={<Sparkles className="w-4 h-4" />}
               >
-                Analyze my business
+                {individual ? 'Analyze my profile' : 'Analyze my business'}
               </Button>
             </div>
           </form>
@@ -251,7 +267,7 @@ export const OnboardingPage: React.FC = () => {
                   .join(' · ')}
               </p>
             )}
-            <ProfileEditor value={draft} onChange={setDraft} />
+            <ProfileEditor value={draft} onChange={setDraft} individual={individual} />
             <div className="flex justify-between sticky bottom-0 py-4 bg-canvas/95 backdrop-blur">
               <Button variant="ghost" onClick={() => setStep(1)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
                 Re-analyze
@@ -275,13 +291,17 @@ export const OnboardingPage: React.FC = () => {
                   key: 'leadGen' as const,
                   icon: Compass,
                   title: 'Lead Generation',
-                  body: 'Continuously discover public requirements, enrich and qualify prospects with source links.'
+                  body: individual
+                    ? 'Find freelance projects, contract and remote roles, tenders and requests that match your skills, each with its source link.'
+                    : 'Continuously discover public requirements, enrich and qualify prospects with source links.'
                 },
                 {
                   key: 'calling' as const,
                   icon: PhoneCall,
                   title: 'AI Calling',
-                  body: 'Multilingual AI voice agent calls your leads (or your uploaded list), qualifies them and books follow-ups.'
+                  body: individual
+                    ? 'A multilingual AI voice agent calls your own client list, qualifies interest and books calls for you.'
+                    : 'Multilingual AI voice agent calls your leads (or your uploaded list), qualifies them and books follow-ups.'
                 }
               ].map((p) => (
                 <button

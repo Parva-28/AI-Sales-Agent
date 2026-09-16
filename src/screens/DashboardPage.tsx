@@ -128,13 +128,13 @@ export const DashboardPage: React.FC = () => {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={overview.series} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EAEFF5" />
+                <CartesianGrid strokeDasharray="2 4" stroke="#D6D6CE" />
                 <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} tick={{ fontSize: 11 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Area type="monotone" dataKey="leads" name="Leads" stroke="#8B5CF6" fill="#8B5CF6" fillOpacity={0.15} />
-                <Area type="monotone" dataKey="calls" name="Calls" stroke="#06B6D4" fill="#06B6D4" fillOpacity={0.15} />
-                <Area type="monotone" dataKey="interested" name="Hot" stroke="#10B981" fill="#10B981" fillOpacity={0.2} />
+                <Area type="monotone" dataKey="leads" name="Leads" stroke="#6936F5" fill="#6936F5" fillOpacity={0.18} />
+                <Area type="monotone" dataKey="calls" name="Calls" stroke="#2E323B" fill="#2E323B" fillOpacity={0.12} />
+                <Area type="monotone" dataKey="interested" name="Hot" stroke="#A8CC00" fill="#D4FF32" fillOpacity={0.3} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

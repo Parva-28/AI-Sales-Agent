@@ -40,7 +40,7 @@ export const RegisterPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-2">
           {[
             { id: 'business', label: 'Business', icon: Building2, hint: 'Team workspace' },
-            { id: 'individual', label: 'Individual', icon: User, hint: 'Consultant / freelancer' }
+            { id: 'individual', label: 'Individual', icon: User, hint: 'Freelancer / consultant' }
           ].map((opt) => (
             <button
               key={opt.id}
@@ -62,8 +62,10 @@ export const RegisterPage: React.FC = () => {
           <Input id="name" required autoComplete="name" value={form.name} onChange={set('name')} />
         </div>
         <div>
-          <Label htmlFor="company">{form.accountType === 'business' ? 'Company name' : 'Business / brand name'}</Label>
-          <Input id="company" required value={form.companyName} onChange={set('companyName')} />
+          <Label htmlFor="company" hint={form.accountType === 'business' ? undefined : 'optional — defaults to your name'}>
+            {form.accountType === 'business' ? 'Company name' : 'Brand name'}
+          </Label>
+          <Input id="company" required={form.accountType === 'business'} value={form.companyName} onChange={set('companyName')} />
         </div>
         <div>
           <Label htmlFor="email">Work email</Label>

@@ -4,6 +4,8 @@ An end-to-end AI sales platform. It **understands a business** from its website 
 
 One React codebase runs on **Web, Android and iOS** (Capacitor native shells) against a multi-tenant FastAPI backend. Every lead, call and metric in the product is real. There is no seeded data and no simulated flow.
 
+It works for two kinds of seller. **Businesses** get a team workspace that finds B2B prospects for their company. **Individuals** (freelancers and consultants) get the same pipeline tuned to their own skills: it finds freelance projects, contract and remote roles, tenders and requests they can win.
+
 > Built for the Futurrizon Technologies hackathon. Demo submission deadline: **20 September 2026**.
 
 ---
@@ -45,6 +47,7 @@ One React codebase runs on **Web, Android and iOS** (Capacitor native shells) ag
 | AI business understanding (website crawl + documents) | ✅ Working. Verified at 90% confidence on the sample brochure |
 | Offering validation + admin approval queue | ✅ Working |
 | Lead discovery from public sources | ✅ Working with no extra keys. A verified run produced 7 real leads with source links, including an EU tender |
+| Individual accounts (freelancers / consultants) | ✅ Working. Verified live: from a three-sentence skills description the AI approved the profile (90% confidence), and one discovery run found 20 opportunities (11 freelance projects, 9 jobs) with a top fit of 84 |
 | Explainable scoring and qualification | ✅ Working |
 | CSV / XLSX import with mapping, dedupe, validation | ✅ Working (sample: 2 created, 1 duplicate, 1 invalid) |
 | Browser test call → transcript → AI analysis | ✅ Working. Correctly classified a prospect as 🔥 hot, with BANT and a follow-up email |
@@ -66,8 +69,8 @@ One React codebase runs on **Web, Android and iOS** (Capacitor native shells) ag
 
 | # | Journey step | Implementation |
 |---|---|---|
-| 1 | Register and start a free trial | `POST /auth/register` creates a workspace on a 14-day trial with quotas. Individual and business accounts. JWT auth. |
-| 2 | Provide website, details, documents, products | Onboarding: same-domain website crawl (about/services/product pages), document upload (PDF, DOCX, TXT, MD, CSV, XLSX), free-text description → `POST /business/analyze` |
+| 1 | Register and start a free trial | `POST /auth/register` creates a workspace on a 14-day trial with quotas. Business accounts (team workspace) or individual accounts (freelancer / consultant; brand name optional). JWT auth. |
+| 2 | Provide website, details, documents, products | Onboarding: same-domain website crawl (about/services/product pages), document upload (PDF, DOCX, TXT, MD, CSV, XLSX), free-text description → `POST /business/analyze`. Individuals give a portfolio site, a CV or a description of their skills. |
 | 3 | AI researches the business and where its customers post | The LLM extracts services, value propositions, ICP, buyer-intent search phrases and call FAQs. Everything is editable. |
 | 4 | Subscribe to Lead Generation, AI Calling, or both | `PUT /business/products`, plus plans and billing (Stripe Checkout when configured) |
 | 5 | Own calling infrastructure or built-in | Platform Twilio, or the workspace's own Twilio account (verified with Twilio, stored Fernet-encrypted) → Settings → Calling |
@@ -87,6 +90,14 @@ One React codebase runs on **Web, Android and iOS** (Capacitor native shells) ag
 - Crawls up to 6 same-domain pages of the company website, plus up to 5 uploaded documents (10 MB each).
 - Extracts services, value propositions, ideal customer profile, FAQs and buyer-intent search phrases.
 - Scores how suitable the offering is for AI selling and routes unclear cases to a human admin.
+
+**Individual accounts (freelancers and consultants)**
+- Onboarding reads a portfolio, CV or skills description instead of a company website.
+- The AI writes search phrases the way a client hiring a freelancer would ("need a freelance React developer").
+- Qualification treats freelance projects, contract and remote roles, and small tenders as strong opportunities, and rejects needs too large for one person.
+- The outreach brief becomes a first-person pitch or proposal, and the call agent says the person will follow up themselves.
+- Every discovered opportunity is labelled by type (tender, freelance project, job / contract role, public post), and the Leads list filters by type.
+- Screens say Opportunities, Find Opportunities and Interested Clients; the Team tab is hidden.
 
 **Lead generation**
 - 11 discovery connectors (6 need no key). See [Lead discovery](#9-lead-discovery).
@@ -370,6 +381,8 @@ Fit labels: **Excellent** ≥ 85 · **Strong** ≥ 70 · **Moderate** ≥ 50 · 
 Lead origins: `discovered`, `imported`, `manual`, `crm`.
 Lead statuses: `new`, `reviewed`, `in_campaign`, `contacted`, `callback`, `interested`, `not_interested`, `handed_off`, `do_not_call`.
 
+**Opportunity type** — every discovered lead is labelled from the source it came from: `tender` (TED, UK Contracts Finder, SAM.gov), `project` (Freelancer.com), `job` (Remotive, Jobicy) or `post` (Hacker News, Reddit, LinkedIn, X, web). It appears as `opportunityType` in the API, as a badge in the app, and as the `oppType` filter on `GET /leads` and `GET /leads/export.csv`. Imported and manual leads have no type.
+
 ---
 
 ## 11. AI voice calling
@@ -460,6 +473,8 @@ A campaign will not launch without working telephony and an approved offering.
 - `owner` — full control of the workspace: billing, team, telephony, integrations.
 - `member` — works leads, campaigns and calls.
 - `platform_admin` — everything above plus the Platform Admin console. Granted to emails in `PLATFORM_ADMIN_EMAILS`.
+
+Individual accounts are single-person workspaces, so the Team tab is hidden.
 
 **Notifications** (bell in the app, polled every 30 seconds): `validation.approved`, `validation.rejected`, `validation.pending`, `admin.review_required`, `discovery.completed`, `prospect.hot`, `call.callback`, `campaign.started`, `campaign.paused`, `campaign.completed`, `quota.leads`, `billing.upgraded`, `account.status`.
 
@@ -565,7 +580,7 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 | Auth | `POST /auth/register` · `POST /auth/login` · `GET /auth/me` |
 | Business | `GET /business/profile` · `POST /business/analyze` · `PUT /business/profile` · `POST /business/request-review` · `PUT /business/products` |
 | Discovery | `GET /discovery/sources` · `POST /discovery/run` · `GET /discovery/runs` · `GET /discovery/runs/{id}` |
-| Leads | `GET /leads` · `POST /leads` · `GET /leads/export.csv` · `POST /leads/import/preview` · `POST /leads/import` · `GET/PATCH/DELETE /leads/{id}` · `POST /leads/bulk` · `POST /leads/{id}/rescore` · `POST /leads/{id}/approach` · `POST /leads/{id}/enrich` |
+| Leads | `GET /leads` (filters `q`, `status`, `origin`, `source`, `oppType`, `minFit`, `hot`, `hasPhone`, `runId`, `sort`) · `POST /leads` · `GET /leads/export.csv` · `POST /leads/import/preview` · `POST /leads/import` · `GET/PATCH/DELETE /leads/{id}` · `POST /leads/bulk` · `POST /leads/{id}/rescore` · `POST /leads/{id}/approach` · `POST /leads/{id}/enrich` |
 | Campaigns | `GET /campaigns` · `POST /campaigns` · `GET/PATCH/DELETE /campaigns/{id}` · `POST /campaigns/{id}/leads` · `DELETE /campaigns/{id}/leads/{lead_id}` · `POST /campaigns/{id}/launch` · `/pause` · `/resume` · `/repeat` |
 | Calls | `GET /calls/languages` · `GET /calls` · `GET /calls/{id}` · `GET /calls/{id}/recording` · `POST /calls/{id}/analyze` · `POST /calls/dial` |
 | Browser calls | `GET /voice/status` · `POST /voice/sessions` · `POST /voice/sessions/{id}/turn` · `POST /voice/sessions/{id}/end` |
@@ -620,7 +635,7 @@ All timestamps are timezone-aware UTC, including on SQLite. Tables are created o
 | `/settings` | Tabs: Business profile · Calling · CRM & integrations · Team · Do-Not-Call · Account |
 | `/admin` | Platform Admin console (platform admins only) |
 
-Every screen is lazy-loaded (initial bundle about 79 KB gzipped) and works at phone width. The interface is available in English, Hindi and Spanish.
+Every screen is lazy-loaded (initial bundle about 79 KB gzipped) and works at phone width. The interface is available in English, Hindi and Spanish. For individual accounts the wording adapts: Leads become Opportunities, Discover becomes Find Opportunities, Interested Prospects become Interested Clients, and onboarding and the profile editor ask about skills and clients instead of a company.
 
 Scripts: `npm run dev` · `npm run build` (typecheck + production build) · `npm run preview` · `npm run lint` (oxlint).
 
@@ -674,7 +689,7 @@ cd backend && .venv/Scripts/python -c "import app.main"
 
 Backend flows are exercised in-process with `httpx.ASGITransport`, using a scratch SQLite `DATABASE_URL` and `RUN_SCHEDULER=false`. A passing typecheck doesn't prove an LLM-backed flow works; run those against a real key.
 
-Verified end to end in a real browser: registration → business analysis (approved, 90% confidence) → live discovery (7 real leads with source links) → CSV import (2 created, 1 duplicate, 1 invalid) → browser test call classified hot, with BANT and a follow-up email → campaign correctly excluding the interested prospect and refusing to launch without telephony → analytics, prospects and admin views → mobile layout at 390 px. Integrations: webhook rejects `http` and private addresses and delivered a signed test event; a bad HubSpot token is rejected; the public API creates, deduplicates and lists leads.
+Verified end to end in a real browser: registration → business analysis (approved, 90% confidence) → live discovery (7 real leads with source links) → CSV import (2 created, 1 duplicate, 1 invalid) → browser test call classified hot, with BANT and a follow-up email → campaign correctly excluding the interested prospect and refusing to launch without telephony → analytics, prospects and admin views → mobile layout at 390 px. Integrations: webhook rejects `http` and private addresses and delivered a signed test event; a bad HubSpot token is rejected; the public API creates, deduplicates and lists leads. Individual accounts: a freelancer registered without a brand name was analyzed from a skills description (approved, 90%); one discovery run returned 20 typed opportunities; the `oppType` filter returned only matching types; and the outreach approach came back as a first-person pitch.
 
 ---
 

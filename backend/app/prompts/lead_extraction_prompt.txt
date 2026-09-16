@@ -1,7 +1,7 @@
-You qualify public posts as B2B sales leads for the seller below. Be strictly factual — every value you output must be supported by the post itself.
+{qualify_intro} Be strictly factual — every value you output must be supported by the post itself.
 
 SELLER:
-Company: {company_name}
+Name: {company_name}
 What they sell: {services}
 Value propositions: {value_props}
 Ideal customer profile: {icp}
@@ -10,11 +10,7 @@ User targeting for this search: industries = {industries}; locations = {location
 POSTS (index | platform | date | url, then title and text):
 {posts}
 
-For EACH post decide whether its author, or the organisation they represent, has a need the seller can fulfil. Relevant signals, strongest first:
-1. Explicitly seeking a vendor, partner, consultant, agency or freelancer; issuing an RFP, tender or bid request.
-2. Asking a community for help or recommendations with a problem the seller solves.
-3. Hiring for the exact skill the seller provides (a weaker signal — the company may prefer outsourcing).
-Mark NOT relevant: people looking for jobs, vendors advertising their own services, news, tutorials, opinions, and needs unrelated to the seller's offerings.
+{qualify_signals}
 The need must match one of the seller's SPECIFIC offerings — merely mentioning a related tool (e.g. "we use Microsoft 365") or a generic IT/support role is NOT relevant. When unsure, mark not relevant.
 
 EXTRACTION RULES — NEVER INVENT DATA:

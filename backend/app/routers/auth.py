@@ -24,7 +24,7 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    company_name: str = Field(min_length=2, max_length=200, alias="companyName")
+    company_name: str = Field(default="", max_length=200, alias="companyName")
     account_type: str = Field(default="business", alias="accountType", pattern="^(individual|business)$")
 
     model_config = {"populate_by_name": True}
@@ -45,6 +45,12 @@ async def register(body: RegisterRequest, request: Request, db: AsyncSession = D
     if (await db.execute(select(User.id).where(User.email == email))).first():
         raise HTTPException(409, "An account with this email already exists")
 
+    workspace_name = body.company_name.strip()
+    if len(workspace_name) < 2:
+        if body.account_type != "individual":
+            raise HTTPException(422, "Company name is required for business accounts.")
+        workspace_name = body.name.strip()  # individuals without a brand sell under their own name
+
     ip = client_ip(request)
     flags = await check_signup(db, email, ip)
     if any(f.severity == "high" for f in flags):
@@ -52,7 +58,7 @@ async def register(body: RegisterRequest, request: Request, db: AsyncSession = D
         raise HTTPException(403, "Signup could not be completed. Please use a business email or contact support.")
 
     tenant = Tenant(
-        name=body.company_name.strip(),
+        name=workspace_name,
         account_type=body.account_type,
         plan="trial",
         trial_ends_at=utcnow() + timedelta(days=settings.trial_days),

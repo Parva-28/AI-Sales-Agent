@@ -9,6 +9,8 @@ from app.models.db_models import (
     AuditLog, BusinessProfile, Call, Campaign, CampaignLead, DiscoveryRun, FraudFlag, Lead,
     Notification, Tenant, User,
 )
+from app.models.db_models import AgentSession, Match, Meeting, TalentProfile
+from app.services.persona import opportunity_type
 
 
 def iso(dt: Optional[datetime]) -> Optional[str]:
@@ -91,6 +93,7 @@ def lead_out(l: Lead) -> dict[str, Any]:
         "linkedinUrl": l.linkedin_url,
         "preferredLanguage": l.preferred_language,
         "sourcePlatform": l.source_platform,
+        "opportunityType": opportunity_type(l.source_platform, l.origin),
         "sourceUrl": l.source_url,
         "sourcePostedAt": iso(l.source_posted_at),
         "requirementTitle": l.requirement_title,
@@ -257,4 +260,130 @@ def fraud_out(f: FraudFlag) -> dict[str, Any]:
         "detail": f.detail,
         "resolved": f.resolved,
         "createdAt": iso(f.created_at),
+    }
+
+
+# ───────────────────────── Talent marketplace ─────────────────────────
+
+
+def talent_out(t: TalentProfile) -> dict[str, Any]:
+    """The individual's own view of their profile."""
+    return {
+        "id": t.id,
+        "headline": t.headline,
+        "summary": t.summary,
+        "skills": t.skills or [],
+        "roleTitles": t.role_titles or [],
+        "yearsExperience": t.years_experience,
+        "seniority": t.seniority,
+        "engagement": t.engagement or [],
+        "availability": t.availability,
+        "hoursPerWeek": t.hours_per_week,
+        "noticePeriod": t.notice_period,
+        "rateExpectation": t.rate_expectation,
+        "locations": t.locations or [],
+        "remoteOk": t.remote_ok,
+        "languages": t.languages or [],
+        "timezone": t.timezone,
+        "portfolioUrl": t.portfolio_url,
+        "agentName": t.agent_name,
+        "hasResumeContext": bool(t.resume_context),
+        "published": t.published,
+        "publishedAt": iso(t.published_at),
+        "updatedAt": iso(t.updated_at),
+    }
+
+
+def talent_card_out(t: TalentProfile, name: str, fit: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """What a company sees. Contact details are never included — they talk to the agent first."""
+    return {
+        "talentTenantId": t.tenant_id,
+        "name": name,
+        "headline": t.headline,
+        "summary": t.summary,
+        "skills": t.skills or [],
+        "roleTitles": t.role_titles or [],
+        "yearsExperience": t.years_experience,
+        "seniority": t.seniority,
+        "engagement": t.engagement or [],
+        "availability": t.availability,
+        "hoursPerWeek": t.hours_per_week,
+        "noticePeriod": t.notice_period,
+        "rateExpectation": t.rate_expectation,
+        "locations": t.locations or [],
+        "remoteOk": t.remote_ok,
+        "languages": t.languages or [],
+        "portfolioUrl": t.portfolio_url,
+        "agentName": t.agent_name,
+        "fit": fit,
+    }
+
+
+def agent_session_out(s: AgentSession, include_transcript: bool = True) -> dict[str, Any]:
+    data = {
+        "id": s.id,
+        "matchId": s.match_id,
+        "language": s.language,
+        "status": s.status,
+        "turnCount": s.turn_count,
+        "outcome": s.outcome,
+        "summary": s.summary,
+        "questionsAsked": s.questions_asked or [],
+        "openPoints": s.open_points or [],
+        "nextStep": s.next_step,
+        "startedAt": iso(s.started_at),
+        "endedAt": iso(s.ended_at),
+        "durationSeconds": s.duration_seconds,
+    }
+    if include_transcript:
+        data["transcript"] = s.transcript or []
+    return data
+
+
+def meeting_out(m: Meeting) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "matchId": m.match_id,
+        "companyTenantId": m.company_tenant_id,
+        "talentTenantId": m.talent_tenant_id,
+        "proposedBy": m.proposed_by,
+        "title": m.title,
+        "agenda": m.agenda,
+        "startAt": iso(m.start_at),
+        "durationMinutes": m.duration_minutes,
+        "timezone": m.timezone,
+        "joinUrl": m.join_url,
+        "status": m.status,
+        "decidedAt": iso(m.decided_at),
+        "createdAt": iso(m.created_at),
+    }
+
+
+def match_out(m: Match, *, talent_name: str = "", company_name: str = "", talent: Optional[TalentProfile] = None,
+              meetings: Optional[list[Meeting]] = None, sessions: Optional[list[AgentSession]] = None) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "companyTenantId": m.company_tenant_id,
+        "talentTenantId": m.talent_tenant_id,
+        "companyName": company_name,
+        "talentName": talent_name,
+        "createdBy": m.created_by,
+        "roleTitle": m.role_title,
+        "roleDescription": m.role_description,
+        "fit": {
+            "total": m.fit_total,
+            "skills": m.fit_skills,
+            "experience": m.fit_experience,
+            "availability": m.fit_availability,
+            "reasoning": m.fit_reasoning,
+        },
+        "evidence": m.evidence or [],
+        "gaps": m.gaps or [],
+        "status": m.status,
+        "companyInterest": m.company_interest,
+        "talent": talent_card_out(talent, talent_name) if talent else None,
+        "meetings": [meeting_out(x) for x in (meetings or [])],
+        "sessions": [agent_session_out(s, include_transcript=False) for s in (sessions or [])],
+        "createdAt": iso(m.created_at),
+        "updatedAt": iso(m.updated_at),
     }

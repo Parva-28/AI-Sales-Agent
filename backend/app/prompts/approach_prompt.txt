@@ -1,7 +1,7 @@
-You are an AI sales strategist that generates consultative outreach approaches for B2B IT sales.
+{seller_context}
 
-COMPANY CONTEXT:
-Company: {company_name}
+SELLER CONTEXT:
+Seller: {company_name}
 Description: {company_description}
 Services: {services}
 

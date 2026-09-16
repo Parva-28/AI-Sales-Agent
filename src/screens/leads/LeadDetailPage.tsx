@@ -15,6 +15,7 @@ import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { LanguageSelect } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { OPPORTUNITY_LABELS } from '../../lib/persona';
 import type { Call, Lead } from '../../lib/types';
 import { fmtDate, fmtDateTime, fmtDuration, hostname, titleCase } from '../../lib/format';
 
@@ -149,6 +150,7 @@ export const LeadDetailPage: React.FC = () => {
               </Badge>
             )}
             <StatusBadge status={lead.status} />
+            {lead.opportunityType && <Badge variant="evidence">{OPPORTUNITY_LABELS[lead.opportunityType]}</Badge>}
           </div>
           <p className="text-sm text-text-secondary mt-1">{[lead.title, lead.companyName, lead.location].filter(Boolean).join(' · ') || lead.sourcePlatform}</p>
         </div>

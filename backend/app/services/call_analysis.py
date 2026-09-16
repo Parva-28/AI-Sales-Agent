@@ -55,7 +55,7 @@ async def analyze_call(db: AsyncSession, call: Call) -> Call:
         f"{ctx.agent_name if t.get('speaker') == 'agent' else 'Prospect'}: {t.get('text', '')}" for t in call.transcript
     )
     prompt = gemini_service.load_prompt("call_analysis_prompt.txt").format(
-        agent_name=ctx.agent_name, company_name=ctx.company_name, services=ctx.services,
+        agent_name=ctx.agent_name, company_name=ctx.company_name, signoff=ctx.signoff, services=ctx.services,
         prospect=ctx.prospect_name or "Prospect", prospect_company=ctx.prospect_company, requirement=ctx.requirement,
         agent_outcome=call.agent_outcome or "none", transcript=transcript[:12000],
     )
