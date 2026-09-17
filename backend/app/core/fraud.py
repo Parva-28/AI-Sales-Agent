@@ -8,6 +8,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.db_models import Call, FraudFlag, User, utcnow
 
 DISPOSABLE_EMAIL_DOMAINS = {
@@ -16,7 +17,8 @@ DISPOSABLE_EMAIL_DOMAINS = {
     "maildrop.cc", "throwawaymail.com", "fakeinbox.com", "mintemail.com", "emailondeck.com",
 }
 
-MAX_SIGNUPS_PER_IP_PER_DAY = 3
+# Local development and automated tests all come from the loopback address.
+LOOPBACK_IPS = {"127.0.0.1", "::1", "localhost"}
 MAX_CALLS_PER_TENANT_PER_HOUR = 120
 
 
@@ -33,13 +35,18 @@ async def check_signup(db: AsyncSession, email: str, ip: str) -> list[FraudFlag]
     if domain in DISPOSABLE_EMAIL_DOMAINS:
         flags.append(_flag(db, "disposable_email", "high", f"Signup attempt with disposable email domain {domain}"))
 
-    if ip:
+    # A shared office, campus or event network puts many legitimate people behind one
+    # address, so volume alone is recorded rather than blocked until it looks like abuse.
+    if ip and ip not in LOOPBACK_IPS:
         since = utcnow() - timedelta(days=1)
         count = (
             await db.execute(select(func.count(User.id)).where(User.signup_ip == ip, User.created_at >= since))
         ).scalar_one()
-        if count >= MAX_SIGNUPS_PER_IP_PER_DAY:
+        if count >= settings.signup_block_per_ip_per_day:
             flags.append(_flag(db, "signup_velocity", "high", f"{count} signups from IP {ip} in the last 24h"))
+        elif count >= settings.signup_alert_per_ip_per_day:
+            flags.append(_flag(db, "signup_velocity", "medium",
+                               f"{count} signups from IP {ip} in the last 24h — allowed, likely a shared network"))
     return flags
 
 

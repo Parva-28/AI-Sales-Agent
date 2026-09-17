@@ -38,6 +38,7 @@ _ANALYSIS_NOTES = {
     "individual": """
 NOTES FOR AN INDIVIDUAL PROFESSIONAL:
 - "company_name" is the person's professional brand, or their own name if they have no brand.
+- "industry" is their one-line professional headline, shaped as "<role> — <key tools>, <N> years" (e.g. "Freelance React & Node developer — TypeScript, AWS, 6 years"). Never a bare category like "Software Development" or "IT Services"; name the actual role and stack from the CV.
 - "services" are the services the person personally delivers. Keywords are mostly the specific skills, tools and technologies clients name in their posts (e.g. "React", "Next.js", "Power BI"), plus one or two job titles (e.g. "React developer").
 - The ICP describes their clients: startups, small and mid-size businesses, agencies, enterprises or private individuals. Use company sizes such as "1-10" or "individuals" where relevant. buyer_titles are the people who hire freelancers (founder, CTO, hiring manager, project manager).
 - Search queries must read like a client looking to hire, e.g. "looking for a freelance React developer", "need a Power BI consultant for 3 months", "contract SharePoint developer remote", "hiring part-time data analyst". Mix freelance-marketplace, contract-role and forum phrasing.

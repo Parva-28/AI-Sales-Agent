@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import audit, notify, record_usage
@@ -262,7 +262,13 @@ async def search_talent(
 
     cards = [talent_card_out(t, await _owner_name(db, t.tenant_id), scores.get(t.id)) for t in rows[:30]]
     cards.sort(key=lambda c: (c["fit"] or {}).get("total", -1), reverse=True)
-    return {"items": cards, "total": len(cards), "ranked": bool(scores)}
+    # The pool size tells a company whether "no results" means an empty market or
+    # filters that are too narrow.
+    pool = (await db.execute(
+        select(func.count(TalentProfile.id)).where(TalentProfile.published.is_(True),
+                                                   TalentProfile.availability != "unavailable")
+    )).scalar_one()
+    return {"items": cards, "total": len(cards), "ranked": bool(scores), "poolSize": int(pool)}
 
 
 class MatchCreate(BaseModel):
