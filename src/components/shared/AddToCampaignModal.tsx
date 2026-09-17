@@ -46,7 +46,7 @@ export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; on
     <Modal isOpen={open} onClose={onClose} title="Add to campaign" subtitle={`${leadIds.length} lead(s) selected`} maxWidth="max-w-lg">
       <div className="space-y-3">
         <ErrorBanner message={error} />
-        {result && <div className="p-3 text-sm bg-success-tint text-emerald-800 rounded-ctrl">{result}</div>}
+        {result && <div className="p-3 text-sm bg-success-tint text-success rounded-ctrl">{result}</div>}
         <Button
           variant="secondary"
           className="w-full"

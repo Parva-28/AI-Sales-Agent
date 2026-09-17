@@ -360,7 +360,7 @@ export const MatchDetailPage: React.FC = () => {
                     </div>
                     {s.summary && <p className="text-sm mt-1">{s.summary}</p>}
                     {s.openPoints.length > 0 && (
-                      <p className="text-xs text-amber-700 mt-1">To confirm: {s.openPoints.join(' · ')}</p>
+                      <p className="text-xs text-warning mt-1">To confirm: {s.openPoints.join(' · ')}</p>
                     )}
                   </li>
                 ))}
@@ -408,7 +408,7 @@ export const MatchDetailPage: React.FC = () => {
                   ))}
                 </ul>
               )}
-              {match.gaps.length > 0 && <p className="text-xs text-amber-700">Gaps: {match.gaps.join(' · ')}</p>}
+              {match.gaps.length > 0 && <p className="text-xs text-warning">Gaps: {match.gaps.join(' · ')}</p>}
             </Card>
           )}
 

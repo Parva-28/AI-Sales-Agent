@@ -113,10 +113,10 @@ export const CampaignDetailPage: React.FC = () => {
         <Stat label="Leads" value={s.total || 0} />
         <Stat label="Waiting" value={(s.pending || 0) + (s.no_answer || 0) + (s.busy || 0) + (s.failed || 0) + (s.voicemail || 0)} />
         <Stat label="On a call" value={s.calling || 0} tone="text-accent" />
-        <Stat label="Interested" value={s.handed_off || 0} tone="text-emerald-600" />
-        <Stat label="Callbacks" value={s.callback_scheduled || 0} tone="text-amber-600" />
+        <Stat label="Interested" value={s.handed_off || 0} tone="text-success" />
+        <Stat label="Callbacks" value={s.callback_scheduled || 0} tone="text-warning" />
         <Stat label="Completed" value={s.completed || 0} />
-        <Stat label="Unreachable" value={s.unreachable || 0} tone="text-coral" />
+        <Stat label="Unreachable" value={s.unreachable || 0} tone="text-danger" />
         <Stat label="Talk time" value={fmtDuration(s.talkSeconds || 0)} hint={`${s.calls || 0} calls`} />
       </div>
 
@@ -187,7 +187,7 @@ export const CampaignDetailPage: React.FC = () => {
                     </td>
                     <td className="px-5 py-2.5 text-right">
                       {e.status !== 'calling' && (
-                        <button onClick={() => removeLead(e.leadId)} className="p-1 text-text-muted hover:text-coral" aria-label="Remove from campaign">
+                        <button onClick={() => removeLead(e.leadId)} className="p-1 text-text-muted hover:text-danger" aria-label="Remove from campaign">
                           <X className="w-4 h-4" />
                         </button>
                       )}

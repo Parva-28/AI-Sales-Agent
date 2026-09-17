@@ -201,7 +201,7 @@ const NotificationBell: React.FC = () => {
       >
         <Bell className="w-4 h-4 text-text-secondary" />
         {data.unread > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 text-[10px] font-mono font-bold border border-ink bg-coral text-white flex items-center justify-center">
+          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 text-[10px] font-mono font-bold border border-ink bg-coral text-ink flex items-center justify-center">
             {data.unread > 9 ? '9+' : data.unread}
           </span>
         )}
@@ -269,7 +269,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
           'flex items-center gap-2.5 px-2.5 py-2 text-[12px] border transition-colors',
           active
             ? 'bg-brand text-ink font-bold border-ink'
-            : 'text-slate-300 border-transparent hover:bg-white/5 hover:text-white hover:border-white/20'
+            : 'text-text-primary border-transparent hover:bg-ink/5 hover:text-ink hover:border-ink/20'
         )}
       >
         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -282,16 +282,16 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
 
   const sidebar = (
     <div className="flex flex-col h-full">
-      <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between">
-        <span className="term-label text-brand">V2.4 · RT-VOICE</span>
-        <span className="w-2 h-2 bg-brand" aria-hidden />
+      <div className="px-3 py-2 border-b border-white/10 bg-ink flex items-center justify-between">
+        <span className="term-label text-priority">V2.4 · RT-VOICE</span>
+        <span className="w-2 h-2 bg-priority" aria-hidden />
       </div>
 
-      <Link to="/dashboard" className="px-4 py-3.5 border-b border-white/10 block">
-        <span className="block font-display text-lg font-bold tracking-tight text-brand">
+      <Link to="/dashboard" className="px-4 py-3.5 border-b border-white/10 bg-ink focus-visible:outline-priority block">
+        <span className="block font-display text-lg font-bold tracking-tight text-priority">
           KHOJ.AI <span className="text-white script-indic">खोज.AI</span>
         </span>
-        <span className="block term-label text-slate-400 mt-1 leading-relaxed">
+        <span className="block term-label text-surface-dim mt-1 leading-relaxed">
           {admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON'}
         </span>
       </Link>
@@ -299,7 +299,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
       <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
         {sections.map((section) => (
           <div key={section.code} className="space-y-1">
-            <p className="term-label text-slate-500 px-2.5 pb-1">
+            <p className="term-label text-text-secondary px-2.5 pb-1">
               ▪ {section.code} // {section.title}
             </p>
             {section.items.map(navLink)}
@@ -307,29 +307,29 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         ))}
         {!admin && user?.role === 'platform_admin' && (
           <div className="space-y-1">
-            <p className="term-label text-slate-500 px-2.5 pb-1">▪ 99 // PLATFORM</p>
+            <p className="term-label text-text-secondary px-2.5 pb-1">▪ 99 // PLATFORM</p>
             {navLink({ key: 'nav.admin', path: '/admin', icon: ShieldCheck })}
           </div>
         )}
       </nav>
 
-      <div className="m-2.5 border border-white/20 bg-white/5 p-3">
-        <p className="term-label text-brand flex items-center gap-1.5">
+      <div className="m-2.5 border border-ink/20 bg-ink/5 p-3">
+        <p className="term-label text-success flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 bg-brand" aria-hidden /> {trialDays !== null ? 'TRIAL ACTIVE' : 'WORKSPACE'}
         </p>
-        <p className="text-[11px] text-slate-300 mt-1.5 leading-snug">
+        <p className="text-[11px] text-text-secondary mt-1.5 leading-snug">
           {trialDays !== null ? (
             <>
-              <strong className="num-mono text-white">{trialDays}</strong> {t('common.trialLeft')}
+              <strong className="num-mono text-ink">{trialDays}</strong> {t('common.trialLeft')}
             </>
           ) : (
-            <span className="uppercase font-mono text-[10px] tracking-term text-white">{tenant?.plan} plan</span>
+            <span className="uppercase font-mono text-[10px] tracking-term text-ink">{tenant?.plan} plan</span>
           )}
         </p>
         {trialDays !== null && (
           <Link
             to="/plans"
-            className="mt-2.5 block text-center bg-brand text-ink border border-ink font-mono text-[10px] font-bold uppercase tracking-term py-1.5 press shadow-xs"
+            className="mt-2.5 block text-center bg-priority text-ink border border-ink font-mono text-[10px] font-bold uppercase tracking-term py-1.5 press shadow-xs"
           >
             {t('common.upgrade')}
           </Link>
@@ -342,13 +342,13 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
 
   return (
     <div className="min-h-screen flex bg-canvas">
-      <aside className="hidden lg:block w-60 shrink-0 bg-darknav h-screen sticky top-0 border-r-[1.5px] border-ink">{sidebar}</aside>
+      <aside className="hidden lg:block w-60 shrink-0 bg-surface h-screen sticky top-0 border-r-[1.5px] border-ink">{sidebar}</aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-ink/60" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute left-0 top-0 bottom-0 w-64 bg-darknav border-r-[1.5px] border-ink">
-            <button onClick={() => setMobileOpen(false)} className="absolute top-2.5 right-3 p-1.5 text-slate-300 z-10" aria-label="Close menu">
+          <aside className="absolute left-0 top-0 bottom-0 w-64 bg-surface border-r-[1.5px] border-ink">
+            <button onClick={() => setMobileOpen(false)} className="absolute top-2.5 right-3 p-1.5 text-surface-dim focus-visible:outline-priority z-10" aria-label="Close menu">
               <X className="w-5 h-5" />
             </button>
             {sidebar}
@@ -379,7 +379,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('common.search')}
-              className="w-full pl-8 pr-2 py-1.5 font-mono text-xs bg-surface border border-ink focus:outline-none focus:shadow-xs"
+              className="w-full pl-8 pr-2 py-1.5 font-mono text-xs bg-surface border border-ink placeholder:text-text-muted focus:outline-none focus:shadow-xs"
             />
           </form>
 

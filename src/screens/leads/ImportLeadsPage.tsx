@@ -165,7 +165,7 @@ export const ImportLeadsPage: React.FC = () => {
             </table>
           </div>
           {!mappedFields.includes('phone') && !mappedFields.includes('email') && (
-            <p className="text-sm text-amber-700">Map at least a Phone or Email column.</p>
+            <p className="text-sm text-warning">Map at least a Phone or Email column.</p>
           )}
           <div className="flex justify-end">
             <Button size="lg" isLoading={busy} disabled={!mappedFields.includes('phone') && !mappedFields.includes('email')} onClick={runImport}>
@@ -178,7 +178,7 @@ export const ImportLeadsPage: React.FC = () => {
       {result && (
         <Card className="space-y-4">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-success" />
             <h2 className="text-base font-semibold">Import complete</h2>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
@@ -187,12 +187,12 @@ export const ImportLeadsPage: React.FC = () => {
               <div className="text-xl font-bold num-mono">{result.totalRows}</div>
             </div>
             <div className="p-3 bg-success-tint rounded-2xl">
-              <div className="text-xs text-emerald-700">Imported</div>
-              <div className="text-xl font-bold num-mono text-emerald-700">{result.created}</div>
+              <div className="text-xs text-success">Imported</div>
+              <div className="text-xl font-bold num-mono text-success">{result.created}</div>
             </div>
             <div className="p-3 bg-warning-tint rounded-2xl">
-              <div className="text-xs text-amber-700">Duplicates</div>
-              <div className="text-xl font-bold num-mono text-amber-700">{result.duplicates}</div>
+              <div className="text-xs text-warning">Duplicates</div>
+              <div className="text-xl font-bold num-mono text-warning">{result.duplicates}</div>
             </div>
             <div className="p-3 bg-coral-tint rounded-2xl">
               <div className="text-xs text-rose-700">Invalid</div>

@@ -183,7 +183,7 @@ export const DiscoverPage: React.FC = () => {
                   <span>
                     {s.name}
                     {!s.available && (
-                      <span className="block text-[11px] text-text-muted">
+                      <span className="block text-[11px] text-ink">
                         <Lock className="w-3 h-3 inline -mt-0.5" /> Needs {s.requires} on the server
                       </span>
                     )}
@@ -211,9 +211,9 @@ export const DiscoverPage: React.FC = () => {
               {running ? (
                 <Loader2 className="w-6 h-6 text-accent animate-spin" />
               ) : active.status === 'completed' ? (
-                <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+                <CheckCircle2 className="w-6 h-6 text-success" />
               ) : (
-                <XCircle className="w-6 h-6 text-coral" />
+                <XCircle className="w-6 h-6 text-danger" />
               )}
               <div>
                 <div className="text-sm font-semibold">

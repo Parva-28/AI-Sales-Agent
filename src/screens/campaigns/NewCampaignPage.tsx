@@ -154,7 +154,7 @@ export const NewCampaignPage: React.FC = () => {
             {form.qualifyingQuestions.map((q, i) => (
               <div key={i} className="flex gap-2">
                 <Input value={q} onChange={(e) => set('qualifyingQuestions', form.qualifyingQuestions.map((x, idx) => (idx === i ? e.target.value : x)))} />
-                <button type="button" aria-label="Remove question" className="p-2 text-text-muted hover:text-coral" onClick={() => set('qualifyingQuestions', form.qualifyingQuestions.filter((_, idx) => idx !== i))}>
+                <button type="button" aria-label="Remove question" className="p-2 text-text-muted hover:text-danger" onClick={() => set('qualifyingQuestions', form.qualifyingQuestions.filter((_, idx) => idx !== i))}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -219,7 +219,7 @@ export const NewCampaignPage: React.FC = () => {
         <h2 className="text-sm font-semibold">3 · When to call</h2>
         <div className="flex gap-2">
           {(['now', 'later'] as const).map((s) => (
-            <button key={s} type="button" onClick={() => set('scheduleType', s)} className={clsx('px-3 py-1.5 rounded-xl text-sm border', form.scheduleType === s ? 'border-accent bg-accent-tint/50 font-semibold' : 'border-border-hairline')}>
+            <button key={s} type="button" onClick={() => set('scheduleType', s)} className={clsx('px-3 py-1.5 rounded-xl text-sm border', form.scheduleType === s ? (s === 'later' ? 'border-warning bg-schedule/50 text-ink font-semibold' : 'border-success bg-brand/50 text-ink font-semibold') : 'border-border-hairline')}>
               {s === 'now' ? 'Start immediately' : 'Schedule start'}
             </button>
           ))}
@@ -310,7 +310,7 @@ export const NewCampaignPage: React.FC = () => {
         <Button variant="outline" size="lg" isLoading={busy} onClick={() => submit(false)} leftIcon={<Save className="w-4 h-4" />}>
           Save as draft
         </Button>
-        <Button size="lg" isLoading={busy} onClick={() => submit(true)} leftIcon={<Rocket className="w-4 h-4" />}>
+        <Button variant={form.scheduleType === 'later' ? 'schedule' : 'brand'} size="lg" isLoading={busy} onClick={() => submit(true)} leftIcon={<Rocket className="w-4 h-4" />}>
           {form.scheduleType === 'later' ? 'Schedule campaign' : 'Launch campaign'}
         </Button>
       </div>

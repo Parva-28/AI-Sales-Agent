@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 
 // Sharp rectangular enclosure; focus casts a hard offset block instead of a blurred ring.
 const inputBase =
-  'w-full px-3 py-2 text-sm bg-surface border-[1.5px] border-ink text-text-primary placeholder:text-text-muted ' +
+  'w-full px-3 py-2 text-sm bg-surface border-[1.5px] border-border-soft text-text-primary placeholder:text-text-muted ' +
   'placeholder:font-mono placeholder:text-xs focus:outline-none focus:shadow-xs transition-shadow duration-100 ' +
   'disabled:bg-surface-dim disabled:text-text-muted';
 
@@ -60,7 +60,7 @@ export const Toggle: React.FC<{
     {(label || description) && (
       <span>
         {label && <span className="block text-sm font-semibold text-text-primary">{label}</span>}
-        {description && <span className="block text-xs text-text-secondary mt-0.5">{description}</span>}
+        {description && <span className={clsx('block text-xs mt-0.5', disabled ? 'text-ink' : 'text-text-secondary')}>{description}</span>}
       </span>
     )}
   </label>

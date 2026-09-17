@@ -129,7 +129,7 @@ export const OnboardingPage: React.FC = () => {
     <div className="min-h-screen bg-canvas pt-[env(safe-area-inset-top)]">
       <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-border-hairline bg-surface">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-brand text-slate-950 font-black flex items-center justify-center">▲</span>
+          <span className="w-8 h-8 rounded-xl bg-brand text-ink font-black flex items-center justify-center">▲</span>
           <span className="text-sm font-black">AI Sales Agent</span>
         </div>
         <div className="flex items-center gap-4">
@@ -139,7 +139,7 @@ export const OnboardingPage: React.FC = () => {
                 key={label}
                 className={clsx(
                   'px-3 py-1 rounded-full',
-                  step === i + 1 ? 'bg-darknav text-white font-semibold' : step > i + 1 ? 'bg-success-tint text-emerald-700' : 'text-text-muted'
+                  step === i + 1 ? 'bg-darknav text-white font-semibold' : step > i + 1 ? 'bg-success-tint text-success' : 'text-text-muted'
                 )}
               >
                 {i + 1}. {label}

@@ -31,9 +31,9 @@ export const Badge: React.FC<BadgeProps> = ({
     brand: 'bg-brand text-ink',
     accent: 'bg-accent text-white',
     evidence: 'bg-evidence-tint text-ink',
-    success: 'bg-brand-tint text-success',
-    warning: 'bg-warning-tint text-warning',
-    danger: 'bg-coral text-white',
+    success: 'bg-brand text-ink',
+    warning: 'bg-schedule text-ink',
+    danger: 'bg-coral text-ink',
     muted: 'bg-surface-dim text-ink',
     outline: 'bg-transparent text-text-secondary'
   };

@@ -34,7 +34,7 @@ export const ErrorBanner: React.FC<{ message: string | null | undefined; classNa
       role="alert"
       className={clsx('flex items-start gap-2 p-3 text-sm bg-coral-tint text-ink border-[1.5px] border-ink shadow-xs', className)}
     >
-      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-coral" />
+      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-danger" />
       <span>{message}</span>
     </div>
   ) : null;
@@ -110,7 +110,7 @@ export const Meter: React.FC<{ value: number; max?: number; tone?: 'auto' | 'bra
   );
 };
 
-/** Contiguous segmented control: shared internal strokes, active segment floods violet. */
+/** Contiguous segmented control: shared internal strokes, active segment floods blue. */
 export const Tabs: React.FC<{
   tabs: { id: string; label: React.ReactNode }[];
   active: string;
@@ -175,10 +175,10 @@ type Tone = 'brand' | 'accent' | 'evidence' | 'success' | 'warning' | 'danger' |
 const STATUS_TONES: Record<string, Tone> = {
   new: 'muted', reviewed: 'outline', in_campaign: 'accent', contacted: 'evidence', callback: 'warning',
   interested: 'success', handed_off: 'success', not_interested: 'danger', do_not_call: 'danger',
-  draft: 'muted', scheduled: 'evidence', running: 'success', paused: 'warning', completed: 'outline',
-  pending: 'muted', calling: 'accent', no_answer: 'warning', busy: 'warning', failed: 'danger', voicemail: 'evidence',
-  callback_scheduled: 'warning', unreachable: 'danger', skipped: 'outline', queued: 'muted', ringing: 'accent',
-  in_progress: 'accent', canceled: 'outline', hot: 'success', warm: 'warning', cold: 'muted',
+  draft: 'muted', scheduled: 'warning', running: 'success', paused: 'warning', completed: 'outline',
+  pending: 'warning', calling: 'accent', no_answer: 'warning', busy: 'warning', failed: 'danger', voicemail: 'evidence',
+  callback_scheduled: 'warning', unreachable: 'danger', skipped: 'outline', queued: 'warning', ringing: 'accent',
+  in_progress: 'accent', canceled: 'outline', hot: 'danger', warm: 'warning', cold: 'muted',
   approved: 'success', rejected: 'danger', needs_review: 'warning', active: 'success', suspended: 'danger', trial: 'evidence',
   high: 'danger', medium: 'warning', low: 'muted', running_run: 'accent',
   // talent marketplace
@@ -199,14 +199,14 @@ export function fitTone(score: number): string {
   if (score >= 80) return 'text-success';
   if (score >= 60) return 'text-accent';
   if (score >= 40) return 'text-evidence';
-  return 'text-coral';
+  return 'text-danger';
 }
 
 export const FitPill: React.FC<{ score: number }> = ({ score }) => (
   <span
     className={clsx(
       'inline-flex items-center justify-center min-w-[2.5rem] px-2 py-0.5 text-[11px] font-bold num-mono border border-ink',
-      score >= 80 ? 'bg-brand text-ink' : score >= 60 ? 'bg-accent text-white' : score >= 40 ? 'bg-evidence-tint text-ink' : 'bg-coral text-white'
+      score >= 80 ? 'bg-brand text-ink' : score >= 60 ? 'bg-accent text-white' : score >= 40 ? 'bg-evidence-tint text-ink' : 'bg-coral text-ink'
     )}
   >
     {score}

@@ -38,7 +38,7 @@ const FitBar: React.FC<{ label: string; weight: number; value: number }> = ({ la
       <span className="num-mono font-semibold">{value}</span>
     </div>
     <div className="h-2 bg-canvas rounded-full overflow-hidden">
-      <div className={clsx('h-full rounded-full', value >= 70 ? 'bg-emerald-500' : value >= 45 ? 'bg-accent' : 'bg-coral')} style={{ width: `${value}%` }} />
+      <div className={clsx('h-full rounded-full', value >= 70 ? 'bg-brand' : value >= 45 ? 'bg-accent' : 'bg-coral')} style={{ width: `${value}%` }} />
     </div>
   </div>
 );
@@ -258,7 +258,7 @@ export const LeadDetailPage: React.FC = () => {
           <Card>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold flex items-center gap-1.5">
-                <Lightbulb className="w-4 h-4 text-amber-500" /> Recommended approach
+                <Lightbulb className="w-4 h-4 text-priority-text" /> Recommended approach
               </h2>
               <Button size="sm" variant="outline" isLoading={busy === 'approach'} onClick={() => act('approach', () => api.post<Lead>(`/leads/${leadId}/approach`))}>
                 {lead.recommendedApproach ? 'Regenerate' : 'Generate with AI'}
@@ -369,7 +369,7 @@ export const LeadDetailPage: React.FC = () => {
                 <Trash2 className="w-3.5 h-3.5" /> Delete lead
               </button>
               <span className="flex items-center gap-2">
-                {notice && <span className="text-xs text-emerald-600">{notice}</span>}
+                {notice && <span className="text-xs text-success">{notice}</span>}
                 <Button size="sm" isLoading={busy === 'save'} onClick={save}>
                   Save
                 </Button>

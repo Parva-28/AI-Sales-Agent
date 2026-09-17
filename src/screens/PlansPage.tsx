@@ -11,7 +11,7 @@ import { useAuth } from '../lib/auth';
 import type { Plan, Subscription, Tenant } from '../lib/types';
 import { daysLeft } from '../lib/format';
 
-const Usage: React.FC<{ label: string; used: number; total: number }> = ({ label, used, total }) => {
+const Usage: React.FC<{ label: string; used: number; total: number; tone?: 'accent' | 'schedule' }> = ({ label, used, total, tone = 'accent' }) => {
   const pct = total ? Math.min(100, (used / total) * 100) : 0;
   return (
     <div>
@@ -22,7 +22,7 @@ const Usage: React.FC<{ label: string; used: number; total: number }> = ({ label
         </span>
       </div>
       <div className="h-2 bg-canvas rounded-full overflow-hidden">
-        <div className={clsx('h-full rounded-full', pct > 90 ? 'bg-coral' : 'bg-accent')} style={{ width: `${pct}%` }} />
+        <div className={clsx('h-full rounded-full', pct > 90 ? 'bg-coral' : tone === 'schedule' ? 'bg-schedule' : 'bg-accent')} style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
@@ -114,7 +114,7 @@ export const PlansPage: React.FC = () => {
             {t.plan === 'trial' && <div className="text-sm text-text-secondary">{daysLeft(t.trialEndsAt)} days left</div>}
           </div>
           <Usage label="Leads this month" used={sub.usage.leads} total={t.leadQuota} />
-          <Usage label="Voice minutes this month" used={sub.usage.voiceMinutes} total={t.voiceMinutesQuota} />
+          <Usage label="Voice minutes this month" used={sub.usage.voiceMinutes} total={t.voiceMinutesQuota} tone="schedule" />
           <p className="text-xs text-text-muted">
             {sub.usage.aiRequests} AI requests · {sub.usage.discoveryRuns} discovery runs this month
           </p>
@@ -146,7 +146,7 @@ export const PlansPage: React.FC = () => {
               <ul className="mt-4 space-y-2 text-sm flex-1">
                 {p.features.map((f) => (
                   <li key={f} className="flex gap-2">
-                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
                     {f}
                   </li>
                 ))}
@@ -157,7 +157,7 @@ export const PlansPage: React.FC = () => {
                     Current plan
                   </Button>
                 ) : p.id === 'trial' ? null : (
-                  <Button className="w-full" isLoading={busy === p.id} onClick={() => choose(p)}>
+                  <Button variant="upgrade" className="w-full" isLoading={busy === p.id} onClick={() => choose(p)}>
                     Choose {p.name}
                   </Button>
                 )}

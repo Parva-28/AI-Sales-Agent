@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { Loader2 } from 'lucide-react';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'brand' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'evidence';
+  variant?: 'brand' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'evidence' | 'schedule' | 'upgrade';
   size?: 'sm' | 'md' | 'lg';
   isLoading?: boolean;
   leftIcon?: React.ReactNode;
@@ -25,7 +25,7 @@ export const Button: React.FC<ButtonProps> = ({
   const baseStyle =
     'inline-flex items-center justify-center font-mono font-bold uppercase tracking-term border-[1.5px] border-ink ' +
     'transition-[transform,box-shadow,background-color] duration-100 focus-ring cursor-pointer press ' +
-    'disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none';
+    'disabled:opacity-50 disabled:bg-surface-dim disabled:text-ink disabled:cursor-not-allowed disabled:pointer-events-none';
 
   const sizes = {
     sm: 'px-2.5 py-1.5 text-[10px] gap-1.5 h-8',
@@ -38,8 +38,10 @@ export const Button: React.FC<ButtonProps> = ({
     secondary: 'bg-accent text-white hover:bg-accent-hover shadow-xs',
     outline: 'bg-surface text-ink hover:bg-surface-dim shadow-xs',
     ghost: 'bg-transparent text-text-secondary border-transparent hover:bg-surface-dim hover:text-ink shadow-none',
-    danger: 'bg-coral text-white hover:bg-coral-hover shadow-xs',
-    evidence: 'bg-evidence text-white hover:bg-evidence-hover shadow-xs'
+    danger: 'bg-coral text-ink hover:bg-danger hover:text-white shadow-xs',
+    evidence: 'bg-evidence text-white hover:bg-evidence-hover shadow-xs',
+    schedule: 'bg-schedule text-ink hover:bg-schedule-hover shadow-xs',
+    upgrade: 'bg-priority text-ink hover:bg-priority-hover shadow-xs'
   };
 
   return (

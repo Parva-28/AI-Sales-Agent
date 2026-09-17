@@ -87,8 +87,8 @@ export const CampaignsPage: React.FC = () => {
                   {[
                     ['Leads', c.stats.total || 0, ''],
                     ['Calls', c.stats.calls || 0, ''],
-                    ['Interested', c.stats.handed_off || 0, 'text-emerald-600'],
-                    ['Callbacks', c.stats.callback_scheduled || 0, 'text-amber-600']
+                    ['Interested', c.stats.handed_off || 0, 'text-success'],
+                    ['Callbacks', c.stats.callback_scheduled || 0, 'text-warning']
                   ].map(([label, value, tone]) => (
                     <div key={label as string} className="p-2 bg-canvas rounded-xl">
                       <div className={`text-lg font-bold num-mono ${tone}`}>{value}</div>

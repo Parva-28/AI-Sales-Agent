@@ -18,8 +18,8 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
   color,
   subtitle
 }) => {
-  // Terminal palette: lime for strong, violet for mid, graphite for weak, neon red for poor.
-  const defaultRingColor = score >= 80 ? '#A8CC00' : score >= 60 ? '#6936F5' : score >= 40 ? '#2E323B' : '#FF334B';
+  // Keep the score thresholds; use readable strokes from the shared palette.
+  const defaultRingColor = score >= 80 ? 'var(--color-success)' : score >= 60 ? 'var(--color-accent)' : score >= 40 ? 'var(--color-ink)' : 'var(--color-danger)';
   const effectiveColor = color || defaultRingColor;
   const [currentScore, setCurrentScore] = useState(animate ? 0 : score);
 
@@ -67,7 +67,7 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
             cx={config.svgSize / 2}
             cy={config.svgSize / 2}
             r={config.radius}
-            stroke="#EAEAE5"
+            stroke="var(--color-surface-dim)"
             strokeWidth={config.stroke}
             fill="transparent"
           />

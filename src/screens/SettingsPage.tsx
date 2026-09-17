@@ -17,7 +17,7 @@ import { fmtDate } from '../lib/format';
 
 const Saved: React.FC<{ show: boolean }> = ({ show }) =>
   show ? (
-    <span className="text-xs text-emerald-600 inline-flex items-center gap-1">
+    <span className="text-xs text-success inline-flex items-center gap-1">
       <CheckCircle2 className="w-3.5 h-3.5" /> Saved
     </span>
   ) : null;
@@ -214,7 +214,7 @@ const TeamTab: React.FC = () => {
                 </span>
               </span>
               {isOwner && m.id !== user?.id && m.isActive && (
-                <button className="p-1.5 text-text-muted hover:text-coral" aria-label={`Remove ${m.name}`} onClick={() => api.del(`/workspace/members/${m.id}`).then(load)}>
+                <button className="p-1.5 text-text-muted hover:text-danger" aria-label={`Remove ${m.name}`} onClick={() => api.del(`/workspace/members/${m.id}`).then(load)}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               )}
@@ -286,7 +286,7 @@ const DncTab: React.FC = () => {
                 <span>
                   <span className="num-mono">{r.phone}</span> <span className="text-xs text-text-muted">· {r.reason} · {fmtDate(r.createdAt)}</span>
                 </span>
-                <button className="p-1.5 text-text-muted hover:text-coral" aria-label="Remove" onClick={() => api.del(`/workspace/dnc/${r.id}`).then(load)}>
+                <button className="p-1.5 text-text-muted hover:text-danger" aria-label="Remove" onClick={() => api.del(`/workspace/dnc/${r.id}`).then(load)}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </li>

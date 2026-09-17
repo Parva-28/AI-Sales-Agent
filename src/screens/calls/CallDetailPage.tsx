@@ -123,14 +123,14 @@ export const CallDetailPage: React.FC = () => {
                 </div>
               </div>
               {call.nextBestAction && (
-                <div className="p-4 bg-brand-tint/60 border border-lime-200 rounded-2xl">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-lime-800">Next-best action</div>
+                <div className="p-4 bg-accent-tint/60 border border-accent rounded-2xl">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">Next-best action</div>
                   <p className="text-sm font-semibold mt-1">{call.nextBestAction}</p>
                   {call.nextBestActionReason && <p className="text-xs text-text-secondary mt-1">{call.nextBestActionReason}</p>}
                 </div>
               )}
               {call.callbackRequestedAt && (
-                <p className="text-sm flex items-center gap-2 text-amber-700">
+                <p className="text-sm flex items-center gap-2 text-warning">
                   <CalendarClock className="w-4 h-4" /> Callback requested for {fmtDateTime(call.callbackRequestedAt)}
                 </p>
               )}

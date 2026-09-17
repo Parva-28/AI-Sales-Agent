@@ -3,6 +3,19 @@
 @tailwind utilities;
 
 @layer base {
+  /* SVG/chart colours resolve from the same tokens as Tailwind utilities. */
+  :root {
+    --color-brand: theme('colors.brand');
+    --color-accent: theme('colors.accent');
+    --color-success: theme('colors.success');
+    --color-danger: theme('colors.danger');
+    --color-ink: theme('colors.ink');
+    --color-surface: theme('colors.surface');
+    --color-surface-dim: theme('colors.surface-dim');
+    --color-border-soft: theme('colors.border-soft');
+    --color-text-secondary: theme('colors.text-secondary');
+  }
+
   body {
     @apply bg-canvas text-text-primary font-sans antialiased selection:bg-brand selection:text-ink;
   }
@@ -34,15 +47,15 @@
   height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: #EAEAE5;
-  border-left: 1px solid #111111;
+  background: theme('colors.surface-dim');
+  border-left: 1px solid theme('colors.ink');
 }
 ::-webkit-scrollbar-thumb {
-  background: #111111;
-  border: 2px solid #EAEAE5;
+  background: theme('colors.ink');
+  border: 2px solid theme('colors.surface-dim');
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2E323B;
+  background: theme('colors.text-secondary');
 }
 
 /* Tabular telemetry numerals */
@@ -65,19 +78,19 @@
   outline: none;
 }
 .focus-ring:focus-visible {
-  outline: 2px solid #111111;
+  outline: 2px solid theme('colors.ink');
   outline-offset: 2px;
-  box-shadow: 2px 2px 0 0 #6936F5;
+  box-shadow: 2px 2px 0 0 theme('colors.accent');
 }
 :focus-visible {
-  outline: 2px solid #111111;
+  outline: 2px solid theme('colors.ink');
   outline-offset: 1px;
 }
 
 /* Press physics: the element depresses into the surface and its shadow collapses. */
 .press:active {
   transform: translate(2px, 2px);
-  box-shadow: 0 0 0 0 #111111 !important;
+  box-shadow: 0 0 0 0 theme('colors.ink') !important;
 }
 
 /* Structural section marker used before terminal headings */
@@ -87,15 +100,15 @@
   width: 10px;
   height: 10px;
   margin-right: 8px;
-  background: #6936F5;
+  background: theme('colors.accent');
   vertical-align: baseline;
 }
 
 /* Linear impact meter (telemetry gauge) */
 .meter {
   height: 6px;
-  border: 1px solid #111111;
-  background: #EAEAE5;
+  border: 1px solid theme('colors.ink');
+  background: theme('colors.surface-dim');
 }
 .meter > span {
   display: block;

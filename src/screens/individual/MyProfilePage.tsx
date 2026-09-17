@@ -65,7 +65,7 @@ export const MyProfilePage: React.FC = () => {
         actions={
           <>
             {saved && (
-              <span className="text-xs text-emerald-600 inline-flex items-center gap-1">
+              <span className="text-xs text-success inline-flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Saved
               </span>
             )}
@@ -90,10 +90,10 @@ export const MyProfilePage: React.FC = () => {
         </InfoBanner>
       )}
 
-      <Card className={clsx('border-2', profile.published ? 'border-emerald-200 bg-success-tint/30' : 'border-border-hairline')}>
+      <Card className={clsx('border-2', profile.published ? 'border-success bg-success-tint/30' : 'border-border-hairline')}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3 min-w-0">
-            {profile.published ? <Eye className="w-5 h-5 text-emerald-600 mt-0.5" /> : <EyeOff className="w-5 h-5 text-text-muted mt-0.5" />}
+            {profile.published ? <Eye className="w-5 h-5 text-success mt-0.5" /> : <EyeOff className="w-5 h-5 text-text-muted mt-0.5" />}
             <div>
               <p className="font-semibold">{profile.published ? 'Visible to companies' : 'Hidden from companies'}</p>
               <p className="text-sm text-text-secondary">

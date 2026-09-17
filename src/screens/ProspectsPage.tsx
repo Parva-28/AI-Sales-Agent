@@ -61,25 +61,25 @@ export const ProspectsPage: React.FC = () => {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <Link to={`/leads/${lead.id}`} className="text-base font-semibold hover:underline flex items-center gap-1.5">
-              {lead.isHot && <Flame className="w-4 h-4 text-coral" />}
+              {lead.isHot && <Flame className="w-4 h-4 text-danger" />}
               {lead.prospectName || lead.companyName || 'Prospect'}
             </Link>
             <p className="text-xs text-text-muted truncate">{[lead.title, lead.companyName, lead.location].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="text-right">
-            <div className="text-xl font-bold num-mono text-emerald-600">{lead.interestScore}</div>
+            <div className="text-xl font-bold num-mono text-success">{lead.interestScore}</div>
             <div className="text-[10px] text-text-muted">interest</div>
           </div>
         </div>
         {call?.nextBestAction && (
-          <div className="p-3 bg-brand-tint/60 rounded-xl text-sm">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-lime-800 block">Next-best action</span>
+          <div className="p-3 bg-accent-tint/60 rounded-xl text-sm">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-accent block">Next-best action</span>
             {call.nextBestAction}
           </div>
         )}
         {call?.summary && <p className="text-sm text-text-secondary line-clamp-3">{call.summary}</p>}
         {call?.callbackRequestedAt && lead.status === 'callback' && (
-          <p className="text-sm text-amber-700 flex items-center gap-1.5">
+          <p className="text-sm text-warning flex items-center gap-1.5">
             <CalendarClock className="w-4 h-4" /> AI will call back {fmtDateTime(call.callbackRequestedAt)}
           </p>
         )}

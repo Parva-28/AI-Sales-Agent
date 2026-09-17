@@ -99,9 +99,9 @@ export const DashboardPage: React.FC = () => {
               <Link
                 key={c.label}
                 to={c.link}
-                className={clsx('flex items-center gap-2 p-3 rounded-2xl border text-sm', c.done ? 'border-emerald-200 bg-success-tint/50 text-emerald-800' : 'border-border-hairline hover:bg-canvas')}
+                className={clsx('flex items-center gap-2 p-3 rounded-2xl border text-sm', c.done ? 'border-success bg-success-tint/50 text-success' : 'border-border-hairline hover:bg-canvas')}
               >
-                {c.done ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <Circle className="w-4 h-4 text-text-muted shrink-0" />}
+                {c.done ? <CheckCircle2 className="w-4 h-4 text-success shrink-0" /> : <Circle className="w-4 h-4 text-text-muted shrink-0" />}
                 {c.label}
               </Link>
             ))}
@@ -113,8 +113,8 @@ export const DashboardPage: React.FC = () => {
         <Stat label="Leads (30d)" value={k.leads} hint={`${k.highIntent} high-intent`} />
         <Stat label="AI calls" value={k.calls} hint={k.phoneCalls ? `${k.connectRate}% connect rate` : 'browser tests only'} />
         <Stat label="Conversations" value={k.conversations} hint={`avg ${k.avgCallSeconds}s`} />
-        <Stat label="Interested" value={k.interested} tone="text-emerald-600" hint="handed to your team" />
-        <Stat label="Callbacks" value={k.callbacks} tone="text-amber-600" hint="scheduled by the AI" />
+        <Stat label="Interested" value={k.interested} tone="text-success" hint="handed to your team" />
+        <Stat label="Callbacks" value={k.callbacks} tone="text-warning" hint="scheduled by the AI" />
         <Stat
           label="Voice minutes"
           value={`${overview.usage.voiceMinutesUsed}/${overview.usage.voiceMinutesQuota}`}
@@ -128,13 +128,13 @@ export const DashboardPage: React.FC = () => {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={overview.series} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="2 4" stroke="#D6D6CE" />
-                <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Area type="monotone" dataKey="leads" name="Leads" stroke="#6936F5" fill="#6936F5" fillOpacity={0.18} />
-                <Area type="monotone" dataKey="calls" name="Calls" stroke="#2E323B" fill="#2E323B" fillOpacity={0.12} />
-                <Area type="monotone" dataKey="interested" name="Hot" stroke="#A8CC00" fill="#D4FF32" fillOpacity={0.3} />
+                <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border-soft)" />
+                <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                <Tooltip contentStyle={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border-soft)', color: 'var(--color-ink)' }} />
+                <Area type="monotone" dataKey="leads" name="Leads" stroke="var(--color-accent)" fill="var(--color-accent)" fillOpacity={0.18} />
+                <Area type="monotone" dataKey="calls" name="Calls" stroke="var(--color-ink)" fill="var(--color-ink)" fillOpacity={0.12} />
+                <Area type="monotone" dataKey="interested" name="Hot" stroke="var(--color-success)" fill="var(--color-brand)" fillOpacity={0.3} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -143,7 +143,7 @@ export const DashboardPage: React.FC = () => {
         <Card>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-coral" /> Interested prospects
+              <Flame className="w-4 h-4 text-danger" /> Interested prospects
             </h2>
             <Link to="/prospects" className="text-xs text-accent hover:underline">
               View all
@@ -160,7 +160,7 @@ export const DashboardPage: React.FC = () => {
                       <span className="block text-sm font-medium truncate">{l.prospectName || l.companyName || 'Prospect'}</span>
                       <span className="block text-xs text-text-muted truncate">{l.companyName || l.requirementTitle}</span>
                     </span>
-                    <span className="text-xs font-bold text-emerald-600 num-mono">{l.interestScore}</span>
+                    <span className="text-xs font-bold text-success num-mono">{l.interestScore}</span>
                   </Link>
                 </li>
               ))}

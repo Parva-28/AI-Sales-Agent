@@ -105,7 +105,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
               <button
                 type="button"
                 onClick={() => set('services', value.services.filter((_, idx) => idx !== i))}
-                className="p-2 text-text-muted hover:text-coral rounded-lg"
+                className="p-2 text-text-muted hover:text-danger rounded-lg"
                 aria-label="Remove service"
               >
                 <Trash2 className="w-4 h-4" />
@@ -155,7 +155,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
               <button
                 type="button"
                 onClick={() => set('faqs', value.faqs.filter((_, idx) => idx !== i))}
-                className="p-2 text-text-muted hover:text-coral rounded-lg"
+                className="p-2 text-text-muted hover:text-danger rounded-lg"
                 aria-label="Remove FAQ"
               >
                 <Trash2 className="w-4 h-4" />

@@ -66,7 +66,7 @@ export const AnalyticsPage: React.FC = () => {
             <Stat label="Calls" value={k.calls} />
             <Stat label="Connect rate" value={k.phoneCalls ? `${k.connectRate}%` : '—'} hint={k.phoneCalls ? `${k.phoneCalls} phone calls` : 'no phone calls yet'} />
             <Stat label="Conversations" value={k.conversations} />
-            <Stat label="Interested" value={k.interested} tone="text-emerald-600" />
+            <Stat label="Interested" value={k.interested} tone="text-success" />
             <Stat label="Avg talk" value={`${k.avgCallSeconds}s`} />
           </div>
 
@@ -76,11 +76,11 @@ export const AnalyticsPage: React.FC = () => {
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.funnel} layout="vertical" margin={{ left: 40, right: 16 }}>
-                    <CartesianGrid strokeDasharray="2 4" stroke="#D6D6CE" />
-                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="stage" width={130} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="value" name="Leads" fill="#6936F5" radius={[0, 0, 0, 0]} />
+                    <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border-soft)" />
+                    <XAxis type="number" allowDecimals={false} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                    <YAxis type="category" dataKey="stage" width={130} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border-soft)', color: 'var(--color-ink)' }} />
+                    <Bar dataKey="value" name="Leads" fill="var(--color-accent)" radius={[0, 0, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -90,13 +90,13 @@ export const AnalyticsPage: React.FC = () => {
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={data.series} margin={{ left: -20, right: 8 }}>
-                    <CartesianGrid strokeDasharray="2 4" stroke="#D6D6CE" />
-                    <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Line type="monotone" dataKey="leads" name="Leads" stroke="#6936F5" dot={false} strokeWidth={2} />
-                    <Line type="monotone" dataKey="calls" name="Calls" stroke="#2E323B" dot={false} strokeWidth={2} />
-                    <Line type="monotone" dataKey="interested" name="Hot" stroke="#A8CC00" dot={false} strokeWidth={2} />
+                    <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border-soft)" />
+                    <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border-soft)', color: 'var(--color-ink)' }} />
+                    <Line type="monotone" dataKey="leads" name="Leads" stroke="var(--color-accent)" dot={false} strokeWidth={2} />
+                    <Line type="monotone" dataKey="calls" name="Calls" stroke="var(--color-ink)" dot={false} strokeWidth={2} />
+                    <Line type="monotone" dataKey="interested" name="Hot" stroke="var(--color-success)" dot={false} strokeWidth={2} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -144,10 +144,10 @@ export const AnalyticsPage: React.FC = () => {
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.fitDistribution} margin={{ left: -24 }}>
-                    <XAxis dataKey="range" tick={{ fontSize: 10 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" name="Leads" fill="#2E323B" radius={[0, 0, 0, 0]} />
+                    <XAxis dataKey="range" stroke="var(--color-text-secondary)" tick={{ fontSize: 10 }} />
+                    <YAxis allowDecimals={false} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border-soft)', color: 'var(--color-ink)' }} />
+                    <Bar dataKey="count" name="Leads" fill="var(--color-ink)" radius={[0, 0, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

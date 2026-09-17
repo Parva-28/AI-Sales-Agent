@@ -1,6 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-// Neo-Terminal Intelligence — token names are unchanged so every screen picks up
-// the new design language without touching its markup.
+// Shared terminal palette. Geometry and typography stay independent of colour.
 export default {
   content: [
     "./index.html",
@@ -9,40 +8,43 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: '#F4F4F0',
-        surface: '#FFFFFF',
-        'surface-dim': '#EAEAE5',
-        darknav: '#0D0E11',
-        ink: '#111111',
-        // every border in the app becomes a structural black stroke
-        'border-hairline': '#111111',
-        'border-soft': '#D6D6CE',
-        'text-primary': '#111111',
-        'text-secondary': '#3F3F3A',
-        'text-muted': '#737373',
-        // electric lime — operational / positive
-        brand: '#D4FF32',
-        'brand-hover': '#C2ED20',
-        'brand-tint': '#F2FFC7',
-        'brand-text': '#111111',
-        // tech violet — systemic intelligence
-        accent: '#6936F5',
-        'accent-hover': '#5A2BDC',
-        'accent-tint': '#EDE8FF',
-        // alert neon red — stop / competitor / risk
-        coral: '#FF334B',
-        'coral-hover': '#E62942',
-        'coral-tint': '#FFE5E8',
-        // graphite — neutral data
-        evidence: '#2E323B',
-        'evidence-hover': '#16181D',
-        'evidence-tint': '#E2E4E9',
-        success: '#4D7C0F',
-        'success-tint': '#F2FFC7',
-        warning: '#B45309',
-        'warning-tint': '#FFF3D6',
-        danger: '#FF334B',
-        'danger-tint': '#FFE5E8',
+        canvas: '#FFF8E7',
+        surface: '#FFFEF7',
+        'surface-dim': '#EDE5D5',
+        darknav: '#171717',
+        ink: '#171717',
+        'border-hairline': '#171717',
+        'border-soft': '#D6CEBE',
+        'text-primary': '#171717',
+        'text-secondary': '#4B4842',
+        'text-muted': '#4B4842',
+        // Execution and success: bright fills, dark readable text on light surfaces.
+        brand: '#37C978',
+        'brand-hover': '#2DB96B',
+        'brand-tint': '#EDE5D5',
+        'brand-text': '#171717',
+        success: '#17653B',
+        'success-tint': '#EDE5D5',
+        // AI and information. Large content panels retain a neutral ground.
+        accent: '#2455F5',
+        'accent-hover': '#1945D8',
+        'accent-tint': '#EDE5D5',
+        // Urgent fills and readable error text are deliberately separate.
+        coral: '#EF4B46',
+        'coral-hover': '#DF403B',
+        'coral-tint': '#EDE5D5',
+        danger: '#B42318',
+        'danger-tint': '#EDE5D5',
+        priority: '#FFD600',
+        'priority-hover': '#ECC500',
+        'priority-text': '#695200',
+        schedule: '#FF922E',
+        'schedule-hover': '#F18320',
+        warning: '#8A3B00',
+        'warning-tint': '#EDE5D5',
+        evidence: '#171717',
+        'evidence-hover': '#4B4842',
+        'evidence-tint': '#EDE5D5',
       },
       fontFamily: {
         display: ['Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
@@ -67,12 +69,12 @@ export default {
       },
       // Hard-cast offsets only — zero blur anywhere.
       boxShadow: {
-        xs: '2px 2px 0 0 #111111',
+        xs: '2px 2px 0 0 #171717',
         card: 'none',
-        elevated: '4px 4px 0 0 #111111',
-        hard: '3px 3px 0 0 #111111',
-        glow: '3px 3px 0 0 #111111',
-        'glow-purple': '3px 3px 0 0 #6936F5',
+        elevated: '4px 4px 0 0 #171717',
+        hard: '3px 3px 0 0 #171717',
+        glow: '3px 3px 0 0 #171717',
+        'glow-purple': '3px 3px 0 0 #2455F5',
         none: 'none',
       },
       borderWidth: {

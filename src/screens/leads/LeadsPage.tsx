@@ -260,7 +260,7 @@ export const LeadsPage: React.FC = () => {
           >
             <option value="">Set status…</option>
             {STATUSES.map((s) => (
-              <option key={s} value={s} className="text-slate-900">
+              <option key={s} value={s} className="text-ink">
                 {s.replace(/_/g, ' ')}
               </option>
             ))}
@@ -268,7 +268,7 @@ export const LeadsPage: React.FC = () => {
           <Button size="sm" variant="danger" leftIcon={<Trash2 className="w-3.5 h-3.5" />} onClick={() => bulk({ delete: true })}>
             Delete
           </Button>
-          <button className="ml-auto text-xs text-slate-300 hover:text-white" onClick={() => setSelected([])}>
+          <button className="ml-auto text-xs text-surface-dim hover:text-white" onClick={() => setSelected([])}>
             Clear
           </button>
         </div>
@@ -330,7 +330,7 @@ export const LeadsPage: React.FC = () => {
                     <td className="px-3 py-3">{l.origin === 'imported' ? <span className="text-xs text-text-muted">—</span> : <FitPill score={l.fit.total} />}</td>
                     <td className="px-3 py-3 max-w-[14rem]">
                       <div className="font-medium truncate flex items-center gap-1">
-                        {l.isHot && <Flame className="w-3.5 h-3.5 text-coral shrink-0" />}
+                        {l.isHot && <Flame className="w-3.5 h-3.5 text-danger shrink-0" />}
                         {l.prospectName || l.companyName || 'Unnamed requester'}
                       </div>
                       <div className="text-xs text-text-muted truncate">{[l.title, l.prospectName ? l.companyName : null, l.location].filter(Boolean).join(' · ')}</div>
@@ -355,8 +355,8 @@ export const LeadsPage: React.FC = () => {
                     </td>
                     <td className="px-3 py-3 text-text-muted">
                       <span className="flex gap-2">
-                        <Phone className={`w-4 h-4 ${l.phone ? 'text-emerald-600' : 'opacity-30'}`} aria-label={l.phone ? 'Has phone' : 'No phone'} />
-                        <Mail className={`w-4 h-4 ${l.email ? 'text-emerald-600' : 'opacity-30'}`} aria-label={l.email ? 'Has email' : 'No email'} />
+                        <Phone className={`w-4 h-4 ${l.phone ? 'text-success' : 'opacity-30'}`} aria-label={l.phone ? 'Has phone' : 'No phone'} />
+                        <Mail className={`w-4 h-4 ${l.email ? 'text-success' : 'opacity-30'}`} aria-label={l.email ? 'Has email' : 'No email'} />
                       </span>
                     </td>
                     <td className="px-3 py-3">

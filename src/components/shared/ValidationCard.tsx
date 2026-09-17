@@ -22,11 +22,11 @@ export const ValidationCard: React.FC<{ profile: BusinessProfile; onChange?: (p:
 
   const tone =
     status === 'approved'
-      ? { box: 'bg-success-tint border-emerald-200', icon: <CheckCircle2 className="w-5 h-5 text-emerald-600" />, title: 'Approved for AI selling' }
+      ? { box: 'bg-success-tint border-success', icon: <CheckCircle2 className="w-5 h-5 text-success" />, title: 'Approved for AI selling' }
       : status === 'rejected'
       ? { box: 'bg-coral-tint border-rose-200', icon: <ShieldAlert className="w-5 h-5 text-rose-600" />, title: 'Not approved for AI calling' }
       : status === 'needs_review'
-      ? { box: 'bg-warning-tint border-amber-200', icon: <Clock className="w-5 h-5 text-amber-600" />, title: 'Waiting for administrator review' }
+      ? { box: 'bg-warning-tint border-warning', icon: <Clock className="w-5 h-5 text-warning" />, title: 'Waiting for administrator review' }
       : { box: 'bg-canvas border-border-hairline', icon: <Clock className="w-5 h-5 text-text-muted" />, title: 'Not validated yet' };
 
   return (

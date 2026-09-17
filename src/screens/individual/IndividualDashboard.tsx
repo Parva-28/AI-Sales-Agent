@@ -113,7 +113,7 @@ export const IndividualDashboard: React.FC = () => {
       <Card padding="none" className={clsx(profile.published ? 'border-ink' : 'border-coral')}>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-ink bg-surface-dim">
           <span className="term-label flex items-center gap-2">
-            {profile.published ? <Eye className="w-3.5 h-3.5 text-success" /> : <EyeOff className="w-3.5 h-3.5 text-coral" />}
+            {profile.published ? <Eye className="w-3.5 h-3.5 text-success" /> : <EyeOff className="w-3.5 h-3.5 text-danger" />}
             ▪ SIGNAL STATUS // {profile.published ? 'BROADCASTING' : 'HIDDEN'}
           </span>
           <div className="flex items-center gap-2">

@@ -57,7 +57,7 @@ const OverviewTab: React.FC = () => {
           <Readout
             label="SUSPENDED"
             value={o.suspended}
-            tone={o.suspended ? 'text-coral' : 'text-text-primary'}
+            tone={o.suspended ? 'text-danger' : 'text-text-primary'}
             meterTone="coral"
             meter={o.tenants ? (o.suspended / o.tenants) * 100 : 0}
             hint="enforcement actions"
@@ -87,7 +87,7 @@ const OverviewTab: React.FC = () => {
             <Readout
               label="OPEN FRAUD FLAGS"
               value={o.openFraudFlags}
-              tone={o.openFraudFlags ? 'text-coral' : 'text-text-primary'}
+              tone={o.openFraudFlags ? 'text-danger' : 'text-text-primary'}
               hint="velocity, disposable email, call volume"
             />
           </div>
