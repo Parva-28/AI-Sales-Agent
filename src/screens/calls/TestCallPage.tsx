@@ -73,7 +73,11 @@ export const TestCallPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: 'smooth' }), [lines]);
+  useEffect(() => {
+    // Braces matter: an effect must return a cleanup function or nothing, and smooth
+    // scrollIntoView resolves to a Promise in some browsers.
+    bottom.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [lines]);
 
   const naturalVoice = languages.find((l) => l.code === language)?.naturalVoice ?? false;
   const useServerMic = serverStt && naturalVoice;

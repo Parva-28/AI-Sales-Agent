@@ -178,7 +178,10 @@ export const CallDetailPage: React.FC = () => {
         <div className="space-y-6">
           {call.analyzed && Object.keys(call.qualification).length > 0 && (
             <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Qualification</h2>
+              <div>
+                <h2 className="text-sm font-semibold">Qualification</h2>
+                <p className="text-xs text-text-muted">What the AI learned about need, budget, who decides and timing.</p>
+              </div>
               {Object.entries(call.qualification).map(([k, v]) => (
                 <div key={k}>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">{titleCase(k)}</div>

@@ -33,11 +33,11 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <AuthShell title={t('auth.signIn')} subtitle="Welcome back to your AI sales workspace.">
+    <AuthShell title={t('auth.signIn')} subtitle="Welcome back to KHOJ.AI.">
       <form onSubmit={submit} className="space-y-4">
         <ErrorBanner message={error} />
         <div>
-          <Label htmlFor="email">Work email</Label>
+          <Label htmlFor="email">Email</Label>
           <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div>

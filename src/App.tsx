@@ -5,6 +5,7 @@ import { I18nProvider } from './lib/i18n';
 import { usePersona } from './lib/persona';
 import { FullPageSpinner } from './components/ui/Common';
 import { AppLayout } from './components/shell/AppLayout';
+import { ErrorBoundary } from './components/shell/ErrorBoundary';
 
 // Screens are code-split so the first paint stays small on phones (Capacitor builds).
 const LoginPage = lazy(() => import('./screens/auth/LoginPage').then((m) => ({ default: m.LoginPage })));
@@ -34,6 +35,7 @@ const AnalyticsPage = lazy(() => import('./screens/AnalyticsPage').then((m) => (
 const SettingsPage = lazy(() => import('./screens/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const PlansPage = lazy(() => import('./screens/PlansPage').then((m) => ({ default: m.PlansPage })));
 const AdminPage = lazy(() => import('./screens/AdminPage').then((m) => ({ default: m.AdminPage })));
+const PrivacyPage = lazy(() => import('./screens/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
 
 /** The dashboard, the lead list and the nav all differ by interface. */
 function PersonaDashboard() {
@@ -56,8 +58,10 @@ export default function App() {
     <I18nProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Suspense fallback={<FullPageSpinner />}>
-            <Routes>
+          <ErrorBoundary>
+            <Suspense fallback={<FullPageSpinner />}>
+              <Routes>
+              <Route path="/privacy" element={<PrivacyPage />} />
               <Route element={<PublicOnly />}>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
@@ -103,8 +107,9 @@ export default function App() {
                 </Route>
               </Route>
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
-            </Routes>
-          </Suspense>
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </BrowserRouter>
       </AuthProvider>
     </I18nProvider>

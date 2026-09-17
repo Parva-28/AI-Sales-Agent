@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { CheckCircle2, Copy, Sparkles, Trash2 } from 'lucide-react';
 import { Card } from '../components/ui/Card';
@@ -319,6 +319,7 @@ const AccountTab: React.FC = () => {
     }
   };
   return (
+    <div className="space-y-5">
     <Card className="max-w-xl">
       <form onSubmit={save} className="space-y-4">
         <ErrorBanner message={error} />
@@ -349,6 +350,70 @@ const AccountTab: React.FC = () => {
           <Button type="submit">Save</Button>
         </div>
       </form>
+    </Card>
+    <DeleteAccountCard />
+    </div>
+  );
+};
+
+const DeleteAccountCard: React.FC = () => {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (user?.role === 'platform_admin') return null;
+  const owner = user?.role === 'owner';
+
+  const erase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.del('/auth/me', { password, confirm });
+      logout();
+      navigate('/login', { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="max-w-xl space-y-3 border-danger">
+      <h3 className="text-sm font-semibold text-danger">Delete account</h3>
+      <p className="text-xs text-text-secondary">
+        {owner
+          ? 'Permanently deletes your login and everything in this workspace: your CV or business details, profile, leads, calls, matches and meetings. It cannot be undone.'
+          : 'Permanently deletes your login. The workspace and its data stay with the owner.'}{' '}
+        <Link to="/privacy" className="underline">What we store</Link>
+      </p>
+      {!open ? (
+        <Button variant="danger" size="sm" onClick={() => setOpen(true)}>
+          <Trash2 className="w-4 h-4" /> Delete my account
+        </Button>
+      ) : (
+        <form onSubmit={erase} className="space-y-3">
+          <ErrorBanner message={error} />
+          <div>
+            <Label htmlFor="del-pw">Password</Label>
+            <Input id="del-pw" type="password" required autoComplete="current-password" value={password}
+              onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          <div>
+            <Label htmlFor="del-confirm">Type DELETE to confirm</Label>
+            <Input id="del-confirm" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          </div>
+          <div className="flex gap-2 justify-end">
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="danger" isLoading={busy} disabled={confirm.trim().toUpperCase() !== 'DELETE' || !password}>
+              Delete permanently
+            </Button>
+          </div>
+        </form>
+      )}
     </Card>
   );
 };

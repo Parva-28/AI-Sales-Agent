@@ -25,7 +25,9 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: 'smooth' }), [lines]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [lines]);
 
   const start = async () => {
     setBusy(true);

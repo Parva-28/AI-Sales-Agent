@@ -4,7 +4,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 // VITE_API_BASE_URL pointing at the deployed backend before `npx cap sync`.
 const config: CapacitorConfig = {
   appId: 'com.aisalesagent.app',
-  appName: 'AI Sales Agent',
+  appName: 'KHOJ.AI',
   webDir: 'dist',
   server: {
     androidScheme: 'https'

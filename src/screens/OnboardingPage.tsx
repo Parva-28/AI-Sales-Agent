@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { ArrowLeft, ArrowRight, Compass, FileText, Globe, PhoneCall, Sparkles, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Compass, Eye, FileText, Globe, PhoneCall, Sparkles, Upload, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Input, Label, Textarea, Toggle } from '../components/ui/Field';
@@ -45,6 +45,8 @@ export const OnboardingPage: React.FC = () => {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [products, setProducts] = useState({ leadGen: true, calling: true, continuous: false });
+  // Individuals decide here whether companies may find them — never a hidden step later.
+  const [visible, setVisible] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -114,6 +116,11 @@ export const OnboardingPage: React.FC = () => {
         continuousDiscovery: products.continuous
       });
       setTenant(t);
+      if (individual) {
+        // Publishing needs a headline and at least one skill; if the AI could not fill
+        // them the person still lands in the app and can publish from My profile.
+        await api.put('/talent/me', { published: visible }).catch(() => undefined);
+      }
       await refresh();
       navigate(products.leadGen ? '/discover' : '/leads/import', { replace: true });
     } catch (err) {
@@ -128,10 +135,9 @@ export const OnboardingPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-canvas pt-[env(safe-area-inset-top)]">
       <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-border-hairline bg-surface">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-brand text-ink font-black flex items-center justify-center">▲</span>
-          <span className="text-sm font-black">AI Sales Agent</span>
-        </div>
+        <span className="font-display text-base font-bold tracking-tight">
+          KHOJ.AI <span className="script-indic">खोज.AI</span>
+        </span>
         <div className="flex items-center gap-4">
           <ol className="hidden sm:flex items-center gap-2 text-xs">
             {[individual ? 'Your profile' : 'Your business', 'Review', 'Products'].map((label, i) => (
@@ -343,6 +349,22 @@ export const OnboardingPage: React.FC = () => {
                       : 'Available on the Growth plan and above.'
                   }
                 />
+              </Card>
+            )}
+            {individual && (
+              <Card padding="sm">
+                <Toggle
+                  checked={visible}
+                  onChange={setVisible}
+                  label="Let companies find me"
+                  description="Companies searching for your skills can reach your AI agent. Your email and phone are never shown — you decide whether to meet. You can switch this off any time."
+                />
+                {visible && (
+                  <p className="text-xs text-text-secondary mt-2 flex items-start gap-1.5">
+                    <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0 text-accent" />
+                    Your name, headline, skills and availability become visible to companies on this platform.
+                  </p>
+                )}
               </Card>
             )}
             <div className="flex justify-between">

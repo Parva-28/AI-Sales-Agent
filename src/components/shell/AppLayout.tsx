@@ -249,7 +249,9 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
   const navigate = useNavigate();
   const location = useLocation();
 
-  useEffect(() => setMobileOpen(false), [location.pathname]);
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
 
   const label = (item: NavItem) =>
     t(individual && hasTranslation(`${item.key}.individual`) ? `${item.key}.individual` : item.key);

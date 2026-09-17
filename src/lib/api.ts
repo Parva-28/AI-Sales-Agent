@@ -1,5 +1,5 @@
 /**
- * HTTP client for the AI Sales Agent API. Attaches the JWT, normalises errors
+ * HTTP client for the KHOJ.AI API. Attaches the JWT, normalises errors
  * and broadcasts an `asa:unauthorized` event when the session expires.
  */
 
@@ -106,7 +106,7 @@ export const api = {
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
-  del: <T = void>(path: string) => request<T>('DELETE', path),
+  del: <T = void>(path: string, body?: unknown) => request<T>('DELETE', path, body),
   async blob(path: string): Promise<Blob> {
     const res = await rawRequest('GET', path);
     return res.blob();

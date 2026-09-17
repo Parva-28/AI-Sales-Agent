@@ -27,7 +27,7 @@ export const TalentSearchPage: React.FC = () => {
   const [engagement, setEngagement] = useState<'' | Engagement>('');
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [minYears, setMinYears] = useState(0);
-  const [results, setResults] = useState<{ items: TalentCard[]; ranked: boolean } | null>(null);
+  const [results, setResults] = useState<{ items: TalentCard[]; ranked: boolean; poolSize?: number } | null>(null);
   const [searching, setSearching] = useState(false);
   const [contacting, setContacting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export const TalentSearchPage: React.FC = () => {
     setError(null);
     try {
       setResults(
-        await api.post<{ items: TalentCard[]; ranked: boolean }>('/talent/search', {
+        await api.post<{ items: TalentCard[]; ranked: boolean; poolSize?: number }>('/talent/search', {
           roleTitle,
           roleDescription,
           skills,
@@ -175,8 +175,12 @@ export const TalentSearchPage: React.FC = () => {
 
           {results.items.length === 0 ? (
             <EmptyState
-              title="NO MATCHES IN RANGE"
-              description="Widen the filters, or check back — people publish their profiles as they become available."
+              title={results.poolSize ? 'NO MATCH FOR THESE FILTERS' : 'NOBODY IS OPEN TO WORK YET'}
+              description={
+                results.poolSize
+                  ? `${results.poolSize} ${results.poolSize === 1 ? 'person is' : 'people are'} open to work right now, but none match these filters. Widen the experience, engagement or availability filters.`
+                  : 'Nobody has published an open-to-work profile yet. People appear here the moment they do.'
+              }
             />
           ) : (
             <ul className="divide-y divide-ink/15">

@@ -246,7 +246,7 @@ export const LeadDetailPage: React.FC = () => {
                 <ScoreRing score={lead.fit.total} size="lg" label={lead.fit.label} />
                 <div className="flex-1 w-full space-y-3">
                   <FitBar label="Buying intent" weight={35} value={lead.fit.intent} />
-                  <FitBar label="ICP match" weight={30} value={lead.fit.icp} />
+                  <FitBar label="Fits who you serve" weight={30} value={lead.fit.icp} />
                   <FitBar label="Urgency" weight={20} value={lead.fit.urgency} />
                   <FitBar label="Freshness" weight={15} value={lead.fit.freshness} />
                 </div>

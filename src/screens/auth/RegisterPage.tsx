@@ -39,8 +39,8 @@ export const RegisterPage: React.FC = () => {
         <ErrorBanner message={error} />
         <div className="grid grid-cols-2 gap-2">
           {[
-            { id: 'business', label: 'Business', icon: Building2, hint: 'Team workspace' },
-            { id: 'individual', label: 'Individual', icon: User, hint: 'Freelancer / consultant' }
+            { id: 'business', label: 'Company', icon: Building2, hint: 'Find leads and hire people' },
+            { id: 'individual', label: 'Individual', icon: User, hint: 'Find work with your CV' }
           ].map((opt) => (
             <button
               key={opt.id}
@@ -68,7 +68,7 @@ export const RegisterPage: React.FC = () => {
           <Input id="company" required={form.accountType === 'business'} value={form.companyName} onChange={set('companyName')} />
         </div>
         <div>
-          <Label htmlFor="email">Work email</Label>
+          <Label htmlFor="email">Email</Label>
           <Input id="email" type="email" required autoComplete="email" value={form.email} onChange={set('email')} />
         </div>
         <div>
@@ -79,7 +79,8 @@ export const RegisterPage: React.FC = () => {
           {t('auth.register')}
         </Button>
         <p className="text-xs text-text-muted text-center">
-          By continuing you agree to only contact prospects lawfully and to honour do-not-call requests.
+          By continuing you agree to contact people lawfully and honour do-not-call requests, and to how we handle your
+          data in the <Link to="/privacy" className="underline">privacy notice</Link>.
         </p>
       </form>
       <p className="text-sm text-text-secondary text-center">
