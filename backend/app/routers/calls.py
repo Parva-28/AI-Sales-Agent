@@ -23,7 +23,7 @@ from app.services.call_analysis import analyze_call
 from app.services.campaign_engine import create_and_dial
 from app.services.languages import LANGUAGES, list_languages
 from app.services.phones import phone_digits
-from app.services.telephony import TelephonyError, credentials, telephony_status
+from app.services.telephony import NOT_ALLOWED, TelephonyError, credentials, number_allowed, telephony_status
 
 router = APIRouter(prefix="/calls", tags=["Calls"])
 
@@ -122,6 +122,8 @@ async def dial(body: DialRequest, request: Request, current: CurrentUser = Depen
         raise HTTPException(404, "Lead not found")
     if not lead.phone:
         raise HTTPException(400, "This lead has no phone number.")
+    if not number_allowed(current.tenant, lead.phone):
+        raise HTTPException(403, NOT_ALLOWED)
     dnc = (await db.execute(select(DoNotCall.phone).where(DoNotCall.tenant_id == current.tenant_id))).scalars().all()
     if lead.status == "do_not_call" or phone_digits(lead.phone) in {phone_digits(p) for p in dnc}:
         raise HTTPException(403, "This number is on your Do-Not-Call list.")

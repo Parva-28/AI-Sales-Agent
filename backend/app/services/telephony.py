@@ -14,6 +14,7 @@ from twilio.rest import Client
 from app.config import settings
 from app.core.security import decrypt_secret
 from app.models.db_models import Call, Tenant
+from app.services.phones import phone_digits
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,15 @@ def telephony_status(tenant: Tenant) -> dict:
     return {"ready": ready, "reason": reason, "mode": tenant.telephony_mode}
 
 
+def number_allowed(tenant: Tenant, number: str | None) -> bool:
+    """Platform-paid calls may only reach the allow-list (when one is set)."""
+    allow = settings.platform_call_allowlist_digits
+    return tenant.telephony_mode == "own" or not allow or phone_digits(number) in allow
+
+
+NOT_ALLOWED = "This number is not on the platform's approved call list. Use your own Twilio account to call it."
+
+
 def webhook_url(path: str, **params: str) -> str:
     base = settings.public_base_url.rstrip("/")
     query = f"?{urlencode(params)}" if params else ""
@@ -62,6 +72,8 @@ async def place_call(tenant: Tenant, call: Call, voicemail_detection: bool) -> s
     status = telephony_status(tenant)
     if not status["ready"]:
         raise TelephonyError(status["reason"])
+    if not number_allowed(tenant, call.to_number):
+        raise TelephonyError(NOT_ALLOWED)
     sid, token, from_number = credentials(tenant)
     client = Client(sid, token)
 
@@ -94,6 +106,30 @@ async def hangup(tenant: Tenant, call_sid: str) -> None:
     sid, token, _ = credentials(tenant)
     client = Client(sid, token)
     await asyncio.to_thread(lambda: client.calls(call_sid).update(status="completed"))
+
+
+async def delete_recordings(tenant: Tenant, recording_urls: list[str]) -> int:
+    """Best-effort removal of call recordings from Twilio when a workspace is deleted."""
+    sids = [u.rstrip("/").rsplit("/", 1)[-1].split(".")[0] for u in recording_urls if u and "/Recordings/" in u]
+    if not sids:
+        return 0
+    try:
+        sid, token, _ = credentials(tenant)
+    except TelephonyError:
+        return 0
+    client = Client(sid, token)
+
+    def _delete() -> int:
+        removed = 0
+        for rec_sid in sids:
+            try:
+                client.recordings(rec_sid).delete()
+                removed += 1
+            except Exception:  # already gone, or credentials changed since the call
+                logger.warning("Could not delete Twilio recording %s", rec_sid)
+        return removed
+
+    return await asyncio.to_thread(_delete)
 
 
 async def verify_credentials(account_sid: str, auth_token: str, from_number: str) -> None:

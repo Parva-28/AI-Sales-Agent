@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_phone_number: str = ""
+    # Numbers the platform's own Twilio account may ring, comma-separated E.164. On a public
+    # deployment anyone can register, so keep this to phones that agreed to be called.
+    # Empty = no restriction. Workspaces using their own Twilio account are not limited.
+    platform_call_allowlist: str = ""
 
     # ── Discovery sources (optional keys unlock extra connectors) ──
     tavily_api_key: str = ""
@@ -70,6 +74,12 @@ class Settings(BaseSettings):
     # ── Billing (Stripe Checkout; plan changes apply directly when unset) ──
     stripe_secret_key: str = ""
     billing_currency: str = "usd"
+
+    # ── Abuse limits ──
+    # Judges and teammates share one NAT address, so the velocity rule must not lock
+    # them out; it stays a spend cap against genuine abuse.
+    signup_alert_per_ip_per_day: int = 10
+    signup_block_per_ip_per_day: int = 50
 
     # ── Campaign engine ──
     run_scheduler: bool = True
@@ -90,6 +100,10 @@ class Settings(BaseSettings):
             return self.encryption_key.encode()
         digest = hashlib.sha256(self.jwt_secret.encode()).digest()
         return base64.urlsafe_b64encode(digest)
+
+    @property
+    def platform_call_allowlist_digits(self) -> set[str]:
+        return {"".join(ch for ch in n if ch.isdigit()) for n in self.platform_call_allowlist.split(",") if n.strip()}
 
     @property
     def twilio_configured(self) -> bool:

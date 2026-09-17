@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -15,7 +15,11 @@ from app.core.fraud import check_signup
 from app.core.security import CurrentUser, client_ip, create_access_token, get_current_user, hash_password, verify_password
 from app.core.serializers import tenant_out, user_out
 from app.db import get_db
-from app.models.db_models import BusinessProfile, Tenant, User, utcnow
+from app.services.telephony import delete_recordings
+from app.models.db_models import (
+    AgentSession, AuditLog, BusinessProfile, Call, Campaign, CampaignLead, DiscoveryRun, DoNotCall, FraudFlag, Lead, Match,
+    Meeting, Notification, TalentProfile, Tenant, UsageRecord, User, utcnow,
+)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -118,3 +122,78 @@ async def me(current: CurrentUser = Depends(get_current_user), db: AsyncSession 
         "onboardingComplete": bool(profile and profile.analyzed_at),
         "validationStatus": profile.validation_status if profile else "pending",
     }
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str
+    confirm: str = ""
+
+
+async def _erase_workspace(db: AsyncSession, tenant_id: str) -> None:
+    """Hard-deletes everything a workspace owns. Explicit deletes (children first) so it behaves the
+    same on SQLite, which does not enforce ON DELETE CASCADE, and on Postgres."""
+    both_sides = lambda model: or_(model.company_tenant_id == tenant_id, model.talent_tenant_id == tenant_id)  # noqa: E731
+    for stmt in (
+        delete(AgentSession).where(both_sides(AgentSession)),
+        delete(Meeting).where(both_sides(Meeting)),
+        delete(Match).where(both_sides(Match)),
+        delete(CampaignLead).where(CampaignLead.tenant_id == tenant_id),
+        delete(Call).where(Call.tenant_id == tenant_id),
+        delete(Campaign).where(Campaign.tenant_id == tenant_id),
+        delete(Lead).where(Lead.tenant_id == tenant_id),
+        delete(DiscoveryRun).where(DiscoveryRun.tenant_id == tenant_id),
+        delete(DoNotCall).where(DoNotCall.tenant_id == tenant_id),
+        delete(Notification).where(Notification.tenant_id == tenant_id),
+        delete(TalentProfile).where(TalentProfile.tenant_id == tenant_id),
+        delete(BusinessProfile).where(BusinessProfile.tenant_id == tenant_id),
+        delete(UsageRecord).where(UsageRecord.tenant_id == tenant_id),
+        delete(FraudFlag).where(FraudFlag.tenant_id == tenant_id),
+        delete(User).where(User.tenant_id == tenant_id),
+        delete(Tenant).where(Tenant.id == tenant_id),
+    ):
+        await db.execute(stmt)
+
+
+@router.delete("/me")
+async def delete_account(
+    body: DeleteAccountRequest,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Permanently deletes the caller's account. A workspace owner takes the whole workspace with them
+    (CV text, profile, leads, calls, matches, meetings); a team member removes only their own login."""
+    user = current.user
+    if body.confirm.strip().upper() != "DELETE":
+        raise HTTPException(400, 'Type DELETE to confirm.')
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Password is incorrect.")
+    if user.role == "platform_admin":
+        raise HTTPException(403, "Platform admin accounts are removed by the developer, not from the app.")
+
+    tenant_id, email = current.tenant_id, user.email
+    teammates = (await db.execute(
+        select(func.count(User.id)).where(User.tenant_id == tenant_id, User.id != user.id)
+    )).scalar_one()
+    scope = "user" if user.role != "owner" else "workspace"
+    if scope == "workspace" and teammates:
+        raise HTTPException(409, "Remove your team members in Settings first, then delete the workspace.")
+
+    if scope == "workspace":
+        recordings = (await db.execute(select(Call.recording_url).where(
+            Call.tenant_id == tenant_id, Call.recording_url.is_not(None)))).scalars().all()
+        await delete_recordings(current.tenant, list(recordings))
+        await _erase_workspace(db, tenant_id)
+    else:
+        await db.execute(delete(FraudFlag).where(FraudFlag.user_id == user.id))
+        await db.execute(delete(User).where(User.id == user.id))
+
+    # The audit trail keeps what happened, but no longer who it was.
+    scrub = or_(AuditLog.actor_user_id == user.id, AuditLog.actor_email == email)
+    if scope == "workspace":
+        scrub = or_(scrub, AuditLog.tenant_id == tenant_id)
+    await db.execute(update(AuditLog).where(scrub).values(actor_email="deleted-user", ip=None, detail={}))
+    audit(db, "account.deleted", tenant_id=tenant_id, actor_email="deleted-user", detail={"scope": scope},
+          ip=None)
+    await db.commit()
+    return {"deleted": scope}
