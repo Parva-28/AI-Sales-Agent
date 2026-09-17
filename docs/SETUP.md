@@ -1,4 +1,4 @@
-# AI Sales Agent — Setup Guide (from zero)
+# KHOJ.AI — Setup Guide (from zero)
 
 Follow top to bottom. Steps 1–4 get the product running with AI lead discovery.
 Step 5 adds real phone calls. Steps 6–7 cover the mobile apps and deployment.

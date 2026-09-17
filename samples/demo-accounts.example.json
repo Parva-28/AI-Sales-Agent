@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "Copy to backend/demo-accounts.json and replace every value with REAL details before running",
+    "scripts/prepare_demo_accounts.py. The AI builds each profile from whatever you put here, so use a",
+    "real company website and real CVs from people who agreed to be listed. Do not invent people.",
+    "cvTextFile is a path to a plain-text copy of that person's CV (relative to the backend folder).",
+    "The admin account only becomes an admin if its email is in the server's PLATFORM_ADMIN_EMAILS."
+  ],
+  "checkRole": "the role you expect the published people to match, e.g. Power BI developer",
+  "discoverySources": ["ted", "ukcf", "freelancer", "remotive", "jobicy", "hackernews"],
+  "accounts": [
+    {
+      "accountType": "business",
+      "name": "YOUR NAME",
+      "email": "company@example.com",
+      "password": "CHANGE-ME",
+      "companyName": "YOUR REAL COMPANY NAME",
+      "website": "https://your-real-company-website.example",
+      "description": "Optional extra context about what the company sells.",
+      "runDiscovery": true
+    },
+    {
+      "accountType": "individual",
+      "name": "REAL PERSON'S NAME",
+      "email": "person@example.com",
+      "password": "CHANGE-ME",
+      "cvTextFile": "cv-real-person.txt",
+      "publishProfile": true
+    },
+    {
+      "accountType": "business",
+      "name": "Platform Admin",
+      "email": "admin@example.com",
+      "password": "CHANGE-ME",
+      "companyName": "KHOJ.AI Ops",
+      "description": "Platform operations account used for the admin console.",
+      "isAdmin": true,
+      "runDiscovery": false
+    }
+  ]
+}

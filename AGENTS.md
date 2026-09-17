@@ -1,4 +1,4 @@
-# AGENTS.md — AI Sales Agent
+# AGENTS.md — KHOJ.AI
 
 Context for AI coding agents working in this repo. `README.md` covers the product, setup and deployment; this file covers conventions.
 
