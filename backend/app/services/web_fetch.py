@@ -88,7 +88,7 @@ def html_to_text(html: str) -> tuple[str, str, list[str]]:
     return title, text, links
 
 
-async def crawl_site(start_url: str, max_pages: int = 6, max_chars: int = 20000) -> dict:
+async def crawl_site(start_url: str, max_pages: int = 6, max_chars: int = 20000, include_page_text: bool = False) -> dict:
     """Fetch the homepage plus the most relevant same-domain pages."""
     start_url = normalize_url(start_url)
     pages: list[dict] = []
@@ -132,7 +132,7 @@ async def crawl_site(start_url: str, max_pages: int = 6, max_chars: int = 20000)
         used += len(chunk)
         if used >= max_chars:
             break
-    return {"pages": [{"url": p["url"], "title": p["title"]} for p in pages], "errors": errors, "text": "\n\n".join(combined)}
+    return {"pages": [p if include_page_text else {"url": p["url"], "title": p["title"]} for p in pages], "errors": errors, "text": "\n\n".join(combined)}
 
 
 def extract_contacts(text: str) -> dict[str, list[str]]:

@@ -34,7 +34,6 @@ POSTS_PER_QUERY = 10
 MAX_KEYWORD_QUERIES = 4
 MAX_PHRASE_QUERIES = 3
 LLM_BATCH_SIZE = 8
-MAX_ENRICH_PER_RUN = 8
 DEFAULT_SOURCES = ["ted", "ukcf", "freelancer", "remotive", "jobicy", "hackernews", "reddit", "social", "web"]
 
 # Words that match almost any post — useless as search terms or relevance evidence on their own.
@@ -264,46 +263,54 @@ def _norm_company(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", _COMPANY_SUFFIXES.sub("", name.lower()))
 
 
-async def lookup_company_domain(name: str) -> Optional[str]:
+async def lookup_company_domain(name: str, strict: bool = False) -> Optional[str]:
     """Resolve a company's public website from its name (exact name matches only, to avoid wrong companies)."""
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.get("https://autocomplete.clearbit.com/v1/companies/suggest", params={"query": name})
         if resp.status_code != 200:
+            if strict:
+                raise FetchError("Company website lookup unavailable")
             return None
         target = _norm_company(name)
         for item in resp.json():
             if target and _norm_company(item.get("name") or "") == target and item.get("domain"):
                 return item["domain"]
     except (httpx.HTTPError, ValueError):
+        if strict:
+            raise FetchError("Company website lookup unavailable")
         return None
     return None
 
 
-async def enrich_lead(lead: Lead) -> bool:
+async def enrich_lead(lead: Lead, strict: bool = False) -> bool:
     """Public-website enrichment: find the company site, then add published emails/phones with provenance."""
     if not lead.company_website and lead.company_name:
-        domain = await lookup_company_domain(lead.company_name)
+        domain = await lookup_company_domain(lead.company_name, strict=strict)
         if domain:
             lead.company_website = f"https://{domain}"
             lead.field_sources = {**(lead.field_sources or {}), "company_website": "company_directory_lookup"}
     if not lead.company_website:
         return False
     try:
-        crawl = await crawl_site(lead.company_website, max_pages=3, max_chars=15000)
+        crawl = await crawl_site(lead.company_website, max_pages=3, max_chars=15000, include_page_text=True)
     except FetchError:
+        if strict:
+            raise
         return False
     if not crawl["pages"]:
+        if strict and crawl.get("errors"):
+            raise FetchError("Could not read the public company website")
         return False
-    contacts = extract_contacts(crawl["text"])
     sources = dict(lead.field_sources or {})
-    page = crawl["pages"][0]["url"]
-    if not lead.email and contacts["emails"]:
-        lead.email = contacts["emails"][0]
-        sources["email"] = f"company_website:{page}"
-    if not lead.phone and contacts["phones"]:
-        lead.phone = contacts["phones"][0]
-        sources["phone"] = f"company_website:{page}"
+    for page in crawl["pages"]:
+        contacts = extract_contacts(page.get("text", ""))
+        if not lead.email and contacts["emails"]:
+            lead.email = contacts["emails"][0]
+            sources["email"] = f"company_website:{page['url']}"
+        if not lead.phone and contacts["phones"]:
+            lead.phone = contacts["phones"][0]
+            sources["phone"] = f"company_website:{page['url']}"
     lead.field_sources = sources
     lead.enriched_at = utcnow()
     if not lead.timezone:
@@ -357,12 +364,12 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     quota = await remaining_lead_quota(db, tenant)
     to_create = candidates[:quota]
 
-    enrich_targets = [l for l in to_create if l.company_website or l.company_name][:MAX_ENRICH_PER_RUN]
-    await asyncio.gather(*(enrich_lead(l) for l in enrich_targets))
-
     for lead in to_create:
         db.add(lead)
         record_usage(db, tenant.id, "lead_created", 1, lead.id)
+    await db.flush()
+    from app.services.enrichment import enqueue_leads
+    await enqueue_leads(db, tenant.id, to_create)
     run.leads_created = len(to_create)
     run.status = "completed"
     run.finished_at = utcnow()

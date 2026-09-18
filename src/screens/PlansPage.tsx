@@ -29,7 +29,7 @@ const Usage: React.FC<{ label: string; used: number; total: number; tone?: 'acce
 };
 
 export const PlansPage: React.FC = () => {
-  const { setTenant, refresh } = useAuth();
+  const { setTenant } = useAuth();
   const [params, setParams] = useSearchParams();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [sub, setSub] = useState<Subscription | null>(null);
@@ -60,15 +60,9 @@ export const PlansPage: React.FC = () => {
     setBusy(plan.id);
     setError(null);
     try {
-      const res = await api.post<{ checkoutUrl: string | null; tenant?: Tenant }>('/billing/change-plan', { plan: plan.id });
-      if (res.checkoutUrl) {
-        window.location.href = res.checkoutUrl;
-        return;
-      }
-      if (res.tenant) setTenant(res.tenant);
-      await refresh();
-      await load();
-      setNotice(`You're now on ${plan.name}.`);
+      const res = await api.post<{ checkoutUrl: string }>('/billing/change-plan', { plan: plan.id });
+      if (!res.checkoutUrl) throw new Error('Checkout is unavailable. Your current plan has not changed.');
+      window.location.href = res.checkoutUrl;
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -103,7 +97,7 @@ export const PlansPage: React.FC = () => {
       {notice && <InfoBanner tone="success">{notice}</InfoBanner>}
       {sub.trialExpired && <InfoBanner tone="warning">Your free trial has ended. Choose a plan to keep discovering and calling.</InfoBanner>}
       {!sub.paymentProvider && (
-        <InfoBanner>No payment provider is configured on this server, so plan changes apply immediately without checkout.</InfoBanner>
+        <InfoBanner>Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan and usage limits have not changed.</InfoBanner>
       )}
 
       <div className="grid lg:grid-cols-3 gap-6">
@@ -157,8 +151,8 @@ export const PlansPage: React.FC = () => {
                     Current plan
                   </Button>
                 ) : p.id === 'trial' ? null : (
-                  <Button variant="upgrade" className="w-full" isLoading={busy === p.id} onClick={() => choose(p)}>
-                    Choose {p.name}
+                  <Button variant="upgrade" className="w-full" disabled={!sub.paymentProvider || busy !== null} isLoading={busy === p.id} onClick={() => choose(p)}>
+                    {sub.paymentProvider ? `Choose ${p.name}` : 'Payment unavailable'}
                   </Button>
                 )}
               </div>

@@ -84,7 +84,7 @@ One React codebase runs on **Web, Android and iOS** (Capacitor) against a multi-
 | **Real phone calls (Twilio)** | ⚠️ Code complete and signature-validated. **No live call placed yet**: needs a Twilio number and a public URL |
 | Indian-language natural voices (Sarvam) | ⚠️ Integrated. Needs `SARVAM_API_KEY` |
 | LinkedIn / X / web discovery (Tavily) | ⚠️ Integrated. Needs `TAVILY_API_KEY` |
-| Stripe checkout | ⚠️ Integrated. Needs `STRIPE_SECRET_KEY`; without it, plan changes apply directly |
+| Stripe checkout | ⚠️ Integrated. Needs `STRIPE_SECRET_KEY`; without it, paid plan changes are blocked |
 | Android / iOS apps | ⚠️ Capacitor projects ready and branded KHOJ.AI. Not yet built on a device; iOS needs a Mac |
 | Deployment | ⚠️ Render blueprint ready (free plan). Not yet deployed |
 | Sending follow-up emails | ❌ Drafted by AI, not sent |
@@ -145,7 +145,7 @@ The account type is chosen at registration. Every AI prompt adapts to it: a comp
 - Relevance pre-filter, then LLM qualification that may only use facts present in the source.
 - Four-factor explainable fit score, exact-quote evidence and AI reasoning on every lead.
 - Each discovered opportunity is labelled `tender`, `project`, `job` or `post`, with a filter.
-- Import from CSV/XLSX (up to 5,000 rows) with column mapping, dedupe and phone validation; export to CSV.
+- Import from CSV/XLSX (up to 5,000 rows) with column mapping, dedupe and phone validation; export to CSV or Excel.
 - Per-lead actions: rescore, an AI brief on how to approach (a first-person pitch for individuals), company-website enrichment.
 
 **Talent marketplace**
@@ -363,7 +363,7 @@ All variables are read by `backend/app/config.py` and listed in `backend/.env.ex
 | `X_BEARER_TOKEN` | empty | X official recent-search API |
 | `SAM_GOV_API_KEY` | empty | US government tenders |
 | `DISCOVERY_INTERVAL_HOURS` | `6` | Continuous discovery interval |
-| `STRIPE_SECRET_KEY` | empty | Stripe Checkout. Without it, plan changes apply directly |
+| `STRIPE_SECRET_KEY` | empty | Stripe Checkout. Without it, paid plan changes are blocked |
 | `BILLING_CURRENCY` | `usd` | Checkout currency |
 | `RUN_SCHEDULER` | `true` | Campaign engine and continuous discovery. Set `false` in tests |
 | `CAMPAIGN_TICK_SECONDS` | `30` | How often the campaign engine runs |
@@ -438,7 +438,9 @@ Fit labels: **Excellent** ≥ 85 · **Strong** ≥ 70 · **Moderate** ≥ 50 · 
 Lead origins: `discovered`, `imported`, `manual`, `crm`.
 Lead statuses: `new`, `reviewed`, `in_campaign`, `contacted`, `callback`, `interested`, `not_interested`, `handed_off`, `do_not_call`.
 
-**Opportunity type** — every discovered lead is labelled from its source: `tender` (TED, UK Contracts Finder, SAM.gov), `project` (Freelancer.com), `job` (Remotive, Jobicy) or `post` (Hacker News, Reddit, LinkedIn, X, web). It appears as `opportunityType` in the API, as a badge in the app, and as the `oppType` filter on `GET /leads` and `GET /leads/export.csv`.
+**Saved segments and enrichment queue** - Save, update and delete workspace filter sets; export the same matching leads to CSV or Excel; queue all eligible leads for public-website enrichment with retry and outcome tracking. See [UI checks and processing details](docs/LEAD_WORKFLOWS.md).
+
+**Opportunity type** — every discovered lead is labelled from its source: `tender` (TED, UK Contracts Finder, SAM.gov), `project` (Freelancer.com), `job` (Remotive, Jobicy) or `post` (Hacker News, Reddit, LinkedIn, X, web). It appears as `opportunityType` in the API, as a badge in the app, and as the `oppType` filter on `GET /leads` and `GET /leads/export.csv` and `GET /leads/export.xlsx`.
 
 ---
 
@@ -525,11 +527,13 @@ Call statuses: `queued`, `ringing`, `in_progress`, `completed`, `no_answer`, `bu
 
 Campaign statuses: `draft`, `scheduled`, `running`, `paused`, `completed`.
 
-The engine runs every `CAMPAIGN_TICK_SECONDS`. On each tick it skips Do-Not-Call numbers, leads without a phone and leads already interested or opted out; respects the concurrency limit, voice-minute quota and fraud limits; honours callbacks at the agreed time even outside the window; marks prospects `unreachable` after the last attempt; and completes the campaign with a summary notification.
+The engine runs every `CAMPAIGN_TICK_SECONDS`. On each tick it skips Do-Not-Call numbers, leads without a phone and leads who already responded or opted out; respects the concurrency limit, voice-minute quota and fraud limits; honours explicit callbacks requested by the prospect at the agreed time even outside the window; marks prospects `unreachable` after the last attempt; and completes the campaign with a summary notification.
 
 A campaign will not launch without working telephony and an approved offering.
 
 ---
+
+Monthly campaigns repeat in the next calendar month after a run finishes, on the original start day and local time in the campaign default time zone. Short months use their final day (January 31 -> February 28 -> March 31). Repeat runs never reset completed conversations, and responded prospects cannot be added to another campaign. Explicit callbacks remain attached to the requesting conversation.
 
 ## 15. Plans, quotas and entitlements
 
@@ -542,6 +546,7 @@ A campaign will not launch without working telephony and an approved offering.
 
 - Usage is metered monthly: leads created, voice seconds, AI requests, discovery runs (`GET /billing/subscription`).
 - Expired trial → HTTP **402** until a plan is chosen. Suspended workspace or a product not subscribed → HTTP **403**.
+- Without Stripe configured, paid plan changes return HTTP **503** and the UI disables checkout; the current plan and quotas stay unchanged.
 - Only the workspace owner can change plans. With Stripe configured, `POST /billing/change-plan` returns a Checkout URL and `POST /billing/confirm` applies the plan after payment.
 
 ---
@@ -670,10 +675,12 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 | Auth | `POST /auth/register` · `POST /auth/login` · `GET /auth/me` · `DELETE /auth/me` (body `{"password", "confirm": "DELETE"}`) |
 | Business / profile | `GET /business/profile` · `POST /business/analyze` · `PUT /business/profile` · `POST /business/request-review` · `PUT /business/products` |
 | Discovery | `GET /discovery/sources` · `POST /discovery/run` · `GET /discovery/runs` · `GET /discovery/runs/{id}` |
-| Leads | `GET /leads` (filters `q`, `status`, `origin`, `source`, `oppType`, `minFit`, `hot`, `hasPhone`, `runId`, `sort`) · `POST /leads` · `GET /leads/export.csv` · `POST /leads/import/preview` · `POST /leads/import` · `GET/PATCH/DELETE /leads/{id}` · `POST /leads/bulk` · `POST /leads/{id}/rescore` · `POST /leads/{id}/approach` · `POST /leads/{id}/enrich` |
+| Leads | `GET /leads` (filters `q`, `status`, `origin`, `source`, `oppType`, `minFit`, `hot`, `hasPhone`, `runId`, `sort`) · `POST /leads` · `GET /leads/export.csv` / `GET /leads/export.xlsx` · `POST /leads/import/preview` · `POST /leads/import` · `GET/PATCH/DELETE /leads/{id}` · `POST /leads/bulk` · `POST /leads/{id}/rescore` · `POST /leads/{id}/approach` · `POST /leads/{id}/enrich` |
 | Talent | `GET /talent/me` · `PUT /talent/me` · `POST /talent/search` |
 | Matches | `POST /matches` · `GET /matches` · `GET /matches/{id}` · `POST /matches/{id}/sessions` · `POST /matches/{id}/sessions/{sid}/turn` · `POST /matches/{id}/sessions/{sid}/end` · `GET /matches/{id}/sessions/{sid}` · `POST /matches/{id}/meetings` |
 | Meetings | `GET /meetings` (`upcoming`) · `POST /meetings/{id}/decision` |
+| Saved segments | `GET/POST /lead-segments` and `PUT/DELETE /lead-segments/{id}` |
+| Enrichment queue | `GET/POST /enrichment` (progress, queue matching or selected leads, retry completed checks) |
 | Campaigns | `GET /campaigns` · `POST /campaigns` · `GET/PATCH/DELETE /campaigns/{id}` · `POST /campaigns/{id}/leads` · `DELETE /campaigns/{id}/leads/{lead_id}` · `POST /campaigns/{id}/launch` · `/pause` · `/resume` · `/repeat` |
 | Calls | `GET /calls/languages` · `GET /calls` · `GET /calls/{id}` · `GET /calls/{id}/recording` · `POST /calls/{id}/analyze` · `POST /calls/dial` |
 | Browser calls | `GET /voice/status` · `POST /voice/sessions` · `POST /voice/sessions/{id}/turn` · `POST /voice/sessions/{id}/end` |

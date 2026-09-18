@@ -12,6 +12,7 @@ export const CampaignDetailPage: React.FC = () => {
   const { campaignId } = useParams<{ campaignId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const enrollmentNotice = (location.state as { enrollmentNotice?: string } | null)?.enrollmentNotice;
   const [c, setC] = useState<CampaignDetail | null>(null);
   const [error, setError] = useState<string | null>((location.state as { launchError?: string } | null)?.launchError || null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -103,12 +104,14 @@ export const CampaignDetailPage: React.FC = () => {
         </div>
       </div>
       <ErrorBanner message={error && error !== c.telephony.reason ? error : null} />
+      {enrollmentNotice && <InfoBanner tone="warning">{enrollmentNotice}</InfoBanner>}
       {!c.telephony.ready && (
         <InfoBanner tone="warning" action={<Link to="/settings?tab=calling"><Button size="sm" variant="outline">Calling settings</Button></Link>}>
           Phone calls can't be placed yet: {c.telephony.reason}
         </InfoBanner>
       )}
 
+      <InfoBanner>Repeat runs retry only prospects who have not responded. Your team handles conversations after a response, except for an explicit callback requested by the prospect.</InfoBanner>
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
         <Stat label="Leads" value={s.total || 0} />
         <Stat label="Waiting" value={(s.pending || 0) + (s.no_answer || 0) + (s.busy || 0) + (s.failed || 0) + (s.voicemail || 0)} />
@@ -128,7 +131,7 @@ export const CampaignDetailPage: React.FC = () => {
           Attempts: <strong>{c.maxAttempts}</strong>, retry every {c.retryIntervalMinutes} min
         </span>
         <span>Voicemail: {c.voicemailEnabled ? 'on' : 'off'}</span>
-        <span>Repeat: {c.recurrence}</span>
+        <span>Repeat: {c.recurrence === 'monthly' ? `Monthly (calendar month, ${c.defaultTimezone})` : c.recurrence}</span>
         {c.startAt && <span>Start: {fmtDateTime(c.startAt)}</span>}
         {c.nextRunAt && <span>Next run: {fmtDateTime(c.nextRunAt)}</span>}
       </Card>

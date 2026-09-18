@@ -1,6 +1,6 @@
 """
 Billing router — plans, subscription usage, and plan changes through Stripe
-Checkout (when STRIPE_SECRET_KEY is set) or directly (when it isn't).
+Checkout. Paid plan changes require a configured payment provider.
 """
 
 from typing import Any
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.activity import audit, notify, usage_this_month
 from app.core.entitlements import trial_expired
-from app.core.security import CurrentUser, client_ip, get_current_user, require_owner
+from app.core.security import CurrentUser, get_current_user, require_owner
 from app.core.serializers import tenant_out
 from app.db import get_db
 from app.models.db_models import Tenant
@@ -103,12 +103,7 @@ async def change_plan(body: PlanChange, request: Request, current: CurrentUser =
             raise HTTPException(502, "Could not start checkout with the payment provider.")
         return {"checkoutUrl": resp.json()["url"]}
 
-    apply_plan(current.tenant, body.plan)
-    audit(db, "billing.plan_changed", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
-          target_type="tenant", target_id=current.tenant_id, detail={"plan": body.plan, "payment": "none_configured"},
-          ip=client_ip(request))
-    await db.commit()
-    return {"tenant": tenant_out(current.tenant), "checkoutUrl": None}
+    raise HTTPException(503, "Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan has not changed.")
 
 
 @router.post("/confirm")

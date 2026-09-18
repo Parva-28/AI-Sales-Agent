@@ -13,7 +13,7 @@ from app.config import DEFAULT_JWT_SECRET, settings
 from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.db import init_db
 from app.routers import (
-    admin, analytics, auth, billing, business, calls, campaigns, discovery, integrations, leads, notifications,
+    admin, analytics, auth, billing, business, calls, campaigns, discovery, enrichment, integrations, lead_segments, leads, notifications,
     talent, twilio_webhooks, voice, workspace,
 )
 from app.services import scheduler
@@ -68,6 +68,8 @@ API = "/api/v1"
 for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
                billing, admin, integrations, talent, twilio_webhooks):
     app.include_router(module.router, prefix=API)
+app.include_router(enrichment.router, prefix=API)
+app.include_router(lead_segments.router, prefix=API)
 app.include_router(integrations.public_router, prefix=API)
 app.include_router(talent.matches_router, prefix=API)
 app.include_router(talent.meetings_router, prefix=API)

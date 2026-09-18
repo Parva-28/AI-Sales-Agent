@@ -8,13 +8,14 @@ import io
 import json
 import logging
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import audit, record_usage
@@ -22,7 +23,7 @@ from app.core.entitlements import ensure_active, remaining_lead_quota
 from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
-from app.models.db_models import BusinessProfile, Call, DoNotCall, Lead, utcnow
+from app.models.db_models import BusinessProfile, Call, DoNotCall, EnrichmentJob, Lead, utcnow
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service
@@ -134,38 +135,60 @@ async def list_leads(
             "platforms": sorted(p for p in platforms if p)}
 
 
-@router.get("/export.csv")
+@router.get("/export.{format}")
 async def export_leads(
+    format: Literal["csv", "xlsx"],
     q: Optional[str] = None,
     status: Optional[str] = None,
     origin: Optional[str] = None,
     minFit: int = 0,
     source: Optional[str] = None,
     hot: bool = False,
+    hasPhone: bool = False,
+    runId: Optional[str] = None,
+    sort: str = "fit",
     oppType: Optional[str] = None,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (await db.execute(_apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot,
-                                            False, None, oppType).order_by(Lead.fit_total.desc()))).scalars().all()
-    buf = io.StringIO()
-    writer = csv.writer(buf)
+                                            hasPhone, runId, oppType).order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc()))).scalars().all()
     header = ["id", "status", "fit_total", "fit_label", "interest_score", "hot", "prospect_name", "title", "company_name",
               "company_website", "email", "phone", "location", "country", "timezone", "source_platform", "source_url",
               "source_posted_at", "requirement_title", "evidence", "field_sources", "origin", "created_at"]
-    writer.writerow(header)
+    values = [header]
     for l in rows:
-        writer.writerow([
+        values.append([
             l.id, l.status, l.fit_total, l.fit_label, l.interest_score, l.is_hot, l.prospect_name, l.title,
             l.company_name, l.company_website, l.email, l.phone, l.location, l.country, l.timezone, l.source_platform,
             l.source_url, l.source_posted_at.isoformat() if l.source_posted_at else "", l.requirement_title,
             " | ".join(l.evidence_snippets or []), json.dumps(l.field_sources or {}), l.origin, l.created_at.isoformat(),
         ])
+    if format == "xlsx":
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Leads"
+        for row_index, row in enumerate(values, start=1):
+            for column_index, value in enumerate(row, start=1):
+                cell = sheet.cell(row_index, column_index, ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value)
+                if isinstance(value, str):
+                    cell.data_type = "s"  # Source text must never become an Excel formula.
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        buf = io.BytesIO()
+        workbook.save(buf)
+        content, media = buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        for row in values:
+            writer.writerow(["'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v for v in row])
+        content, media = buf.getvalue(), "text/csv"
     audit(db, "leads.exported", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
-          detail={"count": len(rows)})
+          detail={"count": len(rows), "format": format})
     await db.commit()
-    filename = f"leads-{datetime.now().strftime('%Y%m%d-%H%M')}.csv"
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+    filename = f"leads-{datetime.now().strftime('%Y%m%d-%H%M')}.{format}"
+    return StreamingResponse(iter([content]), media_type=media,
                              headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
@@ -390,6 +413,7 @@ async def update_lead(lead_id: str, body: LeadUpdate, request: Request,
 async def delete_lead(lead_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
                       db: AsyncSession = Depends(get_db)):
     lead = await _get_lead(db, current, lead_id)
+    await db.execute(delete(EnrichmentJob).where(EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id == lead.id))
     await db.delete(lead)
     audit(db, "lead.deleted", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
           target_type="lead", target_id=lead_id, ip=client_ip(request))
@@ -409,6 +433,7 @@ async def bulk_action(body: BulkAction, current: CurrentUser = Depends(get_curre
         raise HTTPException(400, "Invalid status")
     for lead in rows:
         if body.delete:
+            await db.execute(delete(EnrichmentJob).where(EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id == lead.id))
             await db.delete(lead)
         elif body.status:
             lead.status = body.status

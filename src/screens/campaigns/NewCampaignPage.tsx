@@ -63,7 +63,7 @@ export const NewCampaignPage: React.FC = () => {
       .get<Paginated<Lead>>('/leads', { hasPhone: true, pageSize: 200, sort: 'fit', origin: params.get('origin') || '' })
       .then((res) => {
         setLeads(res.items);
-        if (params.get('origin') && !preselected.length) setSelected(res.items.filter((l) => !['do_not_call', 'interested'].includes(l.status)).map((l) => l.id));
+        if (params.get('origin') && !preselected.length) setSelected(res.items.filter((l) => !['do_not_call', 'not_interested', 'interested', 'handed_off', 'contacted', 'callback'].includes(l.status)).map((l) => l.id));
       })
       .catch((e) => setError(errorText(e)));
   }, [params, preselected.length]);
@@ -78,7 +78,7 @@ export const NewCampaignPage: React.FC = () => {
     if (form.mode === 'calling_only' && selected.length === 0) return setError('Select at least one lead to call.');
     setBusy(true);
     try {
-      const campaign = await api.post<Campaign>('/campaigns', {
+      const campaign = await api.post<Campaign & { enrollment: { added: number; skipped: { reason: string }[] } }>('/campaigns', {
         ...form,
         leadIds: selected,
         startAt: form.scheduleType === 'later' ? fromLocalInput(form.startAt) : null,
@@ -92,7 +92,11 @@ export const NewCampaignPage: React.FC = () => {
           launchError = errorText(e);
         }
       }
-      navigate(`/campaigns/${campaign.id}`, { state: { launchError } });
+      const skipped = campaign.enrollment.skipped;
+      const enrollmentNotice = skipped.length
+        ? `${skipped.length} lead(s) skipped: ${[...new Set(skipped.map((item) => item.reason))].join('; ')}.`
+        : null;
+      navigate(`/campaigns/${campaign.id}`, { state: { launchError, enrollmentNotice } });
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -260,6 +264,7 @@ export const NewCampaignPage: React.FC = () => {
 
       <Card className="space-y-4">
         <h2 className="text-sm font-semibold">4 · Retries, voicemail & repeat</h2>
+        <p className="text-sm text-text-secondary">Routine retries stop after a prospect responds. Your team handles follow-up; only an explicit callback requested by the prospect can run automatically.</p>
         <div className="grid sm:grid-cols-3 gap-4">
           <div>
             <Label hint="until the prospect answers">Max attempts per lead</Label>
@@ -293,8 +298,9 @@ export const NewCampaignPage: React.FC = () => {
               <option value="none">Don't repeat</option>
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
+              <option value="monthly">Monthly (calendar month)</option>
             </Select>
+            {form.recurrence === 'monthly' && <p className="text-xs text-text-secondary mt-2">After each run finishes, repeat next calendar month on the original start day and time in {form.defaultTimezone}. Short months use their last day.</p>}
           </div>
         </div>
         <Toggle checked={form.voicemailEnabled} onChange={(v) => set('voicemailEnabled', v)} label="Leave a voicemail when a machine answers" />

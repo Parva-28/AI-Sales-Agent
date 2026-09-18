@@ -5,7 +5,9 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { Input, Label, Select, Textarea } from '../../components/ui/Field';
-import { EmptyState, ErrorBanner, FitPill, PageHeader, Pagination, Spinner, StatusBadge } from '../../components/ui/Common';
+import { EmptyState, ErrorBanner, InfoBanner, FitPill, PageHeader, Pagination, Spinner, StatusBadge } from '../../components/ui/Common';
+import { SavedLeadSegments } from '../../components/shared/SavedLeadSegments';
+import { EnrichmentPanel, queueMessage, type QueueResult } from '../../components/shared/EnrichmentPanel';
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { api, errorText } from '../../lib/api';
 import type { Lead, Paginated } from '../../lib/types';
@@ -91,6 +93,9 @@ export const LeadsPage: React.FC = () => {
   const [campaignOpen, setCampaignOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+  const [enrichmentRefresh, setEnrichmentRefresh] = useState(0);
+  const [notice, setNotice] = useState('');
 
   const filters = {
     q: params.get('q') || '',
@@ -142,15 +147,24 @@ export const LeadsPage: React.FC = () => {
     }
   };
 
-  const exportCsv = async () => {
+  const exportFile = async (format: 'csv' | 'xlsx') => {
     setExporting(true);
     try {
-      await api.download('/leads/export.csv', { q: filters.q, status: filters.status, origin: filters.origin, minFit: filters.minFit, source: filters.source, oppType: filters.oppType, hot: filters.hot }, 'leads.csv');
+      await api.download(`/leads/export.${format}`, { ...filters, page: undefined }, `leads.${format}`);
     } catch (e) {
       setError(errorText(e));
     } finally {
       setExporting(false);
     }
+  };
+
+  const enrich = async (leadIds?: string[]) => {
+    setEnriching(true); setError(null);
+    try {
+      const savedFilters = Object.fromEntries(Object.entries(filters).filter(([key]) => key !== 'page'));
+      const result = await api.post<QueueResult>('/enrichment', leadIds ? { leadIds } : { filters: savedFilters });
+      setNotice(queueMessage(result)); setEnrichmentRefresh((value) => value + 1);
+    } catch (e) { setError(errorText(e)); } finally { setEnriching(false); }
   };
 
   const items = data?.items || [];
@@ -163,9 +177,10 @@ export const LeadsPage: React.FC = () => {
         subtitle={data ? `${data.total} ${noun(data.total)}${filters.runId ? ' from this discovery run' : ''}` : 'Loading…'}
         actions={
           <>
-            <Button variant="outline" leftIcon={<Download className="w-4 h-4" />} isLoading={exporting} onClick={exportCsv}>
+            <Button variant="outline" leftIcon={<Download className="w-4 h-4" />} isLoading={exporting} onClick={() => exportFile('csv')}>
               Export CSV
             </Button>
+            <Button variant="outline" disabled={exporting} onClick={() => exportFile('xlsx')}>Export Excel</Button>
             <Link to="/leads/import">
               <Button variant="outline" leftIcon={<Upload className="w-4 h-4" />}>
                 Import
@@ -178,11 +193,17 @@ export const LeadsPage: React.FC = () => {
         }
       />
       <ErrorBanner message={error} />
+      {notice && <InfoBanner>{notice}</InfoBanner>}
+      <SavedLeadSegments filters={filters} onApply={(saved) => {
+        const next = new URLSearchParams();
+        Object.entries(saved).forEach(([key, value]) => { if (value !== '' && value !== false && value !== 0) next.set(key, value === true ? '1' : String(value)); });
+        setParams(next);
+      }} />
 
       <Card padding="sm" className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2 items-end">
         <div className="col-span-2">
           <Label>Search</Label>
-          <Input defaultValue={filters.q} placeholder="Name, company, requirement…" onKeyDown={(e) => e.key === 'Enter' && setFilter('q', (e.target as HTMLInputElement).value)} onBlur={(e) => e.target.value !== filters.q && setFilter('q', e.target.value)} />
+          <Input key={filters.q} defaultValue={filters.q} placeholder="Name, company, requirement…" onKeyDown={(e) => e.key === 'Enter' && setFilter('q', (e.target as HTMLInputElement).value)} onBlur={(e) => e.target.value !== filters.q && setFilter('q', e.target.value)} />
         </div>
         <div>
           <Label>Status</Label>
@@ -246,9 +267,16 @@ export const LeadsPage: React.FC = () => {
         </div>
       </Card>
 
+      <div className="flex flex-wrap gap-2 items-center">
+        <Button variant="outline" isLoading={enriching} disabled={!data?.total} onClick={() => enrich()}>Enrich filtered leads</Button>
+        <span className="text-xs text-text-secondary">All matching leads, across every page. Only missing contacts are enriched.</span>
+      </div>
+      <EnrichmentPanel refreshKey={enrichmentRefresh} onUpdated={load} />
+
       {selected.length > 0 && (
         <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 p-3 bg-darknav text-white rounded-2xl shadow-elevated">
           <span className="text-sm font-semibold mr-2">{selected.length} selected</span>
+          <Button size="sm" disabled={enriching} onClick={() => enrich(selected)}>Enrich selected</Button>
           <Button size="sm" leftIcon={<PhoneCall className="w-3.5 h-3.5" />} onClick={() => setCampaignOpen(true)}>
             Add to campaign
           </Button>

@@ -12,7 +12,7 @@ from app.config import settings
 from app.core.entitlements import trial_expired
 from app.db import SessionLocal
 from app.models.db_models import BusinessProfile, DiscoveryRun, Tenant, utcnow
-from app.services import campaign_engine
+from app.services import campaign_engine, enrichment
 from app.services.discovery import DEFAULT_SOURCES, execute_run
 
 logger = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ def start() -> None:
     scheduler.add_job(campaign_engine.tick, "interval", seconds=settings.campaign_tick_seconds,
                       id="campaign_tick", max_instances=1, coalesce=True)
     scheduler.add_job(discovery_tick, "interval", minutes=30, id="discovery_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(enrichment.tick, "interval", seconds=30, id="enrichment_tick", max_instances=1, coalesce=True)
     scheduler.start()
     logger.info("Scheduler started (campaign tick every %ss, discovery check every 30m)", settings.campaign_tick_seconds)
 

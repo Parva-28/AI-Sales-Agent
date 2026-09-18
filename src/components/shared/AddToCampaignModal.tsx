@@ -32,7 +32,7 @@ export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; on
     try {
       const res = await api.post<{ added: number; skipped: { reason: string }[] }>(`/campaigns/${c.id}/leads`, { leadIds });
       setResult(
-        `Added ${res.added} lead(s) to "${c.name}".` + (res.skipped.length ? ` ${res.skipped.length} skipped (no phone or do-not-call).` : '')
+        `Added ${res.added} lead(s) to "${c.name}".` + (res.skipped.length ? ` ${res.skipped.length} skipped: ${[...new Set(res.skipped.map((item) => item.reason))].join('; ')}.` : '')
       );
       onDone?.();
     } catch (e) {

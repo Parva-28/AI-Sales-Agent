@@ -205,7 +205,7 @@ async def _set_status(db: AsyncSession, current: CurrentUser, campaign_id: str, 
         c.status = "paused"
     elif action == "repeat":
         await _launch_checks(db, current)
-        c.status, c.next_run_at, c.start_at = "scheduled", datetime.now(timezone.utc), None
+        c.status, c.next_run_at = "scheduled", datetime.now(timezone.utc)
     audit(db, f"campaign.{action}", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
           target_type="campaign", target_id=c.id, ip=client_ip(request))
     await db.commit()
@@ -233,7 +233,7 @@ async def resume_campaign(campaign_id: str, request: Request, current: CurrentUs
 @router.post("/{campaign_id}/repeat")
 async def repeat_campaign(campaign_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
                           db: AsyncSession = Depends(get_db)):
-    """Manually re-run now: re-calls everyone who hasn't converted or opted out."""
+    """Manually re-run now: retry only prospects who have not responded."""
     return await _set_status(db, current, campaign_id, "repeat", request)
 
 

@@ -11,6 +11,7 @@ import { Modal } from '../../components/ui/Modal';
 import { ScoreRing } from '../../components/ui/ScoreRing';
 import { Input, Label, Select, Textarea } from '../../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
+import { EnrichmentPanel, queueMessage, type QueueResult } from '../../components/shared/EnrichmentPanel';
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { LanguageSelect } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
@@ -56,6 +57,7 @@ export const LeadDetailPage: React.FC = () => {
   const [dialLang, setDialLang] = useState('en');
   const [notice, setNotice] = useState<string | null>(null);
   const [hubspot, setHubspot] = useState(false);
+  const [enrichmentRefresh, setEnrichmentRefresh] = useState(0);
 
   useEffect(() => {
     api.get<{ hubspotConnected: boolean }>('/integrations').then((s) => setHubspot(s.hubspotConnected)).catch(() => undefined);
@@ -116,6 +118,19 @@ export const LeadDetailPage: React.FC = () => {
       setDialOpen(false);
       navigate(`/calls/${call.id}`);
     });
+
+  const refreshEnrichment = async () => {
+    try {
+      const updated = await api.get<Lead>(`/leads/${leadId}`);
+      setForm((current) => ({
+        ...current,
+        email: current.email === lead?.email ? updated.email : current.email,
+        phone: current.phone === lead?.phone ? updated.phone : current.phone,
+        companyWebsite: current.companyWebsite === lead?.companyWebsite ? updated.companyWebsite : current.companyWebsite,
+      }));
+      setLead(updated);
+    } catch (e) { setError(errorText(e)); }
+  };
 
   if (error && !lead) return <ErrorBanner message={error} />;
   if (!lead) return <FullPageSpinner />;
@@ -333,7 +348,7 @@ export const LeadDetailPage: React.FC = () => {
                   </Button>
                 )}
                 {(lead.companyWebsite || lead.companyName) && (
-                  <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />} isLoading={busy === 'enrich'} onClick={() => act('enrich', () => api.post<Lead>(`/leads/${leadId}/enrich`))}>
+                  <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />} isLoading={busy === 'enrich'} onClick={() => act('enrich', async () => { const result = await api.post<QueueResult>('/enrichment', { leadIds: [leadId], retry: true }); setNotice(queueMessage(result)); setEnrichmentRefresh((v) => v + 1); })}>
                     Enrich
                   </Button>
                 )}
@@ -380,6 +395,7 @@ export const LeadDetailPage: React.FC = () => {
         </div>
       </div>
 
+      <EnrichmentPanel leadId={leadId} refreshKey={enrichmentRefresh} onUpdated={refreshEnrichment} />
       <AddToCampaignModal open={campaignOpen} onClose={() => setCampaignOpen(false)} leadIds={[lead.id]} onDone={load} />
       <Modal isOpen={dialOpen} onClose={() => setDialOpen(false)} title="Call now with the AI agent" subtitle={`${lead.phone}`} maxWidth="max-w-md">
         <div className="space-y-4">

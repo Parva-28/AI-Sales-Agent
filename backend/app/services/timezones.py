@@ -3,7 +3,8 @@ Resolve a lead's IANA time zone so campaigns call inside the prospect's local
 business hours.
 """
 
-from datetime import datetime, time
+from calendar import monthrange
+from datetime import datetime, time, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -73,3 +74,17 @@ def within_window(now_utc: datetime, tz_name: str, start: str, end: str, weekday
     if weekdays_only and local.weekday() >= 5:
         return False
     return parse_hhmm(start) <= local.time() <= parse_hhmm(end)
+
+
+def next_monthly_run(now: datetime, anchor: datetime, tz_name: str) -> datetime:
+    """Next calendar month after completion, on the original local day and time.
+
+    Short months clamp to their final day without changing the original anchor.
+    A nonexistent DST time moves forward by the gap; ambiguous times use fold 0.
+    """
+    zone = ZoneInfo(valid_tz(tz_name) or "UTC")
+    local_now, local_anchor = now.astimezone(zone), anchor.astimezone(zone)
+    year, month = local_now.year + local_now.month // 12, local_now.month % 12 + 1
+    local_next = local_anchor.replace(year=year, month=month,
+                                     day=min(local_anchor.day, monthrange(year, month)[1]), fold=0)
+    return local_next.astimezone(timezone.utc)

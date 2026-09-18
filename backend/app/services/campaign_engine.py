@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -23,17 +23,17 @@ from app.core.entitlements import remaining_voice_seconds, trial_expired
 from app.core.fraud import check_call_velocity
 from app.db import SessionLocal
 from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
-from app.services.call_analysis import analyze_call_background, schedule_retry
+from app.services.call_analysis import analyze_call_background, prospect_spoke, schedule_retry
 from app.services.phones import phone_digits
 from app.services.telephony import TelephonyError, place_call, telephony_status
-from app.services.timezones import valid_tz, within_window
+from app.services.timezones import next_monthly_run, valid_tz, within_window
 
 logger = logging.getLogger(__name__)
 
 DUE_STATUSES = ("pending", "no_answer", "busy", "failed", "voicemail", "callback_scheduled")
 IN_FLIGHT_CALL_STATUSES = ("queued", "ringing", "in_progress")
-BLOCKED_LEAD_STATUSES = ("do_not_call", "not_interested", "interested", "handed_off")
-RECURRENCE_DELTA = {"daily": timedelta(days=1), "weekly": timedelta(days=7), "monthly": timedelta(days=30)}
+BLOCKED_LEAD_STATUSES = ("do_not_call", "not_interested", "interested", "handed_off", "contacted", "callback")
+RECURRENCE_DELTA = {"daily": timedelta(days=1), "weekly": timedelta(days=7)}
 STALE_CALL_MINUTES = 20
 _background: set[asyncio.Task] = set()
 
@@ -42,6 +42,26 @@ def _spawn(coro) -> None:
     task = asyncio.create_task(coro)
     _background.add(task)
     task.add_done_callback(_background.discard)
+
+
+async def response_blocks_call(db: AsyncSession, lead: Lead, cl: Optional[CampaignLead] = None) -> bool:
+    """A response ends routine outreach, even if AI analysis failed or status was edited.
+
+    Only the enrolment with the latest explicit callback request may call again.
+    Browser practice calls do not count as contact with the real prospect.
+    """
+    requested_callback = bool(cl and cl.status == "callback_scheduled" and cl.callback_at)
+    if lead.status in BLOCKED_LEAD_STATUSES and not (lead.status == "callback" and requested_callback):
+        return True
+    calls = (await db.execute(select(Call).where(
+        Call.tenant_id == lead.tenant_id, Call.lead_id == lead.id, Call.channel == "phone",
+    ).order_by(Call.created_at.desc()))).scalars().all()
+    latest_response = next((call for call in calls if prospect_spoke(call)), None)
+    if not latest_response:
+        return requested_callback  # Never dial an unsubstantiated callback.
+    return not (requested_callback and cl.last_call_id == latest_response.id
+                and latest_response.agent_outcome == "callback"
+                and latest_response.callback_requested_at == cl.callback_at)
 
 
 async def enroll_leads(db: AsyncSession, campaign: Campaign, lead_ids: list[str]) -> dict:
@@ -54,8 +74,8 @@ async def enroll_leads(db: AsyncSession, campaign: Campaign, lead_ids: list[str]
         if not lead.phone:
             skipped.append({"leadId": lead.id, "reason": "No phone number"})
             continue
-        if lead.status in ("do_not_call",):
-            skipped.append({"leadId": lead.id, "reason": "On Do-Not-Call list"})
+        if await response_blocks_call(db, lead):
+            skipped.append({"leadId": lead.id, "reason": "Already responded or opted out; follow up personally"})
             continue
         db.add(CampaignLead(tenant_id=campaign.tenant_id, campaign_id=campaign.id, lead_id=lead.id, status="pending"))
         if lead.status in ("new", "reviewed"):
@@ -79,6 +99,8 @@ async def campaign_stats(db: AsyncSession, campaign_id: str) -> dict[str, int]:
 
 async def launch(db: AsyncSession, campaign: Campaign) -> None:
     now = utcnow()
+    if not campaign.start_at:
+        campaign.start_at = now
     if campaign.start_at and campaign.start_at > now:
         campaign.status = "scheduled"
         campaign.next_run_at = campaign.start_at
@@ -92,13 +114,20 @@ async def _start_due_campaigns(db: AsyncSession, now: datetime) -> None:
     due = (await db.execute(select(Campaign).where(Campaign.status == "scheduled", Campaign.next_run_at <= now))).scalars().all()
     for campaign in due:
         if campaign.run_count >= 1:
-            # Recurring re-run: give every prospect who hasn't converted or opted out another pass.
+            # Re-run only unanswered prospects; completed conversations stay with the team.
             rows = (await db.execute(select(CampaignLead).where(
+                CampaignLead.tenant_id == campaign.tenant_id,
                 CampaignLead.campaign_id == campaign.id,
-                CampaignLead.status.in_(("unreachable", "completed", "voicemail", "no_answer", "busy", "failed", "pending")),
+                CampaignLead.status.in_(("unreachable", "voicemail", "no_answer", "busy", "failed", "pending")),
                 or_(CampaignLead.outcome.is_(None), CampaignLead.outcome.notin_(("not_interested", "do_not_call"))),
             ))).scalars().all()
             for cl in rows:
+                lead = (await db.execute(select(Lead).where(
+                    Lead.tenant_id == campaign.tenant_id, Lead.id == cl.lead_id))).scalar_one_or_none()
+                if not lead or await response_blocks_call(db, lead):
+                    cl.status, cl.next_attempt_at = "skipped", None
+                    cl.skip_reason = "Already responded; follow up personally"
+                    continue
                 cl.status, cl.attempts, cl.next_attempt_at, cl.outcome = "pending", 0, None, None
         campaign.status = "running"
         campaign.run_count += 1
@@ -199,8 +228,8 @@ async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime)
     for cl, lead in due:
         if capacity <= 0:
             break
-        if lead.status in BLOCKED_LEAD_STATUSES or phone_digits(lead.phone) in dnc or not lead.phone:
-            cl.status, cl.skip_reason, cl.next_attempt_at = "skipped", f"Lead is {lead.status}" if lead.phone else "No phone", None
+        if await response_blocks_call(db, lead, cl) or phone_digits(lead.phone) in dnc or not lead.phone:
+            cl.status, cl.skip_reason, cl.next_attempt_at = "skipped", "Already responded or opted out; follow up personally" if lead.phone else "No phone", None
             continue
         if cl.status != "callback_scheduled" and cl.attempts >= campaign.max_attempts:
             cl.status, cl.next_attempt_at = "unreachable", None
@@ -233,9 +262,10 @@ async def _maybe_finish(db: AsyncSession, campaign: Campaign, now: datetime) -> 
     if open_count or campaign.mode == "leads_and_calling" and campaign.recurrence == "none":
         return
     stats = await campaign_stats(db, campaign.id)
-    if campaign.recurrence in RECURRENCE_DELTA:
+    if campaign.recurrence in (*RECURRENCE_DELTA, "monthly"):
         campaign.status = "scheduled"
-        campaign.next_run_at = now + RECURRENCE_DELTA[campaign.recurrence]
+        campaign.next_run_at = (next_monthly_run(now, campaign.start_at or campaign.created_at, campaign.default_timezone)
+                                if campaign.recurrence == "monthly" else now + RECURRENCE_DELTA[campaign.recurrence])
         body = f"Run #{campaign.run_count} finished. Next run: {campaign.next_run_at.date().isoformat()}."
     else:
         campaign.status = "completed"
