@@ -499,3 +499,72 @@ class Meeting(Base):
     status: Mapped[str] = mapped_column(String(20), default="proposed", index=True)
     decided_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class Delivery(Base):
+    """One outbound delivery to a customer's webhook or CRM, kept until it lands.
+
+    The payload is stored with the row, so a delivery survives a restart and can
+    be retried without rebuilding it from data that may have changed since.
+    """
+
+    __tablename__ = "deliveries"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("dlv"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    target: Mapped[str] = mapped_column(String(20))  # webhook | hubspot
+    event: Mapped[str] = mapped_column(String(50))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # pending | delivered | failed (failed = every attempt used up)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+    # Where it is going, for the workspace to see. Never holds a secret.
+    endpoint: Mapped[str] = mapped_column(String(500), default="")
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class AuthSession(Base):
+    """One sign-in on one device. Revoking the row ends access immediately.
+
+    The refresh token is stored only as a SHA-256 hash: a leaked database backup
+    cannot be used to sign in. `previous_refresh_hash` keeps the token replaced
+    at the last refresh, so a stolen copy being replayed is detectable.
+    """
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ses"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    previous_refresh_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # signed_out | signed_out_everywhere | password_changed | token_reused | expired
+    revoked_reason: Mapped[str] = mapped_column(String(40), default="")
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+
+
+# ───────────────────────────── Platform operations ─────────────────────────────
+
+class JobLock(Base):
+    """One row per background job, so only one instance runs it at a time.
+
+    Not tenant-scoped: it guards the platform's own schedulers. A holder that
+    crashes never blocks the job permanently — the lease simply expires.
+    """
+
+    __tablename__ = "job_locks"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(120), default="")
+    acquired_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)

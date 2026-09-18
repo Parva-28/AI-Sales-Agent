@@ -18,6 +18,28 @@ from app.services.phones import phone_digits
 
 logger = logging.getLogger(__name__)
 
+# A Twilio trial account refuses most optional call parameters with
+# "trial accounts have limited parameter access". Verified against a live trial
+# on 18 Sep 2026: To, From, Url, StatusCallback and StatusCallbackEvent are
+# accepted; Method, StatusCallbackMethod, Timeout, Record, MachineDetection,
+# MachineDetectionTimeout and the recording callbacks are refused.
+#
+# The omitted parameters cost nothing except the two features named in
+# TRIAL_LIMITATIONS: Twilio's defaults for Method and StatusCallbackMethod are
+# already POST, and the default ring timeout is 60 seconds rather than 25.
+TRIAL_PARAMETER_ERROR = "limited parameter access"
+TRIAL_LIMITATIONS = (
+    "Call recording is unavailable on a Twilio trial account.",
+    "Voicemail detection is unavailable on a Twilio trial account, so voicemail counts as an answered call.",
+)
+
+# Set once a trial refusal is seen, so later calls skip the doomed first attempt.
+_trial_limited = False
+
+
+def trial_limited() -> bool:
+    return _trial_limited
+
 
 class TelephonyError(Exception):
     pass
@@ -50,7 +72,8 @@ def telephony_status(tenant: Tenant) -> dict:
     public = settings.public_base_url.startswith("https://") and "localhost" not in settings.public_base_url
     if ready and not public:
         ready, reason = False, "PUBLIC_BASE_URL must be a public HTTPS URL (deployed host or ngrok) so Twilio can reach the AI agent."
-    return {"ready": ready, "reason": reason, "mode": tenant.telephony_mode}
+    return {"ready": ready, "reason": reason, "mode": tenant.telephony_mode,
+            "limitations": list(TRIAL_LIMITATIONS) if _trial_limited else []}
 
 
 def number_allowed(tenant: Tenant, number: str | None) -> bool:
@@ -77,27 +100,43 @@ async def place_call(tenant: Tenant, call: Call, voicemail_detection: bool) -> s
     sid, token, from_number = credentials(tenant)
     client = Client(sid, token)
 
-    def _create():
-        return client.calls.create(
-            to=call.to_number,
-            from_=from_number,
-            url=webhook_url("/voice/answer", call_id=call.id),
-            method="POST",
-            status_callback=webhook_url("/voice/status", call_id=call.id),
-            status_callback_event=["initiated", "ringing", "answered", "completed"],
-            status_callback_method="POST",
-            machine_detection="DetectMessageEnd" if voicemail_detection else "Enable",
-            machine_detection_timeout=10,
-            timeout=25,
-            record=True,
-            recording_status_callback=webhook_url("/voice/recording", call_id=call.id),
-            recording_status_callback_method="POST",
-        )
+    def params(full: bool) -> dict:
+        """The full parameter set, or the subset a trial account accepts."""
+        common = {
+            "to": call.to_number,
+            "from_": from_number,
+            "url": webhook_url("/voice/answer", call_id=call.id),
+            "status_callback": webhook_url("/voice/status", call_id=call.id),
+            "status_callback_event": ["initiated", "ringing", "answered", "completed"],
+        }
+        if not full:
+            return common
+        return {
+            **common,
+            "method": "POST",
+            "status_callback_method": "POST",
+            "machine_detection": "DetectMessageEnd" if voicemail_detection else "Enable",
+            "machine_detection_timeout": 10,
+            "timeout": 25,
+            "record": True,
+            "recording_status_callback": webhook_url("/voice/recording", call_id=call.id),
+            "recording_status_callback_method": "POST",
+        }
 
+    global _trial_limited
     try:
-        created = await asyncio.to_thread(_create)
+        created = await asyncio.to_thread(lambda: client.calls.create(**params(full=not _trial_limited)))
     except TwilioRestException as e:
-        raise TelephonyError(f"Twilio rejected the call: {e.msg}") from e
+        if _trial_limited or TRIAL_PARAMETER_ERROR not in (e.msg or ""):
+            raise TelephonyError(f"Twilio rejected the call: {e.msg}") from e
+        # A trial account: retry without the parameters it will not accept, and
+        # remember so the next call goes straight to the reduced set.
+        _trial_limited = True
+        logger.warning("Twilio trial account detected: calling without recording or voicemail detection")
+        try:
+            created = await asyncio.to_thread(lambda: client.calls.create(**params(full=False)))
+        except TwilioRestException as retry_error:
+            raise TelephonyError(f"Twilio rejected the call: {retry_error.msg}") from retry_error
     call.from_number = from_number
     return created.sid
 

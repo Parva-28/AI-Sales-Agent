@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card } from '../components/ui/Card';
 import { ErrorBanner, FitPill, FullPageSpinner, PageHeader, Stat, Tabs } from '../components/ui/Common';
-import { api, errorText } from '../lib/api';
+import { api } from '../lib/api';
 import type { AnalyticsOverview } from '../lib/types';
 import { titleCase } from '../lib/format';
+import { sinceText, useLiveData } from '../lib/useLiveData';
 
 const Breakdown: React.FC<{ title: string; data: Record<string, number> }> = ({ title, data }) => {
   const entries = Object.entries(data).sort((a, b) => b[1] - a[1]);
@@ -37,25 +38,37 @@ const Breakdown: React.FC<{ title: string; data: Record<string, number> }> = ({ 
 
 export const AnalyticsPage: React.FC = () => {
   const [days, setDays] = useState('30');
-  const [data, setData] = useState<AnalyticsOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Refreshes itself every half minute while the tab is open, so a screen left
+  // up during a campaign keeps up with the calls as they land.
+  const { data, error, loading, refreshing, updatedAt, refresh } = useLiveData<AnalyticsOverview>(
+    () => api.get<AnalyticsOverview>('/analytics/overview', { days }),
+    30000
+  );
 
-  useEffect(() => {
-    setData(null);
-    api.get<AnalyticsOverview>('/analytics/overview', { days }).then(setData).catch((e) => setError(errorText(e)));
-  }, [days]);
-
-  if (error) return <ErrorBanner message={error} />;
   const k = data?.kpis;
+  if (error && !data) return <ErrorBanner message={error} />;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Analytics"
         subtitle="Discovery, qualification and calling performance — computed live from your workspace."
-        actions={<Tabs tabs={[{ id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: '90', label: '90 days' }]} active={days} onChange={setDays} />}
+        actions={
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={refresh}
+              className="text-xs text-text-muted hover:text-text-primary whitespace-nowrap"
+              title="Refresh now"
+            >
+              {refreshing ? 'Updating…' : updatedAt ? `Updated ${sinceText(updatedAt)}` : ''}
+            </button>
+            <Tabs tabs={[{ id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: '90', label: '90 days' }]} active={days} onChange={setDays} />
+          </div>
+        }
       />
-      {!data || !k ? (
+      {error && data && <ErrorBanner message={`Could not refresh: ${error}`} />}
+      {loading || !data || !k ? (
         <FullPageSpinner />
       ) : (
         <>

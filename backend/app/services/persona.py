@@ -74,7 +74,8 @@ _QUALIFY_SIGNALS = {
 1. Explicitly seeking a vendor, partner, consultant, agency or freelancer; issuing an RFP, tender or bid request.
 2. Asking a community for help or recommendations with a problem the seller solves.
 3. Hiring for the exact skill the seller provides (a weaker signal — the company may prefer outsourcing).
-Mark NOT relevant: people looking for jobs, vendors advertising their own services, news, tutorials, opinions, and needs unrelated to the seller's offerings.""",
+Mark NOT relevant: people looking for jobs, news, tutorials, opinions, and needs unrelated to the seller's offerings.
+Mark NOT relevant with particular care: any page or post OFFERING the service rather than seeking it. A competitor's service page, an agency advertising itself, a consultancy's "our SharePoint migration experts can help you" page, a directory listing vendors, and a tool vendor's marketing are all NOT relevant, however closely the wording matches the seller's offering. The test: the author must describe a need of THEIR OWN. If the author is selling the same kind of work as the seller, mark it not relevant.""",
     "individual": """For EACH post decide whether it is an opportunity this person could win with their own skills. Relevant signals, strongest first:
 1. A freelance project, gig or contract, or a request for a freelancer, consultant or contractor with the person's skills.
 2. A job or contract role for the person's exact skills. Remote, contract, part-time and freelance-friendly roles are strongest; the person can apply, or pitch to deliver the work as a contractor.

@@ -32,7 +32,13 @@ class Settings(BaseSettings):
 
     # ── Auth & Security ──
     jwt_secret: str = DEFAULT_JWT_SECRET
-    jwt_expiry_hours: int = 72
+    # Access tokens are short-lived and carry a session id; the session in the
+    # database decides whether they still work, so signing out takes effect at once.
+    access_token_minutes: int = 60
+    # How long a signed-in session can be refreshed before asking for the password again.
+    session_days: int = 30
+    # A session unused for this long is dropped even if it has not expired.
+    session_idle_days: int = 7
     # Fernet key for encrypting stored secrets (tenant Twilio credentials).
     # Derived from jwt_secret when unset.
     encryption_key: str = ""

@@ -1,10 +1,9 @@
 """
 Outbound integrations: HMAC-signed webhooks (Zapier / any CRM) and HubSpot CRM
-sync. Deliveries run in the background from data snapshots, so they never block
-or depend on the caller's transaction.
+sync. These are the one-shot senders; app/services/delivery.py owns the durable
+queue that decides what to send, when to retry and what the workspace sees.
 """
 
-import asyncio
 import hashlib
 import hmac
 import json
@@ -13,18 +12,10 @@ from typing import Any, Optional
 
 import httpx
 
-from app.core.security import decrypt_secret
-from app.models.db_models import Tenant, utcnow
+from app.models.db_models import utcnow
 
 logger = logging.getLogger(__name__)
 HUBSPOT_API = "https://api.hubapi.com"
-_tasks: set[asyncio.Task] = set()
-
-
-def _spawn(coro) -> None:
-    task = asyncio.create_task(coro)
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
 
 
 def sign(secret: str, body: bytes) -> str:
@@ -136,21 +127,3 @@ def call_note(lead: dict[str, Any], call: dict[str, Any]) -> str:
         f"Source: {lead.get('sourcePlatform') or ''} {lead.get('sourceUrl') or ''}",
     ]
     return "<br>".join(p for p in parts if p)
-
-
-# ───────────────────────────── Event fan-out ─────────────────────────────
-
-def emit(tenant: Tenant, event: str, data: dict[str, Any], lead: Optional[dict] = None, call: Optional[dict] = None) -> None:
-    """Fire-and-forget delivery to the tenant's webhook and (for hot prospects) HubSpot."""
-    if tenant.webhook_url and tenant.webhook_secret_enc:
-        _spawn(deliver_webhook(tenant.webhook_url, decrypt_secret(tenant.webhook_secret_enc), tenant.id, event, data))
-    if event == "prospect.interested" and tenant.hubspot_token_enc and lead and call:
-        token = decrypt_secret(tenant.hubspot_token_enc)
-
-        async def push():
-            try:
-                await hubspot_push(token, lead, call_note(lead, call))
-            except (HubSpotError, httpx.HTTPError) as e:
-                logger.warning("HubSpot push failed for lead %s: %s", lead.get("id"), e)
-
-        _spawn(push())

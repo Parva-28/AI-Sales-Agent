@@ -6,6 +6,8 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input, Label } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, Tabs } from '../components/ui/Common';
+import { ActiveSessions } from '../components/shared/ActiveSessions';
+import { DeliveryHistory } from '../components/shared/DeliveryHistory';
 import { ProfileEditor, toDraft, type ProfileDraft } from '../components/shared/ProfileEditor';
 import { ValidationCard } from '../components/shared/ValidationCard';
 import { LanguageSelect } from '../components/shared/LanguageSelect';
@@ -351,6 +353,7 @@ const AccountTab: React.FC = () => {
         </div>
       </form>
     </Card>
+    <ActiveSessions />
     <DeleteAccountCard />
     </div>
   );
@@ -526,6 +529,8 @@ const IntegrationsTab: React.FC = () => {
           )}
         </div>
       </Card>
+
+      <DeliveryHistory />
 
       <Card className="space-y-3">
         <h3 className="text-sm font-semibold">API access</h3>

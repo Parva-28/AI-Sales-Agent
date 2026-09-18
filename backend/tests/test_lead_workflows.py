@@ -8,7 +8,7 @@ import test_billing_campaign_safety as fixtures
 from openpyxl import load_workbook
 from sqlalchemy import func, select
 
-from app.core.security import create_access_token
+from app.core.security import start_session
 from app.db import SessionLocal
 from app.models.db_models import EnrichmentJob, Lead, LeadSegment, Tenant, User, utcnow
 from app.routers.auth import _erase_workspace
@@ -29,7 +29,9 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
         user = User(tenant_id=other.id, name="Other owner", email="other@example.invalid", password_hash="unused")
         self.db.add(user)
         await self.db.commit()
-        return other, {"Authorization": f"Bearer {create_access_token(user)}"}
+        tokens = await start_session(self.db, user)
+        await self.db.commit()
+        return other, {"Authorization": f"Bearer {tokens['token']}"}
 
     async def test_excel_is_literal_and_matches_all_filters(self):
         wanted, no_phone, other_run = await self.lead(), await self.lead(), await self.lead()

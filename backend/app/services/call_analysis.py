@@ -15,7 +15,7 @@ from app.core.activity import audit, notify, record_usage
 from app.db import SessionLocal
 from app.core.serializers import call_out, lead_out
 from app.models.db_models import Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
-from app.services.integrations import emit
+from app.services.delivery import queue
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp
 from app.services.voice_agent import build_context
@@ -91,7 +91,7 @@ async def analyze_call(db: AsyncSession, call: Call) -> Call:
     await _update_enrolment(db, call, lead, conversation=True)
     tenant = await db.get(Tenant, call.tenant_id)
     if tenant:
-        emit(tenant, "call.analyzed", {"call": call_out(call), "lead": lead_out(lead) if lead else None})
+        queue(db, tenant, "call.analyzed", {"call": call_out(call), "lead": lead_out(lead) if lead else None})
     return call
 
 
@@ -145,7 +145,7 @@ async def _update_enrolment(db: AsyncSession, call: Call, lead: Optional[Lead], 
         tenant = await db.get(Tenant, call.tenant_id)
         if tenant:
             lead_d, call_d = lead_out(lead), call_out(call, include_transcript=False)
-            emit(tenant, "prospect.interested", {"lead": lead_d, "call": call_d}, lead=lead_d, call=call_d)
+            queue(db, tenant, "prospect.interested", {"lead": lead_d, "call": call_d}, lead=lead_d, call=call_d)
     elif call.callback_requested_at and lead:
         notify(db, call.tenant_id, "call.callback", f"Callback scheduled with {lead.prospect_name or lead.company_name or 'prospect'}",
                f"The AI will call back at {call.callback_requested_at.isoformat()} (UTC).", f"/calls/{call.id}")

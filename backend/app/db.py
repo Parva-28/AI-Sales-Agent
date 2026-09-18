@@ -3,12 +3,22 @@ Async SQLAlchemy engine/session setup. Works with SQLite (local dev) and
 PostgreSQL (production) — the dialect comes from DATABASE_URL.
 """
 
+import logging
 from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
 
+from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
+# The revision describing the schema as it stood when migrations were introduced.
+BASELINE_REVISION = "0001_baseline"
 
 
 def _normalize_url(url: str) -> str:
@@ -42,9 +52,78 @@ async def get_db() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+def _alembic_config(connection: Connection):
+    """Alembic configured to reuse an already-open connection (see migrations/env.py)."""
+    from alembic.config import Config
+
+    config = Config(str(ALEMBIC_INI))
+    config.attributes["connection"] = connection
+    return config
+
+
+def _apply_migrations(connection: Connection) -> None:
+    from alembic import command
+    from alembic.util.exc import CommandError
+
+    from app.models import db_models  # noqa: F401  — every table must be on Base.metadata
+
+    tables = set(inspect(connection).get_table_names())
+    config = _alembic_config(connection)
+    if "tenants" not in tables:
+        # Empty database (a new deployment, or a test that dropped every table):
+        # migrations build the whole schema. A version left behind by the dropped
+        # tables would otherwise make Alembic believe the work was already done.
+        if "alembic_version" in tables:
+            connection.execute(text("DELETE FROM alembic_version"))
+        command.upgrade(config, "head")
+        return
+    if "alembic_version" not in tables:
+        # Built by a release that used create_all(). Record where it actually
+        # stands before upgrading: a database already holding every current table
+        # must not be sent through migrations that would re-create them.
+        target = "head" if set(Base.metadata.tables) <= tables else BASELINE_REVISION
+        logger.info("Existing database has no migration history — stamping %s", target)
+        command.stamp(config, target)
+    try:
+        command.upgrade(config, "head")
+    except CommandError as exc:
+        if "Can't locate revision" not in str(exc):
+            raise
+        # The database names a migration this build does not carry: usually an
+        # older image deployed over a newer schema, or a revision that was
+        # rewritten after it had already been applied somewhere.
+        recorded = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        raise RuntimeError(
+            f"The database is recorded at migration '{recorded}', which is not in this build. "
+            f"Deploy the version that contains it, or, if you are certain the schema matches, "
+            f"run: alembic stamp <the revision this build should be at>."
+        ) from exc
+
+
 async def init_db() -> None:
-    # Import models so they register on Base.metadata before create_all.
+    """Bring the database up to the newest migration.
+
+    Schema changes live in backend/migrations, never in create_all(), so a column
+    added to an existing table actually reaches a database that already has data.
+    """
+    # Import models so every table is registered on Base.metadata for autogenerate.
     from app.models import db_models  # noqa: F401
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_apply_migrations)
+
+
+async def database_status() -> dict[str, Any]:
+    """Whether the database answers, and which migration it is on.
+
+    The error is reported as its exception type only: the message can contain
+    the connection string, which must never reach an unauthenticated response.
+    """
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+            revision = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
+        return {"ok": True, "dialect": engine.dialect.name, "schemaRevision": revision}
+    except Exception as exc:
+        logger.exception("Database health check failed")
+        return {"ok": False, "dialect": engine.dialect.name, "error": type(exc).__name__}

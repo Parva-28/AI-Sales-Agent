@@ -19,7 +19,7 @@ import httpx
 from sqlalchemy import select
 
 from app.config import settings
-from app.core.security import create_access_token
+from app.core.security import start_session
 from app.db import Base, SessionLocal, engine, init_db
 from app.main import app
 from app.models.db_models import AuditLog, BusinessProfile, Call, Campaign, CampaignLead, Lead, Tenant, User
@@ -68,8 +68,10 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
                                  start_at=datetime(2027, 1, 31, 10, tzinfo=UTC))
         self.db.add_all([self.user, self.campaign])
         await self.db.commit()
+        self.tokens = await start_session(self.db, self.user)
+        await self.db.commit()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test/api/v1",
-                                       headers={"Authorization": f"Bearer {create_access_token(self.user)}"})
+                                       headers={"Authorization": f"Bearer {self.tokens['token']}"})
 
     async def asyncTearDown(self):
         await self.client.aclose()

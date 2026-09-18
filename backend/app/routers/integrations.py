@@ -9,15 +9,16 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.activity import audit, record_usage
 from app.core.entitlements import remaining_lead_quota
 from app.core.security import CurrentUser, client_ip, decrypt_secret, encrypt_secret, get_current_user, require_owner
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
-from app.models.db_models import Call, Lead, Tenant
+from app.models.db_models import Call, Delivery, Lead, Tenant, utcnow
 from app.services.integrations import (
     HubSpotError, call_note, deliver_webhook, hubspot_list_contacts, hubspot_push, hubspot_verify,
 )
@@ -176,6 +177,63 @@ async def push_lead(lead_id: str, current: CurrentUser = Depends(get_current_use
 
 def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+# ───────────────────────────── Delivery history ─────────────────────────────
+#
+# Every event queued for a webhook or CRM is kept with what happened to it, so a
+# workspace can see whether its CRM actually received a prospect — and retry.
+
+def _delivery_out(d: Delivery) -> dict:
+    return {
+        "id": d.id,
+        "target": d.target,
+        "event": d.event,
+        "status": d.status,
+        "attempts": d.attempts,
+        "endpoint": d.endpoint,
+        "lastError": d.last_error,
+        "nextAttemptAt": d.next_attempt_at.isoformat() if d.status == "pending" else None,
+        "deliveredAt": d.delivered_at.isoformat() if d.delivered_at else None,
+        "createdAt": d.created_at.isoformat(),
+    }
+
+
+@router.get("/deliveries")
+async def list_deliveries(status: Optional[str] = None, limit: int = 25,
+                          current: CurrentUser = Depends(get_current_user),
+                          db: AsyncSession = Depends(get_db)):
+    """Recent deliveries, newest first, with a count per state."""
+    query = select(Delivery).where(Delivery.tenant_id == current.tenant_id)
+    if status in ("pending", "delivered", "failed"):
+        query = query.where(Delivery.status == status)
+    rows = (await db.execute(query.order_by(Delivery.created_at.desc())
+                             .limit(max(1, min(limit, 100))))).scalars().all()
+    counts = dict((await db.execute(select(Delivery.status, func.count()).where(
+        Delivery.tenant_id == current.tenant_id).group_by(Delivery.status))).all())
+    return {
+        "deliveries": [_delivery_out(d) for d in rows],
+        "counts": {state: counts.get(state, 0) for state in ("pending", "delivered", "failed")},
+        "schedulerRunning": settings.run_scheduler,
+    }
+
+
+@router.post("/deliveries/{delivery_id}/retry")
+async def retry_delivery(delivery_id: str, request: Request,
+                         current: CurrentUser = Depends(require_owner),
+                         db: AsyncSession = Depends(get_db)):
+    """Try a given-up delivery again now — after fixing the URL or reconnecting the CRM."""
+    delivery = await db.get(Delivery, delivery_id)
+    if not delivery or delivery.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Delivery not found")
+    if delivery.status == "delivered":
+        raise HTTPException(400, "This event was already delivered.")
+    delivery.status, delivery.attempts, delivery.last_error = "pending", 0, ""
+    delivery.next_attempt_at, delivery.lease_until = utcnow(), None
+    audit(db, "integration.delivery_retried", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="delivery", target_id=delivery_id, ip=client_ip(request))
+    await db.commit()
+    return _delivery_out(delivery)
 
 
 @router.post("/api-key")

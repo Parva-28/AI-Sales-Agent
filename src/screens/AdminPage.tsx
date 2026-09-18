@@ -8,6 +8,7 @@ import { EmptyState, ErrorBanner, FullPageSpinner, Meter, PageHeader, StatusBadg
 import { api, errorText } from '../lib/api';
 import type { AdminTenant, AuditEntry, BusinessProfile, FraudFlag, Tenant } from '../lib/types';
 import { fmtDate, fmtDateTime } from '../lib/format';
+import { sinceText, useLiveData } from '../lib/useLiveData';
 
 /** A framed terminal compartment with a titled header bar. */
 const Panel: React.FC<{ title: string; meta?: React.ReactNode; children: React.ReactNode }> = ({ title, meta, children }) => (
@@ -36,6 +37,65 @@ const Readout: React.FC<{
   </div>
 );
 
+interface SystemHealth {
+  status: string;
+  version: string;
+  database: { ok: boolean; dialect: string; schemaRevision?: string | null; error?: string };
+  scheduler_running: boolean;
+  ai_configured: boolean;
+  speech_configured: boolean;
+  telephony_configured: boolean;
+  payments_configured: boolean;
+}
+
+/** Whether this instance can actually do the work, not just how much it has done. */
+const SystemStatusPanel: React.FC = () => {
+  const { data, error, updatedAt, refresh } = useLiveData<SystemHealth>(() => api.get<SystemHealth>('/health'), 60000);
+  if (!data) return error ? <ErrorBanner message={error} /> : null;
+  const { database } = data;
+  const missing = [
+    !data.ai_configured && 'AI',
+    !data.telephony_configured && 'telephony',
+    !data.payments_configured && 'payments'
+  ].filter(Boolean);
+  return (
+    <Panel
+      title="SYSTEM STATUS"
+      meta={
+        <button type="button" onClick={refresh} title="Refresh now">
+          {updatedAt ? `CHECKED ${sinceText(updatedAt).toUpperCase()}` : ''}
+        </button>
+      }
+    >
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y divide-ink/15">
+        <Readout
+          label="DATABASE"
+          value={database.ok ? 'UP' : 'DOWN'}
+          tone={database.ok ? 'text-success' : 'text-danger'}
+          hint={database.ok ? database.dialect : database.error || 'unreachable'}
+        />
+        <Readout
+          label="SCHEMA"
+          value={database.schemaRevision || '—'}
+          hint="migration this instance is on"
+        />
+        <Readout
+          label="BACKGROUND JOBS"
+          value={data.scheduler_running ? 'RUNNING' : 'OFF'}
+          tone={data.scheduler_running ? 'text-success' : 'text-warning'}
+          hint={data.scheduler_running ? 'campaigns, discovery, delivery' : 'RUN_SCHEDULER is false here'}
+        />
+        <Readout
+          label="INTEGRATIONS"
+          value={missing.length ? `${4 - missing.length}/4` : 'ALL SET'}
+          tone={missing.length ? 'text-warning' : 'text-success'}
+          hint={missing.length ? `not configured: ${missing.join(', ')}` : 'AI, speech, telephony, payments'}
+        />
+      </div>
+    </Panel>
+  );
+};
+
 const OverviewTab: React.FC = () => {
   const [o, setO] = useState<Record<string, number> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +109,7 @@ const OverviewTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      <SystemStatusPanel />
       <Panel title="PLATFORM TELEMETRY // LIVE" meta={`${o.tenants} WORKSPACES · ${o.users} USERS`}>
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y divide-ink/15">
           <Readout label="WORKSPACES" value={o.tenants} meter={Math.min(100, o.tenants * 5)} hint={`${o.activeTrials} on trial · ${o.paying} paying`} />

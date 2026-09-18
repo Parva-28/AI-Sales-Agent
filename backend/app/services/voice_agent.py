@@ -46,9 +46,19 @@ class AgentContext:
     language: str
     timezone: str
     voicemail_message: str = ""
+    # Whether this call is really being recorded. Saying so when it is not is a
+    # false statement to the prospect, and in many places a legal disclosure.
+    recorded: bool = False
     handoff_party: str = "a member of our team"  # who follows up after the AI hands over
     signoff: str = "our team"
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+def call_is_recorded(call: Call) -> bool:
+    """Browser conversations are never recorded, and a Twilio trial cannot record."""
+    from app.services.telephony import trial_limited
+
+    return call.channel == "phone" and not trial_limited()
 
 
 async def build_context(db: AsyncSession, call: Call) -> AgentContext:
@@ -76,6 +86,7 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         language=call.language or "en",
         timezone=valid_tz(lead.timezone if lead else None) or (campaign.default_timezone if campaign else "UTC") or "UTC",
         voicemail_message=(campaign.voicemail_message if campaign else "") or "",
+        recorded=call_is_recorded(call),
         handoff_party=handoff_party(account_type, company),
         signoff=signoff(account_type, company),
     )
@@ -96,13 +107,21 @@ def _transcript_text(transcript: list[dict[str, Any]], ctx: AgentContext) -> str
 async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply") -> dict[str, Any]:
     """mode: opening | reply | silence | wrap_up"""
     instructions = {
-        "opening": "Deliver the opening line.",
+        "opening": ("This is your first line of the call. Greet the prospect, say you are an AI assistant calling "
+                    "on behalf of the company, {recording_disclosure}reference their requirement in a few words, "
+                    "and ask if now is a good time."),
         "inbound": ("The prospect is calling you (likely returning a call or voicemail). Greet them warmly, say you are "
-                    "an AI assistant for the company, mention the call may be recorded, and ask how you can help."),
-        "reply": "Respond naturally to what the prospect just said and keep qualifying them.",
+                    "an AI assistant for the company, {recording_disclosure}and ask how you can help."),
+        "reply": ("You have already introduced yourself; do not greet them again. First decide whether the prospect "
+                  "has just asked for a meeting, a call, a proposal, a quote, pricing, or for information to be sent "
+                  "to them. If they have, STOP qualifying: that is a buying signal — hand the conversation over and "
+                  "set intent to interested. Otherwise respond to what they said and ask your next question."),
         "silence": "The prospect has not said anything. Politely check whether they can hear you.",
         "wrap_up": "The call has run long. Thank the prospect, propose the next step, and close the call.",
     }
+    disclosure = "mention the call may be recorded for quality, " if ctx.recorded else ""
+    instructions["opening"] = instructions["opening"].format(recording_disclosure=disclosure)
+    instructions["inbound"] = instructions["inbound"].format(recording_disclosure=disclosure)
     lang = get_language(ctx.language)
     prompt = gemini_service.load_prompt("call_agent_prompt.txt").format(
         agent_name=ctx.agent_name,

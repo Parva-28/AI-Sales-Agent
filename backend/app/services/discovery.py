@@ -19,7 +19,7 @@ from app.core.activity import audit, notify, record_usage
 from app.core.entitlements import remaining_lead_quota
 from app.core.serializers import lead_out
 from app.db import SessionLocal
-from app.services.integrations import emit
+from app.services.delivery import queue
 from app.models.db_models import BusinessProfile, DiscoveryRun, Lead, Tenant, utcnow
 from app.services.connectors import SOURCES, RawPost, source_available
 from app.services.persona import qualify_intro, qualify_signals
@@ -383,7 +383,7 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
                f"{high} high-intent (fit ≥ 80). Scanned {run.records_scanned} public posts.", "/leads?origin=discovered")
     elif len(candidates) > quota:
         notify(db, tenant.id, "quota.leads", "Monthly lead quota reached", "Upgrade your plan to keep discovering.", "/plans")
-    await db.commit()
     if to_create:
-        emit(tenant, "discovery.completed", {"runId": run.id, "leadsCreated": len(to_create),
-                                             "leads": [lead_out(l) for l in to_create[:50]]})
+        queue(db, tenant, "discovery.completed", {"runId": run.id, "leadsCreated": len(to_create),
+                                                  "leads": [lead_out(l) for l in to_create[:50]]})
+    await db.commit()

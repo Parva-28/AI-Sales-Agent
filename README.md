@@ -80,13 +80,13 @@ One React codebase runs on **Web, Android and iOS** (Capacitor) against a multi-
 | Privacy notice and self-service account deletion | ✅ Working. Deletion verified to remove the person from the other side's view |
 | PostgreSQL | ✅ Full flow verified on PostgreSQL 18 (every route group, real AI) as well as SQLite |
 | Campaign engine (windows, retries, voicemail, recurrence) | ✅ Built. Refuses to launch without telephony, as intended |
-| HubSpot, signed webhooks, public API | ✅ Built. Webhook delivery and the public API are verified. HubSpot needs checking against a real portal |
-| **Real phone calls (Twilio)** | ⚠️ Code complete and signature-validated. **No live call placed yet**: needs a Twilio number and a public URL |
-| Indian-language natural voices (Sarvam) | ⚠️ Integrated. Needs `SARVAM_API_KEY` |
-| LinkedIn / X / web discovery (Tavily) | ⚠️ Integrated. Needs `TAVILY_API_KEY` |
+| HubSpot, signed webhooks, public API | ✅ Built, with a durable delivery queue: events are stored, retried with backoff, and their outcome is shown in Settings → CRM & integrations. HubSpot still needs checking against a real portal |
+| **Real phone calls (Twilio)** | ✅ **Live call placed and completed (19 Sep 2026)**: 64 seconds, 7 turns, outbound to a verified number on a Twilio trial. The agent introduced itself, answered a question from the approved FAQs, recognised a callback request and scheduled it. See [The first live call](#the-first-live-call) |
+| Indian-language natural voices (Sarvam) | ✅ Verified live (18 Sep 2026): the key returns real synthesised audio. Not yet heard on a phone call |
+| LinkedIn / X / web discovery (Tavily) | ✅ Verified live (18 Sep 2026): real LinkedIn and X posts are fetched and qualified. Yield is low — see [Discovery source quality](#discovery-source-quality) |
 | Stripe checkout | ⚠️ Integrated. Needs `STRIPE_SECRET_KEY`; without it, paid plan changes are blocked |
 | Android / iOS apps | ⚠️ Capacitor projects ready and branded KHOJ.AI. Not yet built on a device; iOS needs a Mac |
-| Deployment | ⚠️ Render blueprint ready (free plan). Not yet deployed |
+| Deployment | ⚠️ Render blueprint ready (free plan). Migrations, health checks and a backup/rollback procedure are in place ([Operations](docs/OPERATIONS.md)). Not yet deployed |
 | Sending follow-up emails | ❌ Drafted by AI, not sent |
 
 ---
@@ -217,7 +217,7 @@ Twilio  ──── webhooks (answer / turn / status / recording / inbound) ─
 │   ├── app/
 │   │   ├── main.py              app, middleware, routers, scheduler lifecycle, /health
 │   │   ├── config.py            every environment variable and its default
-│   │   ├── db.py                async engine (SQLite ↔ Postgres URL normalisation)
+│   │   ├── db.py                async engine (SQLite ↔ Postgres URL normalisation), startup migrations
 │   │   ├── models/db_models.py  all tables (see Data model)
 │   │   ├── core/                security, entitlements, fraud, activity (audit/notify/usage),
 │   │   │                        middleware (rate limits, headers), serializers
@@ -335,7 +335,9 @@ All variables are read by `backend/app/config.py` and listed in `backend/.env.ex
 |---|---|---|
 | `DATABASE_URL` | `sqlite+aiosqlite:///./ai_sales_agent.db` | `postgres://` and `postgresql://` URLs are converted to asyncpg automatically |
 | `JWT_SECRET` | insecure dev value | **Required in production.** Signs sessions |
-| `JWT_EXPIRY_HOURS` | `72` | Session lifetime |
+| `ACCESS_TOKEN_MINUTES` | `60` | Access-token lifetime. Short by design: the client renews it automatically |
+| `SESSION_DAYS` | `30` | How long a session can be renewed before signing in again |
+| `SESSION_IDLE_DAYS` | `7` | A session unused for this long ends |
 | `ENCRYPTION_KEY` | derived from `JWT_SECRET` | Fernet key for tenant secrets (Twilio, HubSpot, webhook secret) |
 | `TRIAL_DAYS` | `14` | Free-trial length |
 | `PLATFORM_ADMIN_EMAILS` | empty | Comma-separated emails that become platform admins at registration |
@@ -365,7 +367,7 @@ All variables are read by `backend/app/config.py` and listed in `backend/.env.ex
 | `DISCOVERY_INTERVAL_HOURS` | `6` | Continuous discovery interval |
 | `STRIPE_SECRET_KEY` | empty | Stripe Checkout. Without it, paid plan changes are blocked |
 | `BILLING_CURRENCY` | `usd` | Checkout currency |
-| `RUN_SCHEDULER` | `true` | Campaign engine and continuous discovery. Set `false` in tests |
+| `RUN_SCHEDULER` | `true` | Campaign engine and continuous discovery. Set `false` in tests. Ticks take a leased lock, so several instances are safe |
 | `CAMPAIGN_TICK_SECONDS` | `30` | How often the campaign engine runs |
 | `MAX_CONCURRENT_CALLS_PER_TENANT` | `3` | Simultaneous calls per workspace |
 
@@ -672,7 +674,8 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 | Group | Routes |
 |---|---|
 | System | `GET /health` |
-| Auth | `POST /auth/register` · `POST /auth/login` · `GET /auth/me` · `DELETE /auth/me` (body `{"password", "confirm": "DELETE"}`) |
+| Auth | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` · `DELETE /auth/me` (body `{"password", "confirm": "DELETE"}`) |
+| Sessions | `GET /auth/sessions` · `DELETE /auth/sessions/{id}` · `POST /auth/sessions/revoke-others` |
 | Business / profile | `GET /business/profile` · `POST /business/analyze` · `PUT /business/profile` · `POST /business/request-review` · `PUT /business/products` |
 | Discovery | `GET /discovery/sources` · `POST /discovery/run` · `GET /discovery/runs` · `GET /discovery/runs/{id}` |
 | Leads | `GET /leads` (filters `q`, `status`, `origin`, `source`, `oppType`, `minFit`, `hot`, `hasPhone`, `runId`, `sort`) · `POST /leads` · `GET /leads/export.csv` / `GET /leads/export.xlsx` · `POST /leads/import/preview` · `POST /leads/import` · `GET/PATCH/DELETE /leads/{id}` · `POST /leads/bulk` · `POST /leads/{id}/rescore` · `POST /leads/{id}/approach` · `POST /leads/{id}/enrich` |
@@ -680,6 +683,7 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 | Matches | `POST /matches` · `GET /matches` · `GET /matches/{id}` · `POST /matches/{id}/sessions` · `POST /matches/{id}/sessions/{sid}/turn` · `POST /matches/{id}/sessions/{sid}/end` · `GET /matches/{id}/sessions/{sid}` · `POST /matches/{id}/meetings` |
 | Meetings | `GET /meetings` (`upcoming`) · `POST /meetings/{id}/decision` |
 | Saved segments | `GET/POST /lead-segments` and `PUT/DELETE /lead-segments/{id}` |
+| Delivery history | `GET /integrations/deliveries` · `POST /integrations/deliveries/{id}/retry` |
 | Enrichment queue | `GET/POST /enrichment` (progress, queue matching or selected leads, retry completed checks) |
 | Campaigns | `GET /campaigns` · `POST /campaigns` · `GET/PATCH/DELETE /campaigns/{id}` · `POST /campaigns/{id}/leads` · `DELETE /campaigns/{id}/leads/{lead_id}` · `POST /campaigns/{id}/launch` · `/pause` · `/resume` · `/repeat` |
 | Calls | `GET /calls/languages` · `GET /calls` · `GET /calls/{id}` · `GET /calls/{id}/recording` · `POST /calls/{id}/analyze` · `POST /calls/dial` |
@@ -717,7 +721,7 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 | `fraud_flags` | Rule, severity, detail, resolution |
 | `do_not_call` | Per-workspace blocked numbers |
 
-All timestamps are timezone-aware UTC on both SQLite and PostgreSQL. Tables are created on startup with `create_all`; there are no migrations yet.
+All timestamps are timezone-aware UTC on both SQLite and PostgreSQL. The schema is owned by Alembic migrations in `backend/migrations`; the application applies pending migrations at startup. See [Operations](docs/OPERATIONS.md#schema-migrations).
 
 ---
 
@@ -853,14 +857,141 @@ Also verified in a real browser: registration, business analysis, live discovery
 
 ---
 
+## Discovery source quality
+
+Measured against live results on 18 September 2026, with a Microsoft 365
+migration consultancy as the seller.
+
+**LinkedIn and X (`social`).** Tavily's `include_domains` is a ranking
+preference, not a filter: it returned YouTube, Medium and unrelated sites
+alongside LinkedIn. The connector now enforces the domain list itself and keeps
+only real posts — `/posts/`, `/feed/update/`, `/jobs/view/` and X `/status/`
+URLs. Published `/pulse/` articles, `/learning/` courses, `/products/` pages and
+bare profiles are dropped, because they are vendor marketing rather than someone
+describing a need.
+
+Even so, **buyer-intent posts are rare on this source**. Public web search
+mostly surfaces companies advertising migration services. Of 104 posts scanned
+in a live run, one became a lead — a Reddit thread where a company described
+10–15 TB of on-premise file shares they needed to move. Tenders, job boards and
+community forums remain the sources that carry real demand; LinkedIn and X are
+worth keeping, but they are not where most leads will come from. LinkedIn offers
+no public post-search API and scraping breaches its terms, so this is a ceiling
+on the source, not a bug.
+
+**Competitors are not prospects.** Qualification was rejecting genuine buyers in
+one direction and accepting vendors in the other: a consultancy's "our SharePoint
+migration experts can help you" page was scored as a Moderate Fit lead. The
+qualification prompt now states that the author must describe a need of their own
+and that a page offering the same service is never relevant, however closely the
+wording matches. After the change, the same run kept the real buyer and rejected
+the competitor.
+
+Two limits to keep in mind when reading these numbers: the tuning was checked
+over a handful of live runs, not a measured benchmark, and language-model
+qualification varies between runs on the same input.
+
+---
+
+## The first live call
+
+Placed on 19 September 2026 from a Twilio trial number to a verified Indian
+mobile: 64 seconds, 7 turns, completed and analysed.
+
+```
+AGENT   : Good morning, this is Maya, an AI sales assistant calling on behalf of
+          Northwind Cloud Services. I see you're interested in learning more about
+          our migration services... Is now a good time to talk?
+PROSPECT: It is.
+AGENT   : What is driving this requirement right now?
+PROSPECT: What about at TB file server, migration?        <- speech recognition
+AGENT   : A typical 5 to 10 terabyte migration takes three to four weeks from
+          kick-off to go-live. What timeline are you working towards?
+PROSPECT: No, I'm interested in that project. And can we talk later after a week?
+AGENT   : Sure, I'll schedule a call for Saturday, September 26th at 10:00 AM IST.
+```
+
+Recorded outcome: `callback`, interest 50 (warm), sentiment positive, next action
+"Schedule the callback for Saturday, September 26th at 10:00 AM IST".
+
+**What this proves.** The agent answered "how long does a migration take" with a
+number taken from the workspace's approved FAQ rather than inventing one, and it
+recognised "can we talk later after a week" as a callback, scheduled a concrete
+time in the prospect's own time zone, and closed the call.
+
+**What it exposed.**
+
+*Speech recognition is the weak link.* "What about an 8TB file server migration"
+came through as "What about at TB file server, migration?". Twilio `<Gather>`
+speech recognition on Indian-accented English drops digits and units. The agent
+coped, but qualification suffers when the transcript is wrong. Twilio's
+speech model can be given hints, and Sarvam's own speech-to-text (already used
+for browser conversations) would likely do better on Indian English — neither is
+wired into the phone path yet.
+
+*The agent claimed a recording that was not happening.* It said "I'll be
+recording this call for quality purposes" while recording was off, because a
+Twilio trial account refuses the `Record` parameter. Telling someone a call is
+recorded when it is not is false, and the disclosure is a legal requirement in
+many jurisdictions. The disclosure now tracks whether the call is genuinely being
+recorded, and the agent is forbidden from volunteering the claim.
+
+### Calling from a Twilio trial account
+
+A trial refuses most optional call parameters with "trial accounts have limited
+parameter access". Probed against the live account on 18 Sep 2026:
+
+| Accepted | Refused |
+|---|---|
+| `To`, `From`, `Url`, `StatusCallback`, `StatusCallbackEvent` | `Method`, `StatusCallbackMethod`, `Timeout`, `Record`, `MachineDetection`, `MachineDetectionTimeout`, `RecordingStatusCallback`, `RecordingStatusCallbackMethod` |
+
+A custom `Url` **is** allowed, so the AI agent can drive the conversation from
+this application rather than Twilio's hosted templates. `place_call` tries the
+full set, and on that specific refusal retries with the accepted subset and
+remembers the finding. Paid accounts are unaffected.
+
+Two features are lost on a trial, reported in `telephony_status().limitations`
+rather than failing quietly: **call recording** and **voicemail detection** (so
+voicemail counts as an answered call). The other omissions cost nothing —
+Twilio's defaults for `Method` and `StatusCallbackMethod` are already POST, and
+the ring timeout becomes 60 seconds instead of 25.
+
+---
+
+## Call agent behaviour
+
+Two defects found by running the agent against a scripted prospect with the live
+AI and Sarvam voice on 18 September 2026, both fixed:
+
+**It re-introduced itself on every turn.** The opening-line specification lived
+in the prompt's permanent RULES block, so the model received it on every turn and
+dutifully repeated the whole greeting - name, company, recording notice and "is
+now a good time?" - before each reply. A real prospect would have hung up. The
+opening specification now belongs to the opening turn only, and the rules state
+plainly that the introduction happens once.
+
+**It kept qualifying after the prospect asked to buy.** When the prospect said
+"can you send me details and set up a call next week", the agent asked who else
+was involved in the decision. The handoff rule existed but sat among a dozen
+others while the turn instruction told the model to keep qualifying. The handoff
+rule is now first and marked as overriding the qualifying instructions, and the
+reply instruction makes the model check for a buying signal before anything else.
+
+After the fix the same conversation ends correctly: the agent confirms a person
+will reach out, sets intent `interested`, the lead becomes `interested`, interest
+scores 80 (hot), and the team is notified. Qualification also improved, because
+it now has a coherent transcript to read rather than four repeated greetings.
+
+---
+
 ## 26. Known limits and roadmap
 
 - **No live phone call has been placed yet.** The Twilio flow is complete and signature-validated but awaits a phone number and a public URL.
 - **Follow-up emails are drafted, not sent.** An email provider integration is next.
 - **Contact enrichment.** Public tenders and job posts rarely include phone numbers. Next: extract buyer emails from tenders and add a contact finder with sources shown.
 - **LinkedIn** has no public post-search API, and scraping violates its terms. LinkedIn and X posts are found through Tavily web search and X's official API only.
-- **Scaling.** The campaign scheduler and rate limiter run in-process; run one API instance, or move the scheduler to a worker first.
-- **Migrations.** Tables come from `create_all`; schema changes on an existing production database need Alembic.
+- **Scaling.** Scheduled jobs take a leased lock, so a second API instance is safe, but the work still runs on one instance at a time and rate limiting stays per instance. Moving the schedulers into their own worker is the next step — see [Operations](docs/OPERATIONS.md#running-more-than-one-instance).
+- **Background delivery.** Events are stored before they are sent and retried with a growing wait (up to 7 attempts over 24 hours), so a restart or an endpoint that is down loses nothing. Sending still happens inside the API process; there is no separate worker.
 - **Turn-by-turn speech.** Phone speech recognition uses Twilio `<Gather>`. Streaming audio with barge-in (Twilio Media Streams) is the next step.
 - **Twilio trial.** Trial accounts can only call verified numbers and play a trial notice before each call.
 - **Mobile.** Android and iOS projects are ready but not yet built on a device; iOS builds need a Mac with Xcode.

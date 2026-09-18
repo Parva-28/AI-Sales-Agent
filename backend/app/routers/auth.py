@@ -12,13 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.activity import audit
 from app.core.fraud import check_signup
-from app.core.security import CurrentUser, client_ip, create_access_token, get_current_user, hash_password, verify_password
+from app.core.security import (
+    CurrentUser, client_ip, get_current_user, hash_password, revoke_session, revoke_user_sessions,
+    rotate_session, session_live, start_session, verify_password,
+)
 from app.core.serializers import tenant_out, user_out
 from app.db import get_db
 from app.services.telephony import delete_recordings
 from app.models.db_models import (
-    AgentSession, AuditLog, BusinessProfile, Call, Campaign, CampaignLead, DiscoveryRun, DoNotCall, FraudFlag, Lead, Match,
-    Meeting, Notification, TalentProfile, Tenant, UsageRecord, User, EnrichmentJob, LeadSegment, utcnow,
+    AgentSession, AuditLog, AuthSession, BusinessProfile, Call, Campaign, CampaignLead, Delivery, DiscoveryRun, DoNotCall,
+    FraudFlag, Lead, Match, Meeting, Notification, TalentProfile, Tenant, UsageRecord, User, EnrichmentJob,
+    LeadSegment, utcnow,
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -39,8 +43,9 @@ class LoginRequest(BaseModel):
     password: str
 
 
-def _session_payload(user: User, tenant: Tenant) -> dict:
-    return {"token": create_access_token(user), "user": user_out(user), "tenant": tenant_out(tenant)}
+async def _session_payload(db: AsyncSession, user: User, tenant: Tenant, request: Request) -> dict:
+    tokens = await start_session(db, user, request)
+    return {**tokens, "user": user_out(user), "tenant": tenant_out(tenant)}
 
 
 @router.post("/register")
@@ -87,8 +92,9 @@ async def register(body: RegisterRequest, request: Request, db: AsyncSession = D
     await db.flush()
     audit(db, "auth.register", tenant_id=tenant.id, actor_user_id=user.id, actor_email=email,
           target_type="tenant", target_id=tenant.id, detail={"plan": "trial"}, ip=ip)
+    payload = await _session_payload(db, user, tenant, request)
     await db.commit()
-    return _session_payload(user, tenant)
+    return payload
 
 
 @router.post("/login")
@@ -107,8 +113,9 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
         raise HTTPException(403, "This workspace is suspended. Contact support.")
     user.last_login_at = utcnow()
     audit(db, "auth.login", tenant_id=tenant.id, actor_user_id=user.id, actor_email=email, ip=ip)
+    payload = await _session_payload(db, user, tenant, request)
     await db.commit()
-    return _session_payload(user, tenant)
+    return payload
 
 
 @router.get("/me")
@@ -134,6 +141,8 @@ async def _erase_workspace(db: AsyncSession, tenant_id: str) -> None:
     same on SQLite, which does not enforce ON DELETE CASCADE, and on Postgres."""
     both_sides = lambda model: or_(model.company_tenant_id == tenant_id, model.talent_tenant_id == tenant_id)  # noqa: E731
     for stmt in (
+        delete(AuthSession).where(AuthSession.tenant_id == tenant_id),
+        delete(Delivery).where(Delivery.tenant_id == tenant_id),
         delete(AgentSession).where(both_sides(AgentSession)),
         delete(Meeting).where(both_sides(Meeting)),
         delete(Match).where(both_sides(Match)),
@@ -188,6 +197,7 @@ async def delete_account(
         await _erase_workspace(db, tenant_id)
     else:
         await db.execute(delete(FraudFlag).where(FraudFlag.user_id == user.id))
+        await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
         await db.execute(delete(User).where(User.id == user.id))
 
     # The audit trail keeps what happened, but no longer who it was.
@@ -199,3 +209,77 @@ async def delete_account(
           ip=None)
     await db.commit()
     return {"deleted": scope}
+
+
+# ───────────────────────────── Sessions ─────────────────────────────
+
+class RefreshRequest(BaseModel):
+    refreshToken: str
+
+
+def _session_out(session: AuthSession, current_id: str | None) -> dict:
+    return {
+        "id": session.id,
+        "current": session.id == current_id,
+        "createdAt": session.created_at.isoformat(),
+        "lastUsedAt": session.last_used_at.isoformat(),
+        "expiresAt": session.expires_at.isoformat(),
+        "userAgent": session.user_agent,
+        "ip": session.ip,
+    }
+
+
+@router.post("/refresh")
+async def refresh(body: RefreshRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """Trade a refresh token for a new access token. The refresh token is replaced each time."""
+    tokens = await rotate_session(db, body.refreshToken, request)
+    await db.commit()
+    return tokens
+
+
+@router.post("/logout")
+async def logout(request: Request, current: CurrentUser = Depends(get_current_user),
+                 db: AsyncSession = Depends(get_db)):
+    """End this session on the server, so its tokens stop working everywhere."""
+    if current.session:
+        revoke_session(current.session, "signed_out")
+    audit(db, "auth.logout", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, ip=client_ip(request))
+    await db.commit()
+    return {"signedOut": True}
+
+
+@router.get("/sessions")
+async def list_sessions(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Every device currently signed in as this user."""
+    rows = (await db.execute(select(AuthSession).where(
+        AuthSession.user_id == current.id, AuthSession.revoked_at.is_(None),
+    ).order_by(AuthSession.last_used_at.desc()))).scalars().all()
+    live = [s for s in rows if session_live(s)]
+    return {"sessions": [_session_out(s, current.session.id if current.session else None) for s in live]}
+
+
+@router.delete("/sessions/{session_id}")
+async def end_session(session_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)):
+    """Sign a chosen device out. Only the owner of a session can end it."""
+    session = await db.get(AuthSession, session_id)
+    if not session or session.user_id != current.id:
+        raise HTTPException(404, "Session not found")
+    revoke_session(session, "signed_out")
+    audit(db, "auth.session_revoked", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="session", target_id=session_id, ip=client_ip(request))
+    await db.commit()
+    return {"signedOut": True, "current": session.id == (current.session.id if current.session else None)}
+
+
+@router.post("/sessions/revoke-others")
+async def end_other_sessions(request: Request, current: CurrentUser = Depends(get_current_user),
+                             db: AsyncSession = Depends(get_db)):
+    """Sign out every other device — what to use if a laptop or phone is lost."""
+    ended = await revoke_user_sessions(db, current.id, "signed_out_everywhere",
+                                       keep=current.session.id if current.session else None)
+    audit(db, "auth.sessions_revoked", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, detail={"ended": ended}, ip=client_ip(request))
+    await db.commit()
+    return {"ended": ended}

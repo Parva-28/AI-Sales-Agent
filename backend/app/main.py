@@ -5,13 +5,13 @@ FastAPI application entry point for the AI Sales Agent backend.
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import DEFAULT_JWT_SECRET, settings
 from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
-from app.db import init_db
+from app.db import database_status, init_db
 from app.routers import (
     admin, analytics, auth, billing, business, calls, campaigns, discovery, enrichment, integrations, lead_segments, leads, notifications,
     talent, twilio_webhooks, voice, workspace,
@@ -76,16 +76,27 @@ app.include_router(talent.meetings_router, prefix=API)
 
 
 @app.get(f"{API}/health", tags=["System"])
-async def health_check():
+async def health_check(response: Response):
+    """Liveness for the host's health check, and the operational facts on call.
+
+    Returns 503 when the database is unreachable, so a deploy that cannot serve
+    requests is taken out of rotation instead of answering with errors.
+    """
     from app.services.gemini_service import gemini_service
     from app.services.voice_service import voice_service
 
+    database = await database_status()
+    if not database["ok"]:
+        response.status_code = 503
     return {
-        "status": "healthy",
+        "status": "healthy" if database["ok"] else "degraded",
         "version": "2.0.0",
+        "database": database,
+        "scheduler_running": scheduler.scheduler.running,
         "ai_configured": gemini_service.is_configured(),
         "speech_configured": voice_service.stt_available(),
         "telephony_configured": settings.twilio_configured,
+        "payments_configured": bool(settings.stripe_secret_key),
     }
 
 

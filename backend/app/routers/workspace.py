@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.activity import audit
 from app.core.security import (
-    CurrentUser, client_ip, encrypt_secret, get_current_user, hash_password, require_owner, verify_password,
+    CurrentUser, client_ip, encrypt_secret, get_current_user, hash_password, require_owner,
+    revoke_user_sessions, verify_password,
 )
 from app.core.serializers import iso, tenant_out, user_out
 from app.db import get_db
@@ -167,7 +168,11 @@ async def update_me(body: AccountUpdate, request: Request, current: CurrentUser 
         if not body.currentPassword or not verify_password(body.currentPassword, user.password_hash):
             raise HTTPException(400, "Current password is incorrect.")
         user.password_hash = hash_password(body.newPassword)
+        # Changing a password is how someone reacts to a device being lost, so
+        # every other session ends here. This one keeps working.
+        ended = await revoke_user_sessions(db, user.id, "password_changed",
+                                           keep=current.session.id if current.session else None)
         audit(db, "auth.password_changed", tenant_id=current.tenant_id, actor_user_id=user.id, actor_email=user.email,
-              ip=client_ip(request))
+              detail={"otherSessionsEnded": ended}, ip=client_ip(request))
     await db.commit()
     return user_out(user)

@@ -246,18 +246,38 @@ async def freelancer(client: httpx.AsyncClient, query: str, limit: int) -> list[
     return posts
 
 
+def _host_of(url: str) -> str:
+    return (urlparse(url).hostname or "").replace("www.", "")
+
+
+def _on_domain(url: str, domains: list[str]) -> bool:
+    host = _host_of(url)
+    return any(host == d or host.endswith(f".{d}") for d in domains)
+
+
 async def tavily_web(client: httpx.AsyncClient, query: str, limit: int, domains: Optional[list[str]] = None) -> list[RawPost]:
-    payload = {"api_key": settings.tavily_api_key, "query": query, "max_results": limit, "search_depth": "basic",
+    payload = {"api_key": settings.tavily_api_key, "query": query, "search_depth": "basic",
                "topic": "general", "days": 30}
     if domains:
         payload["include_domains"] = domains
+        # Tavily ranks these domains first but still returns others, so ask for
+        # more and enforce the restriction here — otherwise a source promising
+        # LinkedIn and X posts quietly returns YouTube and blog pages.
+        payload["max_results"] = min(20, limit * 4)
+    else:
+        payload["max_results"] = limit
     resp = await client.post("https://api.tavily.com/search", json=payload)
     resp.raise_for_status()
+    results = resp.json().get("results", [])
+    if domains:
+        results = [r for r in results if _on_domain(r.get("url", ""), domains)]
     posts = []
-    for r in resp.json().get("results", [])[:limit]:
-        host = (urlparse(r.get("url", "")).hostname or "").replace("www.", "")
-        platform = {"linkedin.com": "LinkedIn (public post)", "x.com": "X / Twitter", "twitter.com": "X / Twitter"}.get(
-            host, f"Web ({host})")
+    for r in results[:limit]:
+        host = _host_of(r.get("url", ""))
+        # Match regional hosts too (ie.linkedin.com is still LinkedIn).
+        platform = next((label for domain, label in (
+            ("linkedin.com", "LinkedIn (public post)"), ("x.com", "X / Twitter"), ("twitter.com", "X / Twitter"),
+        ) if host == domain or host.endswith(f".{domain}")), f"Web ({host})")
         posts.append(RawPost(
             platform=platform,
             url=r.get("url", ""),
@@ -269,8 +289,24 @@ async def tavily_web(client: httpx.AsyncClient, query: str, limit: int, domains:
     return posts
 
 
+# Only these paths are things somebody actually posted. Everything else on these
+# domains is the platform itself: /pulse/ articles (vendor marketing), /learning/
+# courses, /products/ and /company/ pages, or a bare profile or login screen.
+SOCIAL_POST_PATHS = ("/posts/", "/feed/update/", "/jobs/view/", "/status/")
+
+
+def _is_social_post(url: str) -> bool:
+    return any(part in url for part in SOCIAL_POST_PATHS)
+
+
 async def tavily_social(client: httpx.AsyncClient, query: str, limit: int) -> list[RawPost]:
-    return await tavily_web(client, query, limit, domains=["linkedin.com", "x.com", "twitter.com"])
+    """Public posts on LinkedIn and X.
+
+    This source exists to find someone describing a need, so it keeps only real
+    posts, updates and job adverts — not articles, courses or company pages.
+    """
+    posts = await tavily_web(client, query, limit * 4, domains=["linkedin.com", "x.com", "twitter.com"])
+    return [p for p in posts if _is_social_post(p.url)][:limit]
 
 
 async def x_recent(client: httpx.AsyncClient, query: str, limit: int) -> list[RawPost]:

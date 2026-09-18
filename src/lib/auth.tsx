@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { api, tokenStore } from './api';
+import { api, tokenStore, type SessionTokens } from './api';
 import type { SessionInfo, Tenant, User, ValidationStatus } from './types';
 import { FullPageSpinner } from '../components/ui/Common';
 
@@ -15,7 +15,7 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<void>;
   register: (data: { name: string; email: string; password: string; companyName: string; accountType: string }) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setTenant: (tenant: Tenant) => void;
 }
@@ -48,8 +48,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('asa:unauthorized', onUnauthorized);
   }, [refresh]);
 
-  const acceptSession = async (res: { token: string }) => {
-    tokenStore.set(res.token);
+  const acceptSession = async (res: SessionTokens) => {
+    tokenStore.set(res);
     await refresh();
   };
 
@@ -57,7 +57,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ...state,
     login: async (email, password) => acceptSession(await api.post('/auth/login', { email, password })),
     register: async (data) => acceptSession(await api.post('/auth/register', data)),
-    logout: () => {
+    logout: async () => {
+      // Ends the session on the server, so the tokens stop working even if a
+      // copy of them exists somewhere else. A failure here still signs out here.
+      try {
+        await api.post('/auth/logout');
+      } catch {
+        /* already expired, revoked, or offline */
+      }
       tokenStore.clear();
       setState(ANON);
     },

@@ -1,12 +1,25 @@
 /**
- * HTTP client for the KHOJ.AI API. Attaches the JWT, normalises errors
- * and broadcasts an `asa:unauthorized` event when the session expires.
+ * HTTP client for the KHOJ.AI API. Attaches the access token, renews it when it
+ * expires, normalises errors and broadcasts `asa:unauthorized` when the session
+ * has really ended.
+ *
+ * Access tokens are short-lived. When one expires the client exchanges the
+ * refresh token for a new pair and retries the request once, so an expiry is
+ * invisible. If the refresh is refused — signed out here or from another
+ * device, or the session revoked — both tokens are dropped and the app returns
+ * to the sign-in screen.
  */
 
 export const API_BASE_URL =
   ((import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000/api/v1').replace(/\/$/, '');
 
 const TOKEN_KEY = 'asa_token';
+const REFRESH_KEY = 'asa_refresh';
+
+export interface SessionTokens {
+  token: string;
+  refreshToken: string;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -16,29 +29,71 @@ export class ApiError extends Error {
   }
 }
 
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable — the session lasts for this page only */
+  }
+}
+
 export const tokenStore = {
-  get(): string | null {
-    try {
-      return localStorage.getItem(TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  },
-  set(token: string) {
-    try {
-      localStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      /* storage unavailable — session lasts for this page only */
-    }
+  get: (): string | null => read(TOKEN_KEY),
+  getRefresh: (): string | null => read(REFRESH_KEY),
+  set(tokens: SessionTokens) {
+    write(TOKEN_KEY, tokens.token);
+    write(REFRESH_KEY, tokens.refreshToken);
   },
   clear() {
     try {
       localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(REFRESH_KEY);
     } catch {
       /* ignore */
     }
   }
 };
+
+// One renewal at a time: several requests failing together must not each start
+// their own, which would rotate the refresh token repeatedly and end the session.
+let renewal: Promise<boolean> | null = null;
+
+async function renewSession(): Promise<boolean> {
+  const refreshToken = tokenStore.getRefresh();
+  if (!refreshToken) return false;
+  if (!renewal) {
+    renewal = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken })
+        });
+        if (!res.ok) return false;
+        tokenStore.set((await res.json()) as SessionTokens);
+        return true;
+      } catch {
+        return false; // Offline: keep the tokens and let the caller show the network error.
+      } finally {
+        renewal = null;
+      }
+    })();
+  }
+  return renewal;
+}
+
+function endSession() {
+  tokenStore.clear();
+  window.dispatchEvent(new Event('asa:unauthorized'));
+}
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 
@@ -65,7 +120,7 @@ function errorMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
-async function rawRequest(method: string, path: string, body?: unknown): Promise<Response> {
+async function rawRequest(method: string, path: string, body?: unknown, renewed = false): Promise<Response> {
   const headers: Record<string, string> = {};
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -84,8 +139,11 @@ async function rawRequest(method: string, path: string, body?: unknown): Promise
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
   }
   if (res.status === 401 && token) {
-    tokenStore.clear();
-    window.dispatchEvent(new Event('asa:unauthorized'));
+    // Renew once, then try again. `renewed` stops a refused renewal looping.
+    if (!renewed && path !== '/auth/refresh' && (await renewSession())) {
+      return rawRequest(method, path, body, true);
+    }
+    endSession();
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
