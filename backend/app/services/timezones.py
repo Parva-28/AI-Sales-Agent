@@ -4,7 +4,7 @@ business hours.
 """
 
 from calendar import monthrange
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -74,6 +74,32 @@ def within_window(now_utc: datetime, tz_name: str, start: str, end: str, weekday
     if weekdays_only and local.weekday() >= 5:
         return False
     return parse_hhmm(start) <= local.time() <= parse_hhmm(end)
+
+
+def next_time_within_window(when: datetime, tz_name: str, start: str = "09:00", end: str = "18:00",
+                            weekdays_only: bool = True) -> datetime:
+    """Move a moment forward to the next point inside the prospect's calling window.
+
+    A retry two hours after an evening call lands in the middle of their night. Being
+    called at 3am is how a prospect becomes a complaint, so the wait is only ever
+    lengthened, never shortened.
+    """
+    zone = ZoneInfo(valid_tz(tz_name) or "UTC")
+    local = when.astimezone(zone)
+    open_at, close_at = parse_hhmm(start), parse_hhmm(end)
+    for _ in range(8):  # at most a week of closed days, then give up and take it as is
+        if weekdays_only and local.weekday() >= 5:
+            local = (local + timedelta(days=1)).replace(hour=open_at.hour, minute=open_at.minute,
+                                                        second=0, microsecond=0)
+            continue
+        if local.time() < open_at:
+            local = local.replace(hour=open_at.hour, minute=open_at.minute, second=0, microsecond=0)
+        elif local.time() > close_at:
+            local = (local + timedelta(days=1)).replace(hour=open_at.hour, minute=open_at.minute,
+                                                        second=0, microsecond=0)
+            continue
+        return local.astimezone(timezone.utc)
+    return when
 
 
 def next_monthly_run(now: datetime, anchor: datetime, tz_name: str) -> datetime:

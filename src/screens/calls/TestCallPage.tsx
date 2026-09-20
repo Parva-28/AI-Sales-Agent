@@ -201,7 +201,7 @@ export const TestCallPage: React.FC = () => {
     <div className="space-y-6 max-w-3xl">
       <PageHeader
         title="Test call in your browser"
-        subtitle="Play the prospect and talk to your AI agent before it calls anyone. Uses the same agent, profile and FAQs as real phone calls."
+        subtitle="Play the prospect and talk to Rizzon, your AI agent, before it calls anyone. Uses the same agent, profile and FAQs as real phone calls."
       />
       <ErrorBanner message={error} />
 
@@ -240,7 +240,7 @@ export const TestCallPage: React.FC = () => {
                 </div>
               </div>
             ))}
-            {busy && <div className="text-xs text-text-muted">AI agent is thinking…</div>}
+            {busy && <div className="text-xs text-text-muted">Rizzon is thinking…</div>}
             <div ref={bottom} />
           </div>
           {callId && (

@@ -114,6 +114,27 @@ export interface RecommendedApproach {
   generatedAt?: string;
 }
 
+export interface IntelSource {
+  label: string;
+  url: string;
+}
+
+/** Where one signal came from: a page we read, or the model's inference. */
+export interface IntelEvidence {
+  basis: 'observed' | 'inferred';
+  sources: IntelSource[];
+}
+
+export interface MarketIntelligence {
+  techStack: string[];
+  currentNeed: string;
+  hiringSignal: string;
+  fundingSignal: string;
+  competitorInsight: string[];
+  evidence?: Record<string, IntelEvidence>;
+  generatedAt?: string;
+}
+
 export interface Lead {
   id: string;
   origin: 'discovered' | 'imported' | 'manual' | 'crm';
@@ -141,6 +162,7 @@ export interface Lead {
   fit: LeadFit;
   dataConfidence: 'high' | 'medium' | 'low';
   recommendedApproach: RecommendedApproach | null;
+  marketIntelligence: MarketIntelligence | null;
   enrichedAt: string | null;
   status: LeadStatus;
   interestScore: number;
@@ -278,6 +300,10 @@ export interface Call {
   nextBestAction: string;
   nextBestActionReason: string;
   callbackRequestedAt: string | null;
+  attemptNumber: number;
+  nextRetryAt: string | null;
+  retryCancelled: boolean;
+  voicemailLeft: boolean;
   error: string | null;
   createdAt: string;
   lead: { id: string; prospectName: string | null; companyName: string | null; phone: string | null } | null;
@@ -334,7 +360,7 @@ export interface Subscription {
   tenant: Tenant;
   plan: Plan;
   trialExpired: boolean;
-  usage: { leads: number; voiceMinutes: number; aiRequests: number; discoveryRuns: number };
+  usage: { leads: number; voiceMinutes: number; aiRequests: number; discoveryRuns: number; apiRequests: number };
   paymentProvider: string | null;
 }
 

@@ -25,7 +25,8 @@ from app.services.call_analysis import analyze_call_background
 from app.services.languages import get_language
 from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
-from app.services.voice_agent import MAX_TURNS, agent_turn, build_context, voicemail_text
+from app.services.call_analysis import planned_retry_at
+from app.services.voice_agent import MAX_TURNS, agent_turn, build_context, compose_voicemail
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -124,10 +125,14 @@ async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_
 
     if answered_by in MACHINE_ANSWERS or answered_by == "machine_start":
         ctx = await build_context(db, call)
-        message = voicemail_text(ctx)
+        # The voicemail names the time of the next automatic attempt, so the prospect
+        # knows a real call is coming rather than a vague "we'll try again".
+        retry_at = await planned_retry_at(db, call)
+        message = await compose_voicemail(ctx, retry_at)
         if answered_by != "machine_start":  # DetectMessageEnd => the beep has passed, leave the message
             await _speak(vr, message, call.language)
             _append(call, "agent", message, kind="voicemail")
+            call.voicemail_left = True
         call.status = "voicemail"
         vr.hangup()
         await db.commit()

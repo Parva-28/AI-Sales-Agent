@@ -23,7 +23,8 @@ from app.core.entitlements import remaining_voice_seconds, trial_expired
 from app.core.fraud import check_call_velocity
 from app.db import SessionLocal
 from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
-from app.services.call_analysis import analyze_call_background, prospect_spoke, schedule_retry
+from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
+                                        schedule_retry)
 from app.services.phones import phone_digits
 from app.services.telephony import TelephonyError, place_call, telephony_status
 from app.services.timezones import next_monthly_run, valid_tz, within_window
@@ -275,11 +276,54 @@ async def _maybe_finish(db: AsyncSession, campaign: Campaign, now: datetime) -> 
            f"{stats.get('unreachable', 0)} unreachable.", f"/campaigns/{campaign.id}")
 
 
+async def _place_due_retries(db: AsyncSession, now: datetime) -> None:
+    """Dial the retries owed to calls placed outside a campaign.
+
+    Every guard the campaign path applies is applied here too — a retry is still an
+    outbound call to a real person, and must respect Do-Not-Call, a prospect who has
+    since responded, the voice-minute quota and the velocity limit.
+    """
+    due = (await db.execute(select(Call).where(
+        Call.next_retry_at.is_not(None), Call.next_retry_at <= now,
+        Call.retry_cancelled.is_(False), Call.campaign_lead_id.is_(None),
+    ).order_by(Call.next_retry_at).limit(20))).scalars().all()
+
+    for previous in due:
+        # Clear the marker first: a retry that fails its checks must not be retried
+        # on every tick from now on.
+        previous.next_retry_at = None
+        lead = await db.get(Lead, previous.lead_id) if previous.lead_id else None
+        tenant = await db.get(Tenant, previous.tenant_id)
+        if not lead or not tenant or not lead.phone or tenant.status != "active":
+            continue
+        if await response_blocks_call(db, lead):
+            continue
+        dnc = {phone_digits(x) for x in (await db.execute(
+            select(DoNotCall.phone).where(DoNotCall.tenant_id == tenant.id))).scalars()}
+        if phone_digits(lead.phone) in dnc or lead.status == "do_not_call":
+            continue
+        if not telephony_status(tenant)["ready"] or await remaining_voice_seconds(db, tenant) <= 0:
+            continue
+        if settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id) <= 0:
+            previous.next_retry_at = now + timedelta(minutes=5)  # busy right now; look again shortly
+            continue
+        if not await check_call_velocity(db, tenant.id):
+            continue
+        try:
+            retry = await create_and_dial(db, tenant, lead, None, None, previous.language)
+            retry.attempt_number = previous.attempt_number + 1
+        except TelephonyError as e:
+            logger.warning("Retry dial failed for call %s: %s", previous.id, e)
+            notify(db, tenant.id, "call.retry_failed", "Could not retry a call",
+                   f"{lead.prospect_name or lead.company_name or 'A prospect'}: {e}", f"/calls/{previous.id}")
+
+
 async def tick() -> None:
     now = utcnow()
     async with SessionLocal() as db:
         try:
             await _sweep_stale_calls(db, now)
+            await _place_due_retries(db, now)
             await _start_due_campaigns(db, now)
             await db.commit()
             running = (await db.execute(select(Campaign).where(Campaign.status == "running"))).scalars().all()
@@ -331,5 +375,13 @@ async def handle_status(db: AsyncSession, call: Call, twilio_status: str, durati
         schedule_retry(cl, campaign, outcome)
         call.analyzed = True
         call.summary = {"voicemail": "Reached voicemail — left the campaign message.",
+                        "busy": "Line was busy.", "no_answer": "No answer.", "failed": "Call could not be connected.",
+                        "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation.")
+    elif not cl and call.direction == "outbound" and call.channel == "phone":
+        # A "Call now" that nobody picked up. Campaign calls are retried through
+        # their enrolment; this one has only itself to count attempts on.
+        schedule_call_retry(call, await db.get(Lead, call.lead_id) if call.lead_id else None)
+        call.analyzed = True
+        call.summary = {"voicemail": "Reached voicemail — left a message.",
                         "busy": "Line was busy.", "no_answer": "No answer.", "failed": "Call could not be connected.",
                         "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation.")

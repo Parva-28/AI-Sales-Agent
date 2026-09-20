@@ -111,6 +111,7 @@ def lead_out(l: Lead) -> dict[str, Any]:
         },
         "dataConfidence": l.data_confidence,
         "recommendedApproach": l.recommended_approach,
+        "marketIntelligence": l.market_intelligence,
         "enrichedAt": iso(l.enriched_at),
         "status": l.status,
         "interestScore": l.interest_score,
@@ -213,6 +214,10 @@ def call_out(c: Call, lead: Optional[Lead] = None, include_transcript: bool = Tr
         "nextBestAction": c.next_best_action,
         "nextBestActionReason": c.next_best_action_reason,
         "callbackRequestedAt": iso(c.callback_requested_at),
+        "attemptNumber": c.attempt_number,
+        "nextRetryAt": iso(c.next_retry_at),
+        "retryCancelled": c.retry_cancelled,
+        "voicemailLeft": c.voicemail_left,
         "error": c.error,
         "createdAt": iso(c.created_at),
         "lead": {"id": lead.id, "prospectName": lead.prospect_name, "companyName": lead.company_name, "phone": lead.phone}

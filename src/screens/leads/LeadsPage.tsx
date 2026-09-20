@@ -14,6 +14,7 @@ import type { Lead, Paginated } from '../../lib/types';
 import { hostname, timeAgo } from '../../lib/format';
 import { Badge } from '../../components/ui/Badge';
 import { OPPORTUNITY_LABELS, usePersona } from '../../lib/persona';
+import { useI18n } from '../../lib/i18n';
 
 const STATUSES = ['new', 'reviewed', 'in_campaign', 'contacted', 'callback', 'interested', 'not_interested', 'handed_off', 'do_not_call'];
 const PAGE_SIZE = 25;
@@ -84,6 +85,7 @@ const AddLeadModal: React.FC<{ open: boolean; onClose: () => void; onCreated: (l
 };
 
 export const LeadsPage: React.FC = () => {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { individual, noun } = usePersona();
@@ -173,7 +175,7 @@ export const LeadsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={individual ? 'Opportunities' : 'Leads'}
+        title={t(individual ? 'nav.leads.individual' : 'page.leads.title')}
         subtitle={data ? `${data.total} ${noun(data.total)}${filters.runId ? ' from this discovery run' : ''}` : 'Loading…'}
         actions={
           <>

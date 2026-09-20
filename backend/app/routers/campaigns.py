@@ -29,7 +29,7 @@ class CampaignIn(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     mode: str = Field(default="calling_only", pattern="^(calling_only|leads_and_calling)$")
     language: str = "en"
-    agentName: str = "Maya"
+    agentName: str = "Rizzon"
     objective: str = ""
     qualifyingQuestions: list[str] = Field(default_factory=list)
     leadIds: list[str] = Field(default_factory=list)

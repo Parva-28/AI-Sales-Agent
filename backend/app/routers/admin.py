@@ -15,7 +15,8 @@ from app.core.activity import audit, notify
 from app.core.security import CurrentUser, client_ip, require_platform_admin
 from app.core.serializers import audit_out, fraud_out, profile_out, tenant_out
 from app.db import get_db
-from app.models.db_models import AuditLog, BusinessProfile, Call, FraudFlag, Lead, Tenant, UsageRecord, User, utcnow
+from app.models.db_models import (AuditLog, BusinessProfile, Call, Campaign, CampaignLead, FraudFlag, Lead, Tenant,
+                                  UsageRecord, User, utcnow)
 from app.routers.billing import PLANS, apply_plan
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -41,7 +42,50 @@ async def overview(_: CurrentUser = Depends(require_platform_admin), db: AsyncSe
         "pendingApprovals": (await db.execute(select(func.count(BusinessProfile.id))
                                               .where(BusinessProfile.validation_status == "needs_review"))).scalar_one(),
         "openFraudFlags": (await db.execute(select(func.count(FraudFlag.id)).where(FraudFlag.resolved.is_(False)))).scalar_one(),
+        "campaignsTotal": (await db.execute(select(func.count(Campaign.id)))).scalar_one(),
+        "campaignsRunning": (await db.execute(select(func.count(Campaign.id))
+                                              .where(Campaign.status.in_(("running", "scheduled"))))).scalar_one(),
     }
+
+
+@router.get("/campaigns")
+async def campaigns(status: Optional[str] = None, limit: int = Query(50, le=200),
+                    _: CurrentUser = Depends(require_platform_admin), db: AsyncSession = Depends(get_db)):
+    """Every tenant's calling campaigns, newest first.
+
+    Campaigns are what actually dial people, so an administrator needs to see them
+    across the platform — a workspace quietly running calls out of hours, or a
+    campaign stuck retrying, is invisible from the per-tenant views.
+    """
+    query = select(Campaign, Tenant.name).join(Tenant, Tenant.id == Campaign.tenant_id)
+    if status:
+        query = query.where(Campaign.status == status)
+    rows = (await db.execute(query.order_by(Campaign.created_at.desc()).limit(limit))).all()
+
+    enrolled = dict((await db.execute(
+        select(CampaignLead.campaign_id, func.count(CampaignLead.id)).group_by(CampaignLead.campaign_id))).all())
+    calls = dict((await db.execute(
+        select(Call.campaign_id, func.count(Call.id)).where(Call.campaign_id.is_not(None))
+        .group_by(Call.campaign_id))).all())
+
+    return {"items": [{
+        "id": c.id,
+        "tenantId": c.tenant_id,
+        "tenantName": tenant_name,
+        "name": c.name,
+        "status": c.status,
+        "mode": c.mode,
+        "language": c.language,
+        "window": f"{c.window_start}-{c.window_end}",
+        "timezone": "lead" if c.respect_lead_timezone else c.default_timezone,
+        "maxAttempts": c.max_attempts,
+        "recurrence": c.recurrence,
+        "runCount": c.run_count,
+        "enrolled": enrolled.get(c.id, 0),
+        "callsPlaced": calls.get(c.id, 0),
+        "nextRunAt": c.next_run_at.isoformat() if c.next_run_at else None,
+        "createdAt": c.created_at.isoformat() if c.created_at else None,
+    } for c, tenant_name in rows]}
 
 
 @router.get("/tenants")

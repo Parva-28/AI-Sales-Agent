@@ -26,7 +26,8 @@ from app.db import get_db
 from app.models.db_models import BusinessProfile, Call, DoNotCall, EnrichmentJob, Lead, utcnow
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
-from app.services.gemini_service import ensure_str_list, gemini_service
+from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
+from app.services import market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import normalize_phone, phone_digits
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
@@ -154,13 +155,15 @@ async def export_leads(
     rows = (await db.execute(_apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot,
                                             hasPhone, runId, oppType).order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc()))).scalars().all()
     header = ["id", "status", "fit_total", "fit_label", "interest_score", "hot", "prospect_name", "title", "company_name",
-              "company_website", "email", "phone", "location", "country", "timezone", "source_platform", "source_url",
-              "source_posted_at", "requirement_title", "evidence", "field_sources", "origin", "created_at"]
+              "company_website", "company_industry", "company_size", "email", "phone", "linkedin_url", "location",
+              "country", "timezone", "source_platform", "source_url", "source_posted_at", "requirement_title",
+              "evidence", "field_sources", "origin", "created_at"]
     values = [header]
     for l in rows:
         values.append([
             l.id, l.status, l.fit_total, l.fit_label, l.interest_score, l.is_hot, l.prospect_name, l.title,
-            l.company_name, l.company_website, l.email, l.phone, l.location, l.country, l.timezone, l.source_platform,
+            l.company_name, l.company_website, l.company_industry, l.company_size, l.email, l.phone, l.linkedin_url,
+            l.location, l.country, l.timezone, l.source_platform,
             l.source_url, l.source_posted_at.isoformat() if l.source_posted_at else "", l.requirement_title,
             " | ".join(l.evidence_snippets or []), json.dumps(l.field_sources or {}), l.origin, l.created_at.isoformat(),
         ])
@@ -489,6 +492,7 @@ async def recommend_approach(lead_id: str, current: CurrentUser = Depends(get_cu
         raise HTTPException(503, "No AI provider is configured.")
     lead = await _get_lead(db, current, lead_id)
     profile = await _profile(db, current.tenant_id)
+    observed = await market_intel.gather(lead.company_name or "", lead.company_website or "")
     raw = await gemini_service.generate_approach(
         prospect_name=lead.prospect_name or "the requester",
         job_title=lead.title or "decision maker",
@@ -501,16 +505,63 @@ async def recommend_approach(lead_id: str, current: CurrentUser = Depends(get_cu
         company_description=profile.description,
         services=profile.services,
         seller_context=approach_context(current.tenant.account_type),
+        observed_signals=market_intel.summarise_for_prompt(observed),
     )
     approach = raw.get("recommended_approach") or {}
+    intel = raw.get("market_intelligence") or {}
+
+    def field(section: dict, key: str):
+        """Read a key from its section, or from the top level if the model flattened it.
+
+        Smaller models routinely hoist `next_action` out of `recommended_approach`,
+        or drop `market_intelligence` and emit its keys bare. Insisting on the
+        nested shape silently lost those values.
+        """
+        value = section.get(key)
+        return raw.get(key) if value in (None, "", []) else value
+
+    # The questions array is where a model that loses track keeps writing, so pull any
+    # later field back out of it before trusting either list.
+    questions, spilled = split_runaway_list(
+        ensure_str_list(field(approach, "suggested_questions")),
+        ("likely_objections", "next_action", "best_contact_time"),
+    )
+    objections = ensure_str_list(field(approach, "likely_objections")) or spilled.get("likely_objections", [])
+    next_action = field(approach, "next_action") or " ".join(spilled.get("next_action", []))
+    best_time = field(approach, "best_contact_time") or " ".join(spilled.get("best_contact_time", []))
+
     lead.recommended_approach = {
-        "openingMessage": approach.get("opening_message") or "",
-        "suggestedQuestions": ensure_str_list(approach.get("suggested_questions")),
-        "likelyObjections": ensure_str_list(approach.get("likely_objections")),
-        "nextAction": approach.get("next_action") or "",
-        "bestContactTime": approach.get("best_contact_time") or "",
+        "openingMessage": field(approach, "opening_message") or "",
+        "suggestedQuestions": questions,
+        "likelyObjections": objections,
+        "nextAction": next_action or "",
+        "bestContactTime": best_time or "",
         "generatedAt": utcnow().isoformat(),
     }
+    market = {
+        "techStack": ensure_str_list(field(intel, "tech_stack")),
+        "currentNeed": field(intel, "current_need") or "",
+        "hiringSignal": field(intel, "hiring_signal") or "",
+        "fundingSignal": field(intel, "funding_signal") or "",
+        "competitorInsight": ensure_str_list(field(intel, "competitor_insight")),
+    }
+    # Whatever was actually verified wins over the model's version of the same field,
+    # and carries the page it came from. The rest stays inference, labelled as such,
+    # so a salesperson can tell which lines they can repeat to a prospect.
+    evidence: dict[str, Any] = {}
+    if "techStack" in observed:
+        market["techStack"] = observed["techStack"]["values"]
+    for key in ("hiringSignal", "fundingSignal"):
+        if key in observed:
+            market[key] = observed[key]["text"]
+    for key in ("techStack", "hiringSignal", "fundingSignal", "competitorInsight", "currentNeed"):
+        evidence[key] = ({"basis": "observed", "sources": observed[key]["sources"]}
+                         if key in observed else {"basis": "inferred", "sources": []})
+    # A model that skipped the section entirely leaves every field empty. Storing that
+    # would render a "Market intelligence" card saying nothing, which reads as broken;
+    # leaving it unset keeps the prompt to generate it.
+    lead.market_intelligence = ({**market, "evidence": evidence, "generatedAt": utcnow().isoformat()}
+                                if any(market.values()) else None)
     record_usage(db, current.tenant_id, "ai_request", 1, lead.id)
     await db.commit()
     return lead_out(lead)

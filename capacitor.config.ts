@@ -8,6 +8,13 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https'
+  },
+  android: {
+    // The app is served from https://localhost inside the WebView. A backend reached
+    // over plain http — a laptop on the same Wi-Fi during a demo — is mixed content
+    // and is blocked without this. A deployed https API does not need it; see
+    // network_security_config.xml, which still limits cleartext to private addresses.
+    allowMixedContent: true
   }
 };
 

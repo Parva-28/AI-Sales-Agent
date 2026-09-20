@@ -66,6 +66,7 @@ async def subscription(current: CurrentUser = Depends(get_current_user), db: Asy
             "voiceMinutes": round(await usage_this_month(db, t.id, "voice_seconds") / 60, 1),
             "aiRequests": int(await usage_this_month(db, t.id, "ai_request")),
             "discoveryRuns": int(await usage_this_month(db, t.id, "discovery_run")),
+            "apiRequests": int(await usage_this_month(db, t.id, "api_request")),
         },
         "paymentProvider": "stripe" if settings.stripe_secret_key else None,
     }

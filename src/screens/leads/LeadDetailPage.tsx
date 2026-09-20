@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  ArrowLeft, ExternalLink, Flame, Headphones, Lightbulb, PhoneCall, PhoneOutgoing, RefreshCw, Search, Trash2
+  ArrowLeft, ExternalLink, Flame, Headphones, Lightbulb, PhoneCall, PhoneOutgoing, RefreshCw, Search, Trash2,
+  TrendingUp
 } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -17,7 +18,7 @@ import { LanguageSelect } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { OPPORTUNITY_LABELS } from '../../lib/persona';
-import type { Call, Lead } from '../../lib/types';
+import type { Call, IntelEvidence, Lead } from '../../lib/types';
 import { fmtDate, fmtDateTime, fmtDuration, hostname, titleCase } from '../../lib/format';
 
 const STATUSES = ['new', 'reviewed', 'in_campaign', 'contacted', 'callback', 'interested', 'not_interested', 'handed_off', 'do_not_call'];
@@ -41,6 +42,37 @@ const FitBar: React.FC<{ label: string; weight: number; value: number }> = ({ la
     <div className="h-2 bg-canvas rounded-full overflow-hidden">
       <div className={clsx('h-full rounded-full', value >= 70 ? 'bg-brand' : value >= 45 ? 'bg-accent' : 'bg-coral')} style={{ width: `${value}%` }} />
     </div>
+  </div>
+);
+
+/** A signal's label, saying whether it was read from a real page or inferred. */
+const SignalHeading: React.FC<{ label: string; evidence?: IntelEvidence }> = ({ label, evidence }) => (
+  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
+    <span className="text-xs font-semibold text-text-muted">{label}</span>
+    {evidence && (
+      <span
+        className={clsx(
+          'text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 border',
+          evidence.basis === 'observed'
+            ? 'border-success text-success bg-success-tint/40'
+            : 'border-border-hairline text-text-muted'
+        )}
+      >
+        {evidence.basis}
+      </span>
+    )}
+    {evidence?.sources.map((source) => (
+      <a
+        key={source.url}
+        href={source.url}
+        target="_blank"
+        rel="noreferrer"
+        className="text-[11px] text-accent underline truncate max-w-[220px]"
+        title={source.url}
+      >
+        {source.label}
+      </a>
+    ))}
   </div>
 );
 
@@ -211,6 +243,27 @@ export const LeadDetailPage: React.FC = () => {
           This prospect responded positively — the AI has stopped contacting them. Your team owns the follow-up from here.
         </InfoBanner>
       )}
+      {/* Public posts often carry no contact details at all. Rather than looking broken, the
+          page says so and points at the one route that always works: the post itself. */}
+      {!lead.email && !lead.phone && (
+        <InfoBanner tone="warning">
+          No public email or phone was found for this prospect, so the AI cannot call them.
+          {lead.companyWebsite || lead.companyName
+            ? ' Try Enrich below to read their company website, or reach them '
+            : ' Reach them '}
+          {lead.sourceUrl ? (
+            <>
+              on{' '}
+              <a href={lead.sourceUrl} target="_blank" rel="noreferrer" className="underline font-semibold">
+                {lead.sourcePlatform || 'the original post'}
+              </a>
+              , where they published the requirement.
+            </>
+          ) : (
+            'through the platform where they published the requirement.'
+          )}
+        </InfoBanner>
+      )}
 
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
@@ -292,13 +345,72 @@ export const LeadDetailPage: React.FC = () => {
                     <ul className="list-disc pl-5 space-y-1">{lead.recommendedApproach.likelyObjections.map((q) => <li key={q}>{q}</li>)}</ul>
                   </div>
                 </div>
-                <p>
-                  <strong>Next action:</strong> {lead.recommendedApproach.nextAction}
-                  {lead.recommendedApproach.bestContactTime && <span className="text-text-muted"> · best time: {lead.recommendedApproach.bestContactTime}</span>}
-                </p>
+                {(lead.recommendedApproach.nextAction || lead.recommendedApproach.bestContactTime) && (
+                  <p>
+                    {lead.recommendedApproach.nextAction && (
+                      <>
+                        <strong>Next action:</strong> {lead.recommendedApproach.nextAction}
+                      </>
+                    )}
+                    {lead.recommendedApproach.bestContactTime && (
+                      <span className="text-text-muted">
+                        {lead.recommendedApproach.nextAction ? ' · ' : ''}best time: {lead.recommendedApproach.bestContactTime}
+                      </span>
+                    )}
+                  </p>
+                )}
               </div>
             ) : (
               <p className="text-sm text-text-muted">Get an AI-written opening, questions and objection handling tailored to this requirement.</p>
+            )}
+          </Card>
+
+          <Card>
+            <h2 className="text-sm font-semibold flex items-center gap-1.5 mb-3">
+              <TrendingUp className="w-4 h-4 text-priority-text" /> Market intelligence
+            </h2>
+            {lead.marketIntelligence ? (
+              <div className="space-y-3 text-sm">
+                {lead.marketIntelligence.currentNeed && (
+                  <p className="p-3 bg-canvas rounded-xl">{lead.marketIntelligence.currentNeed}</p>
+                )}
+                {lead.marketIntelligence.techStack.length > 0 && (
+                  <div>
+                    <SignalHeading label="Technology stack" evidence={lead.marketIntelligence.evidence?.techStack} />
+                    <div className="flex flex-wrap gap-1.5">
+                      {lead.marketIntelligence.techStack.map((tech) => <Badge key={tech}>{tech}</Badge>)}
+                    </div>
+                  </div>
+                )}
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <SignalHeading label="Hiring signal" evidence={lead.marketIntelligence.evidence?.hiringSignal} />
+                    <p>{lead.marketIntelligence.hiringSignal || 'No signals detected'}</p>
+                  </div>
+                  <div>
+                    <SignalHeading label="Funding signal" evidence={lead.marketIntelligence.evidence?.fundingSignal} />
+                    <p>{lead.marketIntelligence.fundingSignal || 'No signals detected'}</p>
+                  </div>
+                </div>
+                {lead.marketIntelligence.competitorInsight.length > 0 && (
+                  <div>
+                    <SignalHeading label="Competitor insight" evidence={lead.marketIntelligence.evidence?.competitorInsight} />
+                    <ul className="list-disc pl-5 space-y-1">
+                      {lead.marketIntelligence.competitorInsight.map((c) => <li key={c}>{c}</li>)}
+                    </ul>
+                  </div>
+                )}
+                <p className="text-xs text-text-muted">
+                  <strong>Observed</strong> signals were read from the linked page just now.{' '}
+                  <strong>Inferred</strong> ones are the AI's reading of this requirement — treat those as a lead to
+                  check, not a fact.
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-text-muted">
+                Generate the recommended approach above. The same pass reads the prospect's own website and public job
+                boards for their technology stack and hiring activity, and infers the rest.
+              </p>
             )}
           </Card>
 

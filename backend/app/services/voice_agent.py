@@ -71,7 +71,7 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
     services = "; ".join(f"{s.get('name')}: {s.get('description', '')}" for s in (profile.services if profile else []) or [])
     faqs = "\n".join(f"Q: {f.get('question')}\nA: {f.get('answer')}" for f in (profile.faqs if profile else []) or [])
     return AgentContext(
-        agent_name=(campaign.agent_name if campaign else "") or "Maya",
+        agent_name=(campaign.agent_name if campaign else "") or "Rizzon",
         company_name=company,
         company_description=(profile.description if profile else "") or "",
         services=services or "(not specified)",
@@ -175,9 +175,79 @@ def parse_callback(value: Optional[str], tz: str) -> Optional[datetime]:
         return None
 
 
-def voicemail_text(ctx: AgentContext) -> str:
+def voicemail_text(ctx: AgentContext, retry_at: Optional[datetime] = None) -> str:
+    """The message of last resort: used when no AI key is configured, or the model fails.
+
+    Deliberately plain. `compose_voicemail` is what normally speaks.
+    """
     if ctx.voicemail_message:
         return ctx.voicemail_message
     who = f"Hi {ctx.prospect_name}, " if ctx.prospect_name else "Hello, "
+    when = ""
+    if retry_at:
+        local = retry_at.astimezone(ZoneInfo(valid_tz(ctx.timezone) or "UTC"))
+        when = f" I'll try again around {local.strftime('%I:%M %p').lstrip('0')}."
     return (f"{who}this is {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name} about "
-            f"{ctx.requirement[:120]}. We'd love to help — we'll try you again soon, or {ctx.handoff_party} will reach out. Thank you!")
+            f"{_first_sentence(ctx.requirement, 140)}.{when} If it's easier, just call this number back and "
+            f"{ctx.handoff_party} will pick it up. Thank you!")
+
+
+def _first_sentence(text: str, limit: int) -> str:
+    """Trim to a sentence boundary — a voicemail cut off mid-word sounds broken."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    for stop in (". ", "; ", ", "):
+        if stop in cut:
+            return cut[: cut.rfind(stop)]
+    return cut[: cut.rfind(" ")] if " " in cut else cut
+
+
+async def compose_voicemail(ctx: AgentContext, retry_at: Optional[datetime] = None) -> str:
+    """Write the voicemail with the LLM: why we called, and what happens next.
+
+    A voicemail is the only thing the prospect hears when nobody picks up, so it has
+    to stand on its own — who is calling, the reason in their own terms, and a
+    concrete next step. A fixed template cannot summarise a requirement it has never
+    seen, so the model writes it and the template is only the fallback.
+    """
+    if ctx.voicemail_message:  # the workspace wrote their own; never override it
+        return ctx.voicemail_message
+    if not gemini_service.is_configured():
+        return voicemail_text(ctx, retry_at)
+
+    lang = get_language(ctx.language)
+    when = ("You are NOT calling again automatically. Invite them to return the call on this number. "
+            "You do not know the number, so never say any digits.")
+    if retry_at:
+        local = retry_at.astimezone(ZoneInfo(valid_tz(ctx.timezone) or "UTC"))
+        spoken = local.strftime("%A at %I:%M %p").replace(" 0", " ")
+        when = (f'You WILL call again automatically. Say that time exactly as written here: "{spoken}". '
+                f"Do not convert it, reword it, or add a time zone.")
+
+    prompt = f"""Write a voicemail message to leave on a prospect's answering machine.
+
+You are {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name}.
+What {ctx.company_name} does: {ctx.company_description or ctx.services}
+Who you called: {ctx.prospect_name or 'the person'} at {ctx.prospect_company}
+Why you called (their own publicly posted requirement): {ctx.requirement}
+Who will follow up: {ctx.handoff_party}
+Next step: {when}
+
+Rules:
+- 45 words or fewer. It is spoken aloud, so use plain sentences and no bullet points.
+- Say you are an AI assistant. Never pretend to be a person.
+- Summarise WHY you are calling in their terms, from the requirement above.
+- State ONLY facts given above. Never say a phone number, an email address, a price, a discount,
+  a deadline, or the name of anyone not named above. You do not know their phone number: if you
+  ask them to call back, say "on this number" and give no digits.
+- Write the whole message in {lang["name"]}, including the greeting. {language_note(ctx.language)}
+- Output the message text only: no quotes, no labels, no translation, no explanation."""
+
+    try:
+        message = (await gemini_service.generate_text(prompt)).strip().strip('"')
+    except Exception:
+        logger.exception("Voicemail composition failed; using the fallback message")
+        return voicemail_text(ctx, retry_at)
+    return message or voicemail_text(ctx, retry_at)

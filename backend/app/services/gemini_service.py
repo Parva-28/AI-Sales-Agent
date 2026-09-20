@@ -6,6 +6,7 @@ Automatically detects configured API keys and routes requests seamlessly.
 import asyncio
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -42,12 +43,73 @@ def ensure_str_list(value: Any) -> List[str]:
     return result
 
 
+def split_runaway_list(values: List[str], following_keys: tuple[str, ...]) -> tuple[List[str], Dict[str, List[str]]]:
+    """Recover fields a model ran together into one array.
+
+    A model that forgets to close an array does not produce invalid JSON — it keeps
+    writing into the array it is already in, so the next field's name arrives as a
+    list item:
+
+        "suggested_questions": ["Q1", "Q2", "likely_objections", ":", "Objection 1 ..."]
+
+    That parses cleanly and is silently wrong: the questions list grows junk and the
+    objections list is empty. Anything at or after such a marker belongs to the field
+    the marker names.
+
+    Returns the cleaned list and whatever was recovered for the following keys.
+    """
+    def normalise(text: str) -> str:
+        return re.sub(r"[^a-z]", "", text.lower())
+
+    markers = {normalise(key): key for key in following_keys}
+    clean: List[str] = []
+    recovered: Dict[str, List[str]] = {}
+    current: Optional[str] = None
+    for item in values:
+        text = str(item).strip()
+        if normalise(text) in markers:
+            current = markers[normalise(text)]
+            continue
+        if not text.strip(" :-–—"):  # a lone separator the model left behind
+            continue
+        (recovered.setdefault(current, []) if current else clean).append(text)
+    return clean, recovered
+
+
+class TransientAIError(RuntimeError):
+    """A provider-side failure worth retrying elsewhere: a rate limit, an outage or a timeout.
+
+    A malformed response is NOT transient — the same provider will usually get it
+    right on a second attempt, so that is handled by the retry in _generate_json.
+    """
+
+
 class UnifiedLLMService:
     """Unified LLM service supporting multiple AI providers with automatic fallback."""
 
     def __init__(self):
         self._gemini_configured = False
         self._gemini_model = None
+
+    def _provider_keys(self) -> Dict[str, str]:
+        """Map each provider to the key that would be used for it, or "" if it has none.
+
+        GEMINI_API_KEY is historically overloaded: people paste an OpenRouter,
+        Groq or OpenAI key into it. Its prefix decides which provider it really
+        belongs to, so a Groq key never ends up in an Authorization header sent
+        to OpenAI.
+        """
+        import os
+        gemini_key = os.getenv("GEMINI_API_KEY", settings.gemini_api_key) or ""
+        return {
+            "openrouter": (os.getenv("OPENROUTER_API_KEY", settings.openrouter_api_key) or ""
+                           or (gemini_key if gemini_key.startswith("sk-or-") else "")),
+            "groq": (os.getenv("GROQ_API_KEY", settings.groq_api_key) or ""
+                     or (gemini_key if gemini_key.startswith("gsk_") else "")),
+            "openai": (os.getenv("OPENAI_API_KEY", settings.openai_api_key) or ""
+                       or (gemini_key if gemini_key.startswith("sk-") and not gemini_key.startswith("sk-or-") else "")),
+            "gemini": (gemini_key if gemini_key and not gemini_key.startswith(("sk-or-", "gsk_", "sk-")) else ""),
+        }
 
     def _detect_provider(self) -> str:
         """Detect which AI provider is configured."""
@@ -56,20 +118,25 @@ class UnifiedLLMService:
         if provider in ["openrouter", "groq", "openai", "gemini"]:
             return provider
 
-        openrouter_key = os.getenv("OPENROUTER_API_KEY", settings.openrouter_api_key)
-        gemini_key = os.getenv("GEMINI_API_KEY", settings.gemini_api_key)
-        groq_key = os.getenv("GROQ_API_KEY", settings.groq_api_key)
-        openai_key = os.getenv("OPENAI_API_KEY", settings.openai_api_key)
-
-        if openrouter_key or (gemini_key and gemini_key.startswith("sk-or-")):
-            return "openrouter"
-        elif groq_key or (gemini_key and gemini_key.startswith("gsk_")):
-            return "groq"
-        elif openai_key or (gemini_key and gemini_key.startswith("sk-")):
-            return "openai"
-        elif gemini_key:
-            return "gemini"
+        keys = self._provider_keys()
+        for name in ("openrouter", "groq", "openai", "gemini"):
+            if keys[name]:
+                return name
         return "none"
+
+    def _provider_chain(self) -> List[str]:
+        """The configured providers to try, best first.
+
+        Free tiers rate-limit hard — Groq allows 8,000 tokens a minute — and a
+        single 429 used to fail the whole request even when a second key was
+        sitting in .env unused. Every other configured provider is a standby.
+        """
+        primary = self._detect_provider()
+        if primary == "none":
+            return []
+        keys = self._provider_keys()
+        return [primary] + [name for name in ("openrouter", "groq", "openai", "gemini")
+                            if name != primary and keys[name]]
 
     def _load_prompt(self, filename: str) -> str:
         """Load a prompt template from the prompts directory."""
@@ -143,7 +210,10 @@ class UnifiedLLMService:
             resp = await client.post(api_url, headers=headers, json=payload)
             if resp.status_code != 200:
                 logger.error("OpenAI-compatible API error %d: %s", resp.status_code, resp.text)
-                raise RuntimeError(f"AI API Error ({resp.status_code}): {resp.text}")
+                message = f"AI API Error ({resp.status_code}): {resp.text}"
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    raise TransientAIError(message)
+                raise RuntimeError(message)
 
             data = resp.json()
             content = data["choices"][0]["message"]["content"]
@@ -164,10 +234,13 @@ class UnifiedLLMService:
             self._gemini_configured = True
 
         # Try flash models in order of availability
+        # Newest first. gemini-2.5-flash now 404s for accounts that never used it,
+        # and every dead candidate costs a round trip on the fallback path.
         candidate_models = [
-            settings.ai_model,
-            "gemini-2.5-flash",
+            self._model_override("gemini"),
             "gemini-flash-latest",
+            "gemini-3.6-flash",
+            "gemini-2.5-flash",
             "gemini-pro-latest",
             "gemini-1.5-flash",
         ]
@@ -195,14 +268,50 @@ class UnifiedLLMService:
         raise last_err or RuntimeError("All Gemini models failed")
 
     async def _generate(self, prompt: str) -> str:
-        """Route prompt to configured provider."""
-        provider = self._detect_provider()
+        """Route the prompt to the best configured provider, falling back on the rest.
+
+        Only transient failures move to the next provider. A malformed response or
+        a bad request stays with the provider that produced it, so a broken prompt
+        cannot burn through every key in turn.
+        """
+        chain = self._provider_chain()
+        if not chain:
+            raise RuntimeError(
+                "No valid AI API key detected. Please configure GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY in backend/.env"
+            )
+        last_err: Exception | None = None
+        for index, provider in enumerate(chain):
+            try:
+                return await self._generate_with(provider, prompt)
+            except TransientAIError as e:
+                last_err = e
+                remaining = chain[index + 1:]
+                if not remaining:
+                    logger.error("Provider %s failed and no standby is configured: %s", provider, e)
+                    raise
+                logger.warning("Provider %s unavailable (%s) — falling back to %s", provider, e, remaining[0])
+        raise last_err or RuntimeError("No AI provider produced a response")
+
+    def _model_override(self, provider: str) -> str:
+        """AI_MODEL names a model on one provider only.
+
+        Handing "openai/gpt-oss-20b" to OpenAI after a Groq rate limit is a 400,
+        not a fallback, so a standby provider always uses its own default.
+        """
+        import os
+        if provider != self._detect_provider():
+            return ""
+        return os.getenv("AI_MODEL") or settings.ai_model or ""
+
+    async def _generate_with(self, provider: str, prompt: str) -> str:
+        """Route prompt to one named provider."""
         logger.info("Routing AI prompt to provider: %s", provider)
+        override = self._model_override(provider)
+        keys = self._provider_keys()
 
         if provider == "openrouter":
-            import os
-            key = os.getenv("OPENROUTER_API_KEY") or settings.openrouter_api_key or os.getenv("GEMINI_API_KEY") or settings.gemini_api_key
-            model = os.getenv("AI_MODEL") or settings.ai_model or "openai/gpt-4o-mini"
+            key = keys["openrouter"]
+            model = override or "openai/gpt-4o-mini"
             return await self._call_openai_compatible(
                 api_url="https://openrouter.ai/api/v1/chat/completions",
                 api_key=key,
@@ -215,8 +324,8 @@ class UnifiedLLMService:
             )
 
         elif provider == "groq":
-            key = settings.groq_api_key or settings.gemini_api_key
-            model = settings.ai_model or "openai/gpt-oss-20b"
+            key = keys["groq"]
+            model = override or "openai/gpt-oss-20b"
             return await self._call_openai_compatible(
                 api_url="https://api.groq.com/openai/v1/chat/completions",
                 api_key=key,
@@ -229,8 +338,8 @@ class UnifiedLLMService:
             )
 
         elif provider == "openai":
-            key = settings.openai_api_key or settings.gemini_api_key
-            model = settings.ai_model or "gpt-4o-mini"
+            key = keys["openai"]
+            model = override or "gpt-4o-mini"
             return await self._call_openai_compatible(
                 api_url="https://api.openai.com/v1/chat/completions",
                 api_key=key,
@@ -287,6 +396,14 @@ class UnifiedLLMService:
     def load_prompt(self, filename: str) -> str:
         return self._load_prompt(filename)
 
+    async def generate_text(self, prompt: str) -> str:
+        """Plain prose, for the few places where JSON would only get in the way.
+
+        Falls through the same provider chain as everything else, so a rate-limited
+        primary still produces a result.
+        """
+        return (await self._generate(prompt)).strip()
+
     async def generate_json(self, prompt: str) -> dict | list:
         """Public entry point: generate + parse JSON with retry/backoff."""
         return await self._generate_json(prompt)
@@ -307,8 +424,14 @@ class UnifiedLLMService:
         company_description: str = "",
         services: list[dict] | None = None,
         seller_context: str = "",
+        observed_signals: str = "",
     ) -> dict:
-        """Generate a consultative outreach approach and market intelligence."""
+        """Generate a consultative outreach approach and market intelligence.
+
+        `observed_signals` is what was actually verified from public sources. It is
+        handed to the model so its market intelligence agrees with the evidence
+        instead of competing with it.
+        """
         from datetime import date
 
         from app.services.persona import approach_context
@@ -332,6 +455,7 @@ class UnifiedLLMService:
             requirement_text=requirement_text,
             evidence_snippets=json.dumps(evidence_snippets),
             opportunity_fit_total=opportunity_fit_total,
+            observed_signals=observed_signals or "(no public sources were checked)",
             today_date=date.today().isoformat(),
         )
 

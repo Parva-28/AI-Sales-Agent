@@ -82,10 +82,18 @@ export function useAuth(): AuthContextValue {
 }
 
 export const RequireAuth: React.FC = () => {
-  const { status, onboardingComplete } = useAuth();
+  const { status, user, onboardingComplete } = useAuth();
   const location = useLocation();
   if (status === 'loading') return <FullPageSpinner />;
   if (status === 'anonymous') return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // A platform admin runs the platform, not a workspace: there is no business to
+  // describe, so onboarding would never complete and the console would be
+  // unreachable. Send them to their own console instead.
+  if (user?.role === 'platform_admin') {
+    return location.pathname === '/onboarding' || location.pathname === '/dashboard'
+      ? <Navigate to="/admin" replace />
+      : <Outlet />;
+  }
   if (!onboardingComplete && location.pathname !== '/onboarding') return <Navigate to="/onboarding" replace />;
   return <Outlet />;
 };

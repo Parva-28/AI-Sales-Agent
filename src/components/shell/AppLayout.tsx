@@ -315,7 +315,9 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         )}
       </nav>
 
-      <div className="m-2.5 border border-ink/20 bg-ink/5 p-3">
+      {/* A platform admin has no workspace of their own, so a trial countdown and an
+          Upgrade button here are meaningless — and read as a bug. */}
+      <div className={clsx('m-2.5 border border-ink/20 bg-ink/5 p-3', admin && 'hidden')}>
         <p className="term-label text-success flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 bg-brand" aria-hidden /> {trialDays !== null ? 'TRIAL ACTIVE' : 'WORKSPACE'}
         </p>
@@ -349,11 +351,31 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-ink/60" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute left-0 top-0 bottom-0 w-64 bg-surface border-r-[1.5px] border-ink">
+          <aside className="absolute left-0 top-0 bottom-0 w-64 bg-surface border-r-[1.5px] border-ink flex flex-col">
             <button onClick={() => setMobileOpen(false)} className="absolute top-2.5 right-3 p-1.5 text-surface-dim focus-visible:outline-priority z-10" aria-label="Close menu">
               <X className="w-5 h-5" />
             </button>
-            {sidebar}
+            <div className="flex-1 min-h-0 overflow-y-auto">{sidebar}</div>
+            <div
+              className="flex shrink-0 border-t-[1.5px] border-ink bg-surface pb-[env(safe-area-inset-bottom)]"
+              role="group"
+              aria-label="Interface language"
+            >
+              {UI_LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  onClick={() => setLang(l.code)}
+                  aria-pressed={lang === l.code}
+                  className={clsx(
+                    'flex-1 px-2 py-3 font-mono text-[10px] font-semibold uppercase tracking-term border-ink',
+                    l.code !== UI_LANGUAGES[0].code && 'border-l',
+                    lang === l.code ? 'bg-accent text-white' : 'bg-surface text-text-secondary'
+                  )}
+                >
+                  {l.code}
+                </button>
+              ))}
+            </div>
           </aside>
         </div>
       )}

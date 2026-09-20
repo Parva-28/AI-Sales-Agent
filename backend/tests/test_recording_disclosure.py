@@ -51,7 +51,7 @@ class RecordingDisclosureTests(unittest.IsolatedAsyncioTestCase):
             return {"reply": "Hello.", "intent": "continue", "is_objection": False, "callback_at_local": None}
 
         ctx = voice_agent.AgentContext(
-            agent_name="Maya", company_name="Northwind", company_description="We migrate file servers.",
+            agent_name="Rizzon", company_name="Northwind", company_description="We migrate file servers.",
             services="Migration", value_props="No downtime", faqs="(none provided)",
             objective="Qualify the prospect", questions=["What is driving this?"],
             prospect_name="Asha", prospect_title="", prospect_company="Rao Logistics",

@@ -33,6 +33,111 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.db.commit()
         return other, {"Authorization": f"Bearer {tokens['token']}"}
 
+    async def test_approach_survives_a_flattened_model_response(self):
+        """Smaller models hoist keys out of their section, or drop one entirely.
+
+        The nested shape is what the prompt asks for, not what always comes back,
+        so the parse reads either — and a market_intelligence section that never
+        arrived must stay unset rather than being stored empty.
+        """
+        from app.models.db_models import BusinessProfile
+
+        lead = await self.lead()
+        lead.requirement_text = "We need a SharePoint migration partner."
+        self.db.add(BusinessProfile(tenant_id=self.tenant.id, analyzed_at=utcnow(), validation_status="approved"))
+        await self.db.commit()
+
+        flattened = {
+            "recommended_approach": {"opening_message": "Hello", "suggested_questions": ["When?"]},
+            "next_action": "Book a discovery call",          # hoisted out of its section
+            "best_contact_time": "Tue-Thu 10:00 GMT",        # hoisted out of its section
+        }                                                     # market_intelligence omitted entirely
+        with patch("app.routers.leads.gemini_service.generate_approach",
+                   new=AsyncMock(return_value=flattened)):
+            response = await self.client.post(f"/leads/{lead.id}/approach")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["recommendedApproach"]["nextAction"], "Book a discovery call")
+        self.assertEqual(body["recommendedApproach"]["bestContactTime"], "Tue-Thu 10:00 GMT")
+        self.assertIsNone(body["marketIntelligence"], "an absent section must not be stored empty")
+
+        nested = {
+            "recommended_approach": {"opening_message": "Hello", "next_action": "Send the case study"},
+            "market_intelligence": {"tech_stack": ["SharePoint 2016"], "current_need": "Consolidate file shares",
+                                    "hiring_signal": "No signals detected", "funding_signal": "No signals detected",
+                                    "competitor_insight": ["A local MSP may bid"]},
+        }
+        with patch("app.routers.leads.gemini_service.generate_approach",
+                   new=AsyncMock(return_value=nested)):
+            response = await self.client.post(f"/leads/{lead.id}/approach")
+        intelligence = response.json()["marketIntelligence"]
+        self.assertEqual(intelligence["techStack"], ["SharePoint 2016"])
+        self.assertEqual(intelligence["currentNeed"], "Consolidate file shares")
+        self.assertEqual(intelligence["competitorInsight"], ["A local MSP may bid"])
+        # With nothing verified, every signal is labelled as the model's inference.
+        self.assertEqual(intelligence["evidence"]["techStack"]["basis"], "inferred")
+        self.assertEqual(intelligence["evidence"]["hiringSignal"]["sources"], [])
+
+    async def test_fields_the_model_ran_together_are_pulled_back_apart(self):
+        """A model that forgets to close an array keeps writing into it.
+
+        The result is valid JSON, so nothing raises: the questions list silently grows
+        the next field's name and contents, and that field ends up empty.
+        """
+        from app.models.db_models import BusinessProfile
+
+        lead = await self.lead()
+        self.db.add(BusinessProfile(tenant_id=self.tenant.id, analyzed_at=utcnow(), validation_status="approved"))
+        await self.db.commit()
+
+        runaway = {"recommended_approach": {
+            "opening_message": "Hello",
+            "suggested_questions": ["What is the data volume?", "What is your timeline?",
+                                    "likely_objections", ":", "Cost — Handling: phased rollout",
+                                    "next_action", "Book a discovery call"],
+        }}
+        with patch("app.routers.leads.market_intel.gather", new=AsyncMock(return_value={})),              patch("app.routers.leads.gemini_service.generate_approach", new=AsyncMock(return_value=runaway)):
+            response = await self.client.post(f"/leads/{lead.id}/approach")
+
+        approach = response.json()["recommendedApproach"]
+        self.assertEqual(approach["suggestedQuestions"],
+                         ["What is the data volume?", "What is your timeline?"])
+        self.assertEqual(approach["likelyObjections"], ["Cost — Handling: phased rollout"])
+        self.assertEqual(approach["nextAction"], "Book a discovery call")
+
+    async def test_observed_signals_override_the_model_and_carry_their_source(self):
+        """What was read from a real page beats what the model imagined of the same field."""
+        from app.models.db_models import BusinessProfile
+
+        lead = await self.lead()
+        lead.company_name, lead.company_website = "Acme", "https://acme.example"
+        self.db.add(BusinessProfile(tenant_id=self.tenant.id, analyzed_at=utcnow(), validation_status="approved"))
+        await self.db.commit()
+
+        guessed = {"market_intelligence": {
+            "tech_stack": ["Guessed CMS"], "current_need": "Something",
+            "hiring_signal": "Probably growing", "funding_signal": "No signals detected",
+            "competitor_insight": ["Someone else"]}}
+        observed = {
+            "techStack": {"values": ["WordPress", "HubSpot"],
+                          "sources": [{"label": "acme.example", "url": "https://acme.example"}]},
+            "hiringSignal": {"text": "Publishes open roles on its own careers page (acme.example).",
+                             "sources": [{"label": "Careers", "url": "https://acme.example/careers"}]},
+        }
+        with patch("app.routers.leads.market_intel.gather", new=AsyncMock(return_value=observed)),              patch("app.routers.leads.gemini_service.generate_approach", new=AsyncMock(return_value=guessed)):
+            response = await self.client.post(f"/leads/{lead.id}/approach")
+
+        intelligence = response.json()["marketIntelligence"]
+        self.assertEqual(intelligence["techStack"], ["WordPress", "HubSpot"], "the observed stack must win")
+        self.assertIn("careers page", intelligence["hiringSignal"])
+        self.assertEqual(intelligence["evidence"]["techStack"]["basis"], "observed")
+        self.assertEqual(intelligence["evidence"]["techStack"]["sources"][0]["url"], "https://acme.example")
+        self.assertEqual(intelligence["evidence"]["hiringSignal"]["sources"][0]["url"],
+                         "https://acme.example/careers")
+        # Nothing was verified about funding or competitors, so the model keeps those.
+        self.assertEqual(intelligence["fundingSignal"], "No signals detected")
+        self.assertEqual(intelligence["evidence"]["competitorInsight"]["basis"], "inferred")
+
     async def test_excel_is_literal_and_matches_all_filters(self):
         wanted, no_phone, other_run = await self.lead(), await self.lead(), await self.lead()
         wanted.prospect_name = '=HYPERLINK("https://example.invalid","untrusted")'
@@ -48,10 +153,17 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
             if fmt == "xlsx":
                 sheet = load_workbook(io.BytesIO(response.content)).active
                 self.assertEqual(sheet.max_row, 2)
-                self.assertEqual(sheet["A2"].value, wanted.id)
-                self.assertEqual(sheet["G2"].value, wanted.prospect_name)
-                self.assertEqual(sheet["G2"].data_type, "s")
-                self.assertEqual(sheet["L2"].value, wanted.phone)
+                # Look columns up by header: their order is not part of the contract,
+                # but the fields themselves are — the brief names each one.
+                header = [c.value for c in sheet[1]]
+                row = {name: sheet.cell(2, i + 1) for i, name in enumerate(header)}
+                for field in ("linkedin_url", "company_industry", "company_size",
+                              "source_platform", "source_url", "created_at"):
+                    self.assertIn(field, header, f"export must carry {field}")
+                self.assertEqual(row["id"].value, wanted.id)
+                self.assertEqual(row["prospect_name"].value, wanted.prospect_name)
+                self.assertEqual(row["prospect_name"].data_type, "s")
+                self.assertEqual(row["phone"].value, wanted.phone)
             else:
                 self.assertIn(wanted.id, response.text)
                 self.assertNotIn(no_phone.id, response.text)

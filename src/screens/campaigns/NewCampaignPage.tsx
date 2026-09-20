@@ -34,7 +34,7 @@ export const NewCampaignPage: React.FC = () => {
   const [form, setForm] = useState({
     name: '',
     mode: 'calling_only' as 'calling_only' | 'leads_and_calling',
-    agentName: 'Maya',
+    agentName: 'Rizzon',
     language: 'en',
     objective: '',
     qualifyingQuestions: DEFAULT_QUESTIONS,
@@ -267,7 +267,7 @@ export const NewCampaignPage: React.FC = () => {
         <p className="text-sm text-text-secondary">Routine retries stop after a prospect responds. Your team handles follow-up; only an explicit callback requested by the prospect can run automatically.</p>
         <div className="grid sm:grid-cols-3 gap-4">
           <div>
-            <Label hint="until the prospect answers">Max attempts per lead</Label>
+            <Label hint="including the first call">Max attempts per lead</Label>
             <Select value={form.maxAttempts} onChange={(e) => set('maxAttempts', Number(e.target.value))}>
               {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
                 <option key={n} value={n}>
@@ -277,7 +277,7 @@ export const NewCampaignPage: React.FC = () => {
             </Select>
           </div>
           <div>
-            <Label>Retry after</Label>
+            <Label hint="when nobody answers">Retry after</Label>
             <Select value={form.retryIntervalMinutes} onChange={(e) => set('retryIntervalMinutes', Number(e.target.value))}>
               {[
                 [30, '30 minutes'],
@@ -306,8 +306,13 @@ export const NewCampaignPage: React.FC = () => {
         <Toggle checked={form.voicemailEnabled} onChange={(v) => set('voicemailEnabled', v)} label="Leave a voicemail when a machine answers" />
         {form.voicemailEnabled && (
           <div>
-            <Label hint="leave empty for an AI-written message">Voicemail message</Label>
+            <Label hint="leave empty and the AI writes one per prospect">Voicemail message</Label>
             <Textarea rows={2} value={form.voicemailMessage} onChange={(e) => set('voicemailMessage', e.target.value)} />
+            <p className="text-xs text-text-secondary mt-2">
+              Left empty, the AI writes the message for each prospect: who is calling, why — summarised from their own
+              posted requirement — and the time of the next automatic attempt. It says it is an AI, speaks the
+              campaign's language, and may only use facts from your profile and FAQs.
+            </p>
           </div>
         )}
       </Card>

@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # ── Campaign engine ──
     run_scheduler: bool = True
     campaign_tick_seconds: int = 30
+    # Retrying a call placed outside a campaign ("Call now"). Campaign calls follow
+    # the campaign's own max_attempts / retry_interval_minutes instead.
+    call_retry_minutes: int = 120
+    call_max_attempts: int = 3
     max_concurrent_calls_per_tenant: int = 3
 
     @property

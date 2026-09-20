@@ -74,6 +74,7 @@ One React codebase runs on **Web, Android and iOS** (Capacitor) against a multi-
 | Offering validation + admin approval queue | ✅ Working |
 | Lead and opportunity discovery from public sources | ✅ Working with no extra keys. Every lead links to its original post |
 | Explainable scoring and qualification | ✅ Working |
+| Market intelligence (tech stack, hiring, funding, competitors) | ✅ Working. Written by the same AI pass as the approach, shown on the lead page and included in exports. Inferred signals, not verified facts |
 | CSV / XLSX import with mapping, dedupe, validation | ✅ Working |
 | Browser test call → transcript → AI analysis | ✅ Working: summary, qualification, interest score, follow-up email draft |
 | Talent marketplace: AI-ranked people search, conversations with a person's AI agent, meetings | ✅ Working end to end with two real accounts |
@@ -148,6 +149,11 @@ The account type is chosen at registration. Every AI prompt adapts to it: a comp
 - Import from CSV/XLSX (up to 5,000 rows) with column mapping, dedupe and phone validation; export to CSV or Excel.
 - Per-lead actions: rescore, an AI brief on how to approach (a first-person pitch for individuals), company-website enrichment.
 
+**Market intelligence**
+- Every lead can carry a technology-stack estimate, hiring and funding signals, and the competitors likely to be bidding for the same work.
+- Written by the same AI pass that drafts the approach, so it costs no extra call, and shown on the lead page.
+- These are inferred from the requirement and the company's public details. They are signals to open a conversation with, not verified facts, and the UI says so.
+
 **Talent marketplace**
 - Individuals publish a profile only if they opt in. Email and phone are never shown to companies.
 - Companies describe a role; people are ranked by AI on skills, experience and availability.
@@ -157,7 +163,15 @@ The account type is chosen at registration. Every AI prompt adapts to it: a comp
 **AI calling**
 - Outbound and inbound phone calls through Twilio, in 17 languages.
 - Browser test calls (microphone or typed) using the same agent, FAQs and analysis as real calls.
-- Voicemail detection and messages, recordings, retries, prospect-requested callbacks.
+- **Unanswered calls are retried automatically** — every 2 hours by default, up to 3 attempts. Campaigns use
+  their own interval and attempt limit; a one-off "Call now" uses `CALL_RETRY_MINUTES` / `CALL_MAX_ATTEMPTS`.
+  A retry is never placed in the middle of the prospect's night: it is pushed to the next 09:00–18:00 weekday
+  slot in their own time zone. Anyone can cancel a scheduled retry from the call page.
+- **Voicemail is written by the AI for each prospect**: who is calling, why — summarised from their own posted
+  requirement — and the exact time of the next automatic attempt. It says it is an AI, speaks the call's
+  language, and may not state a phone number, price or deadline it was not given. A workspace can override it
+  with a fixed message per campaign.
+- Recordings and prospect-requested callbacks.
 - Post-call analysis: need, budget, decision-maker and timeline; interest level and score; sentiment; summary; next step; follow-up email draft.
 - Compliance: the agent says it is an AI and that the call may be recorded, and adds the number to Do-Not-Call the moment someone asks.
 
@@ -171,7 +185,9 @@ The account type is chosen at registration. Every AI prompt adapts to it: a comp
 - Plans, quotas and usage metering (leads, voice minutes, AI requests, discovery runs).
 - Audit log, rule-based fraud detection, Do-Not-Call list, rate limits, encrypted secrets.
 - Privacy notice and self-service account deletion.
-- UI in English, हिन्दी and Español, in a high-contrast "terminal" design that works at phone width.
+- Interface in English, हिन्दी, ગુજરાતી and Español — navigation, page headings and shared controls, falling back to
+  English for the rest. The switcher is reachable on desktop and inside the phone drawer, so the Capacitor apps can
+  change language too. A high-contrast "terminal" design that works at phone width.
 
 ---
 
@@ -440,6 +456,22 @@ Fit labels: **Excellent** ≥ 85 · **Strong** ≥ 70 · **Moderate** ≥ 50 · 
 Lead origins: `discovered`, `imported`, `manual`, `crm`.
 Lead statuses: `new`, `reviewed`, `in_campaign`, `contacted`, `callback`, `interested`, `not_interested`, `handed_off`, `do_not_call`.
 
+**Market intelligence** — `POST /leads/{id}/approach` returns `marketIntelligence` alongside `recommendedApproach`. Anything that can be checked is checked first, and the AI fills only what cannot be:
+
+| Field | Where it comes from |
+|---|---|
+| `techStack` | **Observed.** The prospect's own homepage is fetched and fingerprinted (script URLs, meta generators, framework markers). Falls back to inference when the site can't be read |
+| `hiringSignal` | **Observed.** A careers link on their own site, or an open role they posted to a public job board. `No signals detected` when neither exists |
+| `fundingSignal` | **Observed** via news search (needs `TAVILY_API_KEY`); the headline must name the company and mention funding before it counts |
+| `competitorInsight` | **Inferred** — no free public source exists for this |
+| `currentNeed` | **Inferred** from the requirement text |
+
+Each field carries an `evidence` entry — `{"basis": "observed" | "inferred", "sources": [{label, url}]}` — and the lead page prints the badge and the links beside the signal, so a salesperson can tell which lines they can safely repeat to a prospect. The verified findings are also passed into the prompt, so the model agrees with the evidence rather than competing with it.
+
+Observation never fails the request: an unreachable website or a missing Tavily key just means that field falls back to inference. See `app/services/market_intel.py`.
+
+**Export columns** — `id`, `status`, `fit_total`, `fit_label`, `interest_score`, `hot`, `prospect_name`, `title`, `company_name`, `company_website`, `company_industry`, `company_size`, `email`, `phone`, `linkedin_url`, `location`, `country`, `timezone`, `source_platform`, `source_url`, `source_posted_at`, `requirement_title`, `evidence`, `field_sources`, `origin`, `created_at`. Strings that begin with `=`, `+`, `-` or `@` are written as text, so a source post can never execute as a spreadsheet formula.
+
 **Saved segments and enrichment queue** - Save, update and delete workspace filter sets; export the same matching leads to CSV or Excel; queue all eligible leads for public-website enrichment with retry and outcome tracking. See [UI checks and processing details](docs/LEAD_WORKFLOWS.md).
 
 **Opportunity type** — every discovered lead is labelled from its source: `tender` (TED, UK Contracts Finder, SAM.gov), `project` (Freelancer.com), `job` (Remotive, Jobicy) or `post` (Hacker News, Reddit, LinkedIn, X, web). It appears as `opportunityType` in the API, as a badge in the app, and as the `oppType` filter on `GET /leads` and `GET /leads/export.csv` and `GET /leads/export.xlsx`.
@@ -518,13 +550,13 @@ Call statuses: `queued`, `ringing`, `in_progress`, `completed`, `no_answer`, `bu
 |---|---|---|
 | Mode | `calling_only` | or `leads_and_calling`, which auto-enrols newly discovered leads |
 | Auto-enrol minimum fit | 75 | For `leads_and_calling` |
-| Language / agent name | `en` / Maya | Any of the 17 languages |
+| Language / agent name | `en` / Rizzon | Any of the 17 languages; the agent's name is editable per campaign |
 | Objective and qualifying questions | — | Steer the conversation |
 | Start | now | or a scheduled time |
 | Calling window | 09:00–18:00 | In each prospect's local time zone, or a default zone |
 | Max attempts | 3 | Per prospect |
 | Retry interval | 120 minutes | After no-answer, busy, failed or voicemail |
-| Voicemail | on | With a custom message |
+| Voicemail | on | AI-written per prospect, or a fixed message you supply |
 | Recurrence | none | `daily`, `weekly` or `monthly` |
 
 Campaign statuses: `draft`, `scheduled`, `running`, `paused`, `completed`.
@@ -532,6 +564,20 @@ Campaign statuses: `draft`, `scheduled`, `running`, `paused`, `completed`.
 The engine runs every `CAMPAIGN_TICK_SECONDS`. On each tick it skips Do-Not-Call numbers, leads without a phone and leads who already responded or opted out; respects the concurrency limit, voice-minute quota and fraud limits; honours explicit callbacks requested by the prospect at the agreed time even outside the window; marks prospects `unreachable` after the last attempt; and completes the campaign with a summary notification.
 
 A campaign will not launch without working telephony and an approved offering.
+
+### When nobody answers
+
+No-answer, busy, failed and voicemail all schedule the next attempt; the enrolment shows the time on the campaign page and the prospect is marked `unreachable` once attempts run out.
+
+A call placed with **Call now**, outside any campaign, is retried too. It has no enrolment to count against, so the attempt number lives on the call: `CALL_RETRY_MINUTES` (default 120) and `CALL_MAX_ATTEMPTS` (default 3). Either way the retry is pushed forward to the next 09:00–18:00 weekday slot **in the prospect's own time zone** — a call two hours after an evening attempt would otherwise land at 3am — and the call page shows the scheduled time with a **Cancel retry** button.
+
+Every guard that applies to a first call applies to a retry: Do-Not-Call, a prospect who has since responded, the concurrency limit, the voice-minute quota and the velocity limit.
+
+### The voicemail
+
+When an answering machine picks up and voicemail is enabled, the AI writes the message for that prospect rather than reading a template: who is calling, why — summarised from their own posted requirement — and the exact time of the next automatic attempt, or an invitation to call back when there is no attempt left.
+
+It says it is an AI, speaks the call's language, and is forbidden from stating a phone number, email address, price, discount or deadline it was not given. A campaign may override it with a fixed message. If no AI provider is configured, a plain fallback message is used instead. The message is stored in the transcript marked `voicemail`, so what was said is always recoverable.
 
 ---
 
@@ -762,14 +808,35 @@ The apps are the same React app inside Capacitor shells, so they always match th
 - Android permissions: `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`. iOS: microphone and speech-recognition usage descriptions (for browser test calls).
 
 ```bash
-# Point the app at a backend a phone can reach (the deployed URL; localhost won't work)
-VITE_API_BASE_URL=https://<api-host>/api/v1 npm run build
-npx cap sync
-npx cap open android     # Android Studio → Run, or Build → Build APK(s)
-npx cap open ios         # macOS + Xcode only → Run
+npm install                                     # Capacitor is a dependency; install it once
+
+# Point the app at a backend the phone can reach, then copy the build into both projects
+VITE_API_BASE_URL=http://<laptop-lan-ip>:8000/api/v1 npm run mobile:sync
+
+npm run mobile:android   # Android Studio → Run, or Build → Build APK(s)
+npm run mobile:ios       # macOS + Xcode only → Run
 ```
 
+**`localhost` never works from a phone** — it means the phone itself. Use one of:
+
+| Backend the phone talks to | `VITE_API_BASE_URL` | Also do |
+|---|---|---|
+| Laptop on the same Wi-Fi | `http://<laptop-lan-ip>:8000/api/v1` | Start uvicorn with `--host 0.0.0.0`, not `127.0.0.1` |
+| Android emulator | `http://10.0.2.2:8000/api/v1` | `10.0.2.2` is how the emulator reaches its host |
+| A tunnel or a deployment | `https://<host>/api/v1` | Nothing — https needs no exception |
+
 The API's `CORS_ORIGINS` must include `https://localhost` (Android) and `capacitor://localhost` (iOS).
+
+**Cleartext http.** The WebView serves the app from `https://localhost`, so a plain-http API is
+mixed content and is blocked. `capacitor.config.ts` sets `android.allowMixedContent`, and
+`app/src/main/res/xml/network_security_config.xml` permits cleartext only to `localhost` and
+`10.0.2.2`. A laptop's LAN address cannot be expressed there — Android matches hostnames, not
+address ranges — so it is covered by `app/src/debug/res/xml/`, which is compiled into **debug
+builds only**. A release APK still refuses cleartext.
+
+Re-run `npm run mobile:sync` after any web change, otherwise the native projects keep the old
+bundle. The web assets live in `android/app/src/main/assets/public` and `ios/App/App/public`;
+they are generated, so there is nothing to edit by hand.
 
 ---
 
@@ -896,7 +963,9 @@ qualification varies between runs on the same input.
 ## The first live call
 
 Placed on 19 September 2026 from a Twilio trial number to a verified Indian
-mobile: 64 seconds, 7 turns, completed and analysed.
+mobile: 64 seconds, 7 turns, completed and analysed. The agent was called *Maya* at
+the time and is now named **Rizzon** — the transcript below is left exactly as it was
+spoken.
 
 ```
 AGENT   : Good morning, this is Maya, an AI sales assistant calling on behalf of

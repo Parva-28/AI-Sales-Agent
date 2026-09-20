@@ -25,12 +25,18 @@ Generate a personalized, consultative outreach approach with:
 
 5. **Best Contact Time**: When to reach out based on the prospect's timezone and industry norms.
 
+VERIFIED SIGNALS (checked against public sources just now):
+{observed_signals}
+
 Also generate market intelligence signals:
-- **Tech Stack**: What technologies this company likely uses based on their requirement and industry
+- **Tech Stack**: The technologies listed above if any were detected. Only if none were, infer the
+  likely stack from their requirement and industry.
 - **Current Need**: A one-line summary of their primary pain point
-- **Hiring Signal**: Any hiring activity that signals growth or transformation
-- **Funding Signal**: Any funding or budget indicators
-- **Competitor Insight**: Who else might be competing for this deal
+- **Hiring Signal**: Use the verified hiring line above if there is one. If there is not, write
+  "No signals detected" — do not guess at hiring activity.
+- **Funding Signal**: Use the verified funding line above if there is one. If there is not, write
+  "No signals detected" — do not guess at funding.
+- **Competitor Insight**: Who else might be competing for this deal (inference is expected here)
 
 RESPOND IN THIS EXACT JSON FORMAT:
 ```json
@@ -65,3 +71,11 @@ TONE GUIDELINES:
 - Reference their specific need, don't use generic templates
 - Show expertise without being arrogant
 - Questions should uncover need, not pressure
+
+OUTPUT RULES:
+- Return BOTH top-level keys: "recommended_approach" AND "market_intelligence". Never flatten
+  their contents to the top level, and never omit "market_intelligence".
+- Every key shown in the format above must be present. Where you genuinely have no basis for a
+  market signal, write "No signals detected" rather than leaving the key out.
+- Base the market signals on the requirement text, the industry and the company size given above.
+  Do not invent a funding round, a named customer or a headcount you were not told.

@@ -294,6 +294,7 @@ async def public_create_leads(leads: list[PublicLead], tenant: Tenant = Depends(
         results.append({"status": "created", "id": lead.id})
     if created:
         record_usage(db, tenant.id, "lead_created", created)
+    record_usage(db, tenant.id, "api_request", 1)
     await db.commit()
     return {"created": created, "results": results}
 
@@ -306,4 +307,6 @@ async def public_list_leads(status: Optional[str] = None, tenant: Tenant = Depen
     if status:
         q = q.where(Lead.status.in_(status.split(",")))
     rows = (await db.execute(q.order_by(Lead.updated_at.desc()).limit(200))).scalars().all()
+    record_usage(db, tenant.id, "api_request", 1)
+    await db.commit()
     return [lead_out(l) for l in rows]

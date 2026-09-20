@@ -8,6 +8,14 @@ import { api, errorText } from '../../lib/api';
 import type { CampaignDetail } from '../../lib/types';
 import { fmtDateTime, fmtDuration } from '../../lib/format';
 
+/** "120" -> "2 hours", so the retry rule reads as a sentence rather than a number. */
+const formatInterval = (minutes: number): string => {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = minutes / 60;
+  const rounded = Number.isInteger(hours) ? hours : Math.round(hours * 10) / 10;
+  return `${rounded} hour${rounded === 1 ? '' : 's'}`;
+};
+
 export const CampaignDetailPage: React.FC = () => {
   const { campaignId } = useParams<{ campaignId: string }>();
   const navigate = useNavigate();
@@ -128,9 +136,13 @@ export const CampaignDetailPage: React.FC = () => {
           Window: <strong>{c.windowStart}–{c.windowEnd}</strong> {c.respectLeadTimezone ? "in each prospect's time zone" : c.defaultTimezone} (weekdays)
         </span>
         <span>
-          Attempts: <strong>{c.maxAttempts}</strong>, retry every {c.retryIntervalMinutes} min
+          Unanswered: retry every <strong>{formatInterval(c.retryIntervalMinutes)}</strong>, up to{' '}
+          <strong>{c.maxAttempts}</strong> attempt{c.maxAttempts === 1 ? '' : 's'}
         </span>
-        <span>Voicemail: {c.voicemailEnabled ? 'on' : 'off'}</span>
+        <span>
+          Voicemail:{' '}
+          <strong>{c.voicemailEnabled ? (c.voicemailMessage ? 'your own message' : 'AI-written message') : 'off'}</strong>
+        </span>
         <span>Repeat: {c.recurrence === 'monthly' ? `Monthly (calendar month, ${c.defaultTimezone})` : c.recurrence}</span>
         {c.startAt && <span>Start: {fmtDateTime(c.startAt)}</span>}
         {c.nextRunAt && <span>Next run: {fmtDateTime(c.nextRunAt)}</span>}
@@ -178,7 +190,18 @@ export const CampaignDetailPage: React.FC = () => {
                     <td className="px-3 py-2.5 text-right num-mono">
                       {e.attempts}/{c.maxAttempts}
                     </td>
-                    <td className="px-3 py-2.5 text-xs">{e.callbackAt ? `Callback ${fmtDateTime(e.callbackAt)}` : fmtDateTime(e.nextAttemptAt)}</td>
+                    <td className="px-3 py-2.5 text-xs">
+                      {e.callbackAt ? (
+                        <span className="text-accent">Callback {fmtDateTime(e.callbackAt)}</span>
+                      ) : e.nextAttemptAt ? (
+                        <>
+                          {fmtDateTime(e.nextAttemptAt)}
+                          <div className="text-[11px] text-text-muted">retrying — nobody answered</div>
+                        </>
+                      ) : (
+                        <span className="text-text-muted">—</span>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-xs">
                       {e.lastCallId ? (
                         <Link to={`/calls/${e.lastCallId}`} className="text-accent hover:underline">

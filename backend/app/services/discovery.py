@@ -76,9 +76,17 @@ def build_queries(profile: BusinessProfile, criteria: dict[str, Any]) -> tuple[l
     for service in profile.services or []:
         candidates.extend(service.get("keywords") or [])
     keywords = _distinctive(candidates)
+    if not keywords:
+        # A profile the AI could not fill in leaves no keywords. Fall back to what the
+        # seller DOES, never to who they ARE: searching job boards for the seller's own
+        # brand name returns their own listings and competitors, every one of which
+        # qualification then rejects — a run that scans plenty and creates nothing.
+        fallback = [s.get("name") or "" for s in profile.services or []]
+        fallback += list((profile.icp or {}).get("target_industries") or [])
+        keywords = _distinctive(fallback)
     # Short product/brand terms match job boards and tender search far better than long phrases.
     keywords.sort(key=lambda k: len(k.split()))
-    keywords = keywords[:MAX_KEYWORD_QUERIES] or [profile.company_name or "IT services"]
+    keywords = keywords[:MAX_KEYWORD_QUERIES]
     phrases = list(profile.search_queries or [])[:MAX_PHRASE_QUERIES] or keywords[:MAX_PHRASE_QUERIES]
     return keywords, phrases
 
@@ -340,6 +348,11 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     criteria = run.criteria or {}
     sources = [s for s in (run.sources or DEFAULT_SOURCES) if source_available(s)]
     keywords, phrases = build_queries(profile, criteria)
+    if not keywords and not phrases:
+        raise ValueError(
+            "This workspace has nothing to search for yet. Add what you sell under Settings "
+            "→ Business profile (services or keywords), or type keywords into the discovery form."
+        )
     run.criteria = {**criteria, "queries": list(dict.fromkeys(keywords + phrases))}
     await db.commit()
 

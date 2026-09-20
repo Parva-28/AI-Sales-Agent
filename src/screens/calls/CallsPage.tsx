@@ -7,10 +7,12 @@ import { EmptyState, ErrorBanner, PageHeader, Pagination, Spinner, StatusBadge }
 import { api, errorText } from '../../lib/api';
 import type { Call, Paginated } from '../../lib/types';
 import { fmtDateTime, fmtDuration } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 const PAGE_SIZE = 25;
 
 export const CallsPage: React.FC = () => {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<Paginated<Call> | null>(null);
@@ -37,7 +39,7 @@ export const CallsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Calls" subtitle="Every AI conversation with its transcript, summary and next-best action." />
+      <PageHeader title={t('page.calls.title')} subtitle={t('page.calls.subtitle')} />
       <ErrorBanner message={error} />
       <Card padding="sm" className="flex flex-wrap gap-3">
         <div className="w-44">

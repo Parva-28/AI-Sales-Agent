@@ -81,23 +81,35 @@ It registers the accounts through the normal API, lets the AI build each profile
 
 ## 5. What we may claim, and what we may not
 
-Judges test claims. These were verified on **17 Sep 2026**:
+Judges test claims. These were verified on **19 Sep 2026**:
 
 **True today**
-- The whole backend runs on real PostgreSQL: `backend/scripts/smoke_flow.py` walks every route group with real AI and passes 74 checks (also on SQLite).
-- Discovery returns real public posts with their original links.
+- The whole backend runs on real PostgreSQL: `backend/scripts/smoke_flow.py` walks every route group with real AI and passes (also on SQLite). `python -m unittest discover -s tests` passes 98 tests.
+- Discovery returns real public posts with their original links. A live run on 19 Sep fetched 130 posts across 8 sources and produced a qualified lead with its Reddit source link.
+- Every lead carries AI market intelligence: technology stack, hiring and funding signals, and likely competitors, shown on the lead page and exported with the rest.
+- The interface itself switches language — English, हिन्दी, ગુજરાતી, Español — on desktop and on a phone.
 - The AI agent holds a conversation **in Hindi and Gujarati** (checked with no Sarvam key), says it is an AI, says the call may be recorded, and refuses to quote prices it doesn't know.
 - Browser AI calls produce a transcript, qualification (need, budget, decision-maker, timing), an interest score and a follow-up email draft.
 - The marketplace works end to end: AI-ranked people search → conversation with a person's AI agent → meeting proposed and accepted.
 - Anyone can delete their account and everything in it, including call recordings at Twilio.
 
 **Not true yet — do not claim**
-- ❌ No live phone call has been placed. Say "browser call" unless you record a real one.
-- ❌ Follow-up emails are **drafted, not sent**.
-- ❌ Natural Indian voices need a Sarvam key; without it the browser's own voice speaks the text.
-- ❌ LinkedIn/X discovery needs a Tavily key.
+- ❌ Follow-up emails are **drafted, not sent**. The brief hands communication back to the
+  client once a prospect responds, so this is deliberate, not missing.
 - ❌ No iOS build (needs a Mac). The Android project is ready but not built.
-- ⚠️ "17 languages" is a list in the code. Show two working and say the rest are configured.
+- ⚠️ **One** live phone call has been placed (19 Sep 2026, 64 seconds, 7 turns, to a verified
+  number on a Twilio trial — see the README). Say "we placed a live call", not "we place live
+  calls": on a trial it only reaches verified numbers, and recording and voicemail detection
+  are refused by Twilio.
+- ⚠️ Natural Indian voices need a Sarvam key; the key is set and verified, but no phone call
+  has yet been heard using it. Without it the browser's own voice speaks the text.
+- ⚠️ LinkedIn/X discovery needs a Tavily key. The key is set; yield from those two sources is
+  low, and tenders and job boards carry most of the real demand.
+- ⚠️ "17 languages" is the conversation list in the code. The **interface** is translated into
+  four (English, हिन्दी, ગુજરાતી, Español) and falls back to English elsewhere. Show two working
+  and say the rest are configured.
+- ⚠️ Market intelligence (tech stack, hiring and funding signals, competitors) is AI-inferred
+  from the requirement and the company's public details. It is a signal, not verified fact.
 
 ---
 

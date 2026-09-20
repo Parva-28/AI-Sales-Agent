@@ -134,6 +134,12 @@ const OverviewTab: React.FC = () => {
           </div>
           <div className="px-3.5 pb-3.5">
             <Readout label="LEADS (ALL TIME)" value={o.leadsTotal} hint="discovered, imported and API-created" />
+            <Readout
+              label="CAMPAIGNS"
+              value={o.campaignsRunning}
+              hint={`${o.campaignsRunning} live of ${o.campaignsTotal} total`}
+              tone={o.campaignsRunning > 0 ? 'text-success' : undefined}
+            />
           </div>
         </Panel>
 
@@ -373,6 +379,87 @@ const FraudTab: React.FC = () => {
   );
 };
 
+interface PlatformCampaign {
+  id: string;
+  tenantName: string;
+  name: string;
+  status: string;
+  mode: string;
+  language: string;
+  window: string;
+  timezone: string;
+  maxAttempts: number;
+  recurrence: string;
+  runCount: number;
+  enrolled: number;
+  callsPlaced: number;
+  nextRunAt: string | null;
+  createdAt: string | null;
+}
+
+/** Calling campaigns across every workspace — what is dialling, for whom, and when. */
+const CampaignsTab: React.FC = () => {
+  const [rows, setRows] = useState<PlatformCampaign[] | null>(null);
+  const [filter, setFilter] = useState('');
+  useEffect(() => {
+    api.get<{ items: PlatformCampaign[] }>('/admin/campaigns', { limit: 200 }).then((r) => setRows(r.items));
+  }, []);
+  if (!rows) return <FullPageSpinner />;
+  const visible = rows.filter((r) => !filter || `${r.name} ${r.tenantName} ${r.status}`.toLowerCase().includes(filter.toLowerCase()));
+  const live = rows.filter((r) => r.status === 'running' || r.status === 'scheduled').length;
+  return (
+    <div className="space-y-3">
+      <Input placeholder="Filter by campaign, workspace or status…" value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" />
+      <Panel title="CAMPAIGN MONITOR" meta={`${visible.length} SHOWN · ${live} LIVE`}>
+        {!visible.length ? (
+          <EmptyState title="No campaigns yet" description="Campaigns appear here as soon as any workspace creates one." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[900px]">
+              <thead className="text-left text-text-muted border-b-[1.5px] border-ink bg-surface-dim">
+                <tr>
+                  <th className="px-4 py-2.5">Campaign</th>
+                  <th className="px-3 py-2.5">Workspace</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5">Calling window</th>
+                  <th className="px-3 py-2.5">Leads</th>
+                  <th className="px-3 py-2.5">Calls</th>
+                  <th className="px-4 py-2.5">Next run</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink/15">
+                {visible.map((r) => (
+                  <tr key={r.id} className="hover:bg-surface-dim">
+                    <td className="px-4 py-2">
+                      <div className="font-semibold">{r.name}</div>
+                      <div className="term-label text-text-muted mt-0.5">
+                        {r.language.toUpperCase()} · {r.mode.replace(/_/g, ' ')}
+                        {r.recurrence !== 'none' && ` · ${r.recurrence}`}
+                        {r.runCount > 0 && ` · ${r.runCount} runs`}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-xs">{r.tenantName}</td>
+                    <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
+                    <td className="px-3 py-2 num-mono text-xs">
+                      {r.window}
+                      <div className="term-label text-text-muted mt-0.5">
+                        {r.timezone === 'lead' ? "prospect's time zone" : r.timezone} · {r.maxAttempts} attempts
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 num-mono text-xs">{r.enrolled}</td>
+                    <td className="px-3 py-2 num-mono text-xs">{r.callsPlaced}</td>
+                    <td className="px-4 py-2 num-mono text-xs text-text-muted">{r.nextRunAt ? fmtDateTime(r.nextRunAt) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+};
+
 const AuditTab: React.FC = () => {
   const [rows, setRows] = useState<AuditEntry[] | null>(null);
   const [filter, setFilter] = useState('');
@@ -430,6 +517,7 @@ export const AdminPage: React.FC = () => {
           { id: 'overview', label: 'Overview' },
           { id: 'tenants', label: 'Workspaces' },
           { id: 'approvals', label: 'Approvals' },
+          { id: 'campaigns', label: 'Campaigns' },
           { id: 'fraud', label: 'Fraud' },
           { id: 'audit', label: 'Audit log' }
         ]}
@@ -439,6 +527,7 @@ export const AdminPage: React.FC = () => {
       {tab === 'overview' && <OverviewTab />}
       {tab === 'tenants' && <TenantsTab />}
       {tab === 'approvals' && <ApprovalsTab />}
+      {tab === 'campaigns' && <CampaignsTab />}
       {tab === 'fraud' && <FraudTab />}
       {tab === 'audit' && <AuditTab />}
     </div>

@@ -11,8 +11,10 @@ import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
 import type { BusinessProfile, DiscoveryRun, SourceInfo, Tenant } from '../lib/types';
 import { fmtDateTime } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 
 export const DiscoverPage: React.FC = () => {
+  const { t } = useI18n();
   const { tenant, setTenant } = useAuth();
   const { individual } = usePersona();
   const [sources, setSources] = useState<SourceInfo[]>([]);
@@ -112,7 +114,7 @@ export const DiscoverPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Discover opportunities"
+        title={t('page.discover.title')}
         subtitle={
           individual
             ? 'The AI searches public sources for freelance projects, contract and remote roles, tenders and requests that match your skills.'

@@ -190,6 +190,9 @@ class Lead(Base):
     fit_reasoning: Mapped[str] = mapped_column(Text, default="")
     data_confidence: Mapped[str] = mapped_column(String(10), default="medium")
     recommended_approach: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Funding, hiring, technology-stack and competitor signals, written by the same
+    # AI pass that produces recommended_approach. Reassign, never mutate in place.
+    market_intelligence: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     enriched_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
 
     # Lifecycle
@@ -241,7 +244,7 @@ class Campaign(Base):
     mode: Mapped[str] = mapped_column(String(30), default="calling_only")  # calling_only | leads_and_calling
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|scheduled|running|paused|completed
     language: Mapped[str] = mapped_column(String(10), default="en")
-    agent_name: Mapped[str] = mapped_column(String(60), default="Maya")
+    agent_name: Mapped[str] = mapped_column(String(60), default="Rizzon")
     objective: Mapped[str] = mapped_column(Text, default="")
     qualifying_questions: Mapped[list[str]] = mapped_column(JSON, default=list)
     # Scheduling (journey step 10)
@@ -325,6 +328,12 @@ class Call(Base):
     agent_outcome: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     silence_count: Mapped[int] = mapped_column(Integer, default=0)
     callback_requested_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # Retrying a call placed outside a campaign. Campaign calls are retried through
+    # CampaignLead instead, which already tracks attempts against the campaign's rules.
+    attempt_number: Mapped[int] = mapped_column(Integer, default=1)
+    next_retry_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    retry_cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
+    voicemail_left: Mapped[bool] = mapped_column(Boolean, default=False)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
 

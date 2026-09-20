@@ -104,6 +104,25 @@ class DialRequest(BaseModel):
     language: str = "en"
 
 
+@router.post("/{call_id}/cancel-retry")
+async def cancel_retry(call_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)):
+    """Stop the automatic retry scheduled after an unanswered call.
+
+    Retrying is the default because a prospect who missed one call has not said no.
+    Someone who decides otherwise must be able to stop it before it dials again.
+    """
+    call = await _get(db, current, call_id)
+    if not call.next_retry_at:
+        raise HTTPException(409, "There is no retry scheduled for this call.")
+    call.next_retry_at, call.retry_cancelled = None, True
+    audit(db, "call.retry_cancelled", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="call", target_id=call.id, ip=client_ip(request))
+    await db.commit()
+    lead = await db.get(Lead, call.lead_id) if call.lead_id else None
+    return call_out(call, lead)
+
+
 @router.post("/dial")
 async def dial(body: DialRequest, request: Request, current: CurrentUser = Depends(get_current_user),
                db: AsyncSession = Depends(get_db)):

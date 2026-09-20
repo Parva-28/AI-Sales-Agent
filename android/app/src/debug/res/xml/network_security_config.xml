@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug builds only. Overrides the release policy so the app can talk to a backend
+  running on the developer's laptop over plain http (http://<lan-ip>:8000/api/v1),
+  which is how the app is demonstrated without deploying.
+
+  This file is part of the debug source set, so it is not compiled into a release
+  APK: a shipped build still refuses cleartext.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

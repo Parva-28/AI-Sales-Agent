@@ -12,12 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import audit, notify, record_usage
+from app.config import settings
 from app.db import SessionLocal
 from app.core.serializers import call_out, lead_out
 from app.models.db_models import Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
 from app.services.delivery import queue
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp
+from app.services.timezones import next_time_within_window
 from app.services.voice_agent import build_context
 
 logger = logging.getLogger(__name__)
@@ -161,6 +163,45 @@ def schedule_retry(cl: CampaignLead, campaign: Optional[Campaign], outcome: str)
         cl.next_attempt_at = utcnow() + timedelta(minutes=interval)
     else:
         cl.status, cl.next_attempt_at = "unreachable", None
+
+
+async def planned_retry_at(db: AsyncSession, call: Call):
+    """When this call would next be retried, if it goes unanswered right now.
+
+    Worked out before the retry is actually scheduled so the voicemail can name a
+    real time — "I'll try again at 4:10pm" is a reason to expect the call, where
+    "we'll try again soon" is noise.
+    """
+    lead = await db.get(Lead, call.lead_id) if call.lead_id else None
+    if call.campaign_lead_id:
+        cl = await db.get(CampaignLead, call.campaign_lead_id)
+        campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
+        if not cl or not campaign or cl.attempts >= campaign.max_attempts:
+            return None
+        # The engine will not dial outside the campaign's window, so announcing a time
+        # outside it would promise a call that does not happen then.
+        tz = ((lead.timezone if lead and campaign.respect_lead_timezone else None)
+              or campaign.default_timezone or "UTC")
+        return next_time_within_window(utcnow() + timedelta(minutes=campaign.retry_interval_minutes),
+                                       tz, campaign.window_start, campaign.window_end)
+    if call.retry_cancelled or call.attempt_number >= settings.call_max_attempts:
+        return None
+    due = utcnow() + timedelta(minutes=settings.call_retry_minutes)
+    return next_time_within_window(due, (lead.timezone if lead else None) or "UTC")
+
+
+def schedule_call_retry(call: Call, lead: Optional[Lead] = None) -> None:
+    """A "Call now" nobody answered is retried on the platform's default schedule.
+
+    Campaign calls are retried through their CampaignLead, which counts attempts
+    against the campaign's own rules. A call placed outside a campaign has no such
+    record, so the attempt count lives on the call itself.
+    """
+    if call.retry_cancelled or call.attempt_number >= settings.call_max_attempts:
+        call.next_retry_at = None
+        return
+    due = utcnow() + timedelta(minutes=settings.call_retry_minutes)
+    call.next_retry_at = next_time_within_window(due, (lead.timezone if lead else None) or "UTC")
 
 
 async def analyze_call_background(call_id: str) -> None:

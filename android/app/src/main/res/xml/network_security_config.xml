@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release behaviour: the API must be reached over https.
+
+  Two development hosts are exempt because they can only ever be a machine the
+  developer controls: "localhost" and "10.0.2.2", which is how the Android
+  emulator addresses the host it runs on.
+
+  A backend on a laptop's LAN address (10.x, 192.168.x) is NOT listed here —
+  Android matches hostnames, not address ranges, so there is no way to write
+  "the local network". That case is handled by the debug-build override in
+  app/src/debug/res/xml/, which never ships in a release APK.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

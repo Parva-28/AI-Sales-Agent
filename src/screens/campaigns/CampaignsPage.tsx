@@ -8,8 +8,10 @@ import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import type { Campaign, TelephonyStatus } from '../../lib/types';
 import { fmtDateTime } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 export const CampaignsPage: React.FC = () => {
+  const { t } = useI18n();
   const { tenant, validationStatus } = useAuth();
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [telephony, setTelephony] = useState<TelephonyStatus | null>(null);
@@ -30,7 +32,7 @@ export const CampaignsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="AI calling campaigns"
+        title={t('page.campaigns.title')}
         subtitle="Schedule multilingual AI calls by the prospect's time zone, with retries, callbacks and voicemail."
         actions={
           tenant?.callingEnabled && (

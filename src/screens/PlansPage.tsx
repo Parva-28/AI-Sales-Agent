@@ -10,6 +10,7 @@ import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { Plan, Subscription, Tenant } from '../lib/types';
 import { daysLeft } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 
 const Usage: React.FC<{ label: string; used: number; total: number; tone?: 'accent' | 'schedule' }> = ({ label, used, total, tone = 'accent' }) => {
   const pct = total ? Math.min(100, (used / total) * 100) : 0;
@@ -29,6 +30,7 @@ const Usage: React.FC<{ label: string; used: number; total: number; tone?: 'acce
 };
 
 export const PlansPage: React.FC = () => {
+  const { t: text } = useI18n();
   const { setTenant } = useAuth();
   const [params, setParams] = useSearchParams();
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -92,7 +94,7 @@ export const PlansPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Plans & billing" subtitle="Subscribe to Lead Generation, AI Calling, or both." />
+      <PageHeader title={text('page.plans.title')} subtitle={text('page.plans.subtitle')} />
       <ErrorBanner message={error} />
       {notice && <InfoBanner tone="success">{notice}</InfoBanner>}
       {sub.trialExpired && <InfoBanner tone="warning">Your free trial has ended. Choose a plan to keep discovering and calling.</InfoBanner>}
@@ -110,7 +112,7 @@ export const PlansPage: React.FC = () => {
           <Usage label="Leads this month" used={sub.usage.leads} total={t.leadQuota} />
           <Usage label="Voice minutes this month" used={sub.usage.voiceMinutes} total={t.voiceMinutesQuota} tone="schedule" />
           <p className="text-xs text-text-muted">
-            {sub.usage.aiRequests} AI requests · {sub.usage.discoveryRuns} discovery runs this month
+            {sub.usage.aiRequests} AI requests · {sub.usage.discoveryRuns} discovery runs · {sub.usage.apiRequests} API calls this month
           </p>
         </Card>
         <Card className="lg:col-span-2 space-y-4">

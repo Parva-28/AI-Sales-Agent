@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { ArrowLeft, CalendarClock, Copy, Loader2, Mail, Play, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Copy, Loader2, Mail, PhoneMissed, Play, RefreshCw, Sparkles, Voicemail } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { ScoreRing } from '../../components/ui/ScoreRing';
@@ -41,6 +41,18 @@ export const CallDetailPage: React.FC = () => {
     setBusy('rec');
     try {
       setAudioUrl(URL.createObjectURL(await api.blob(`/calls/${callId}/recording`)));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancelRetry = async () => {
+    setBusy('cancel-retry');
+    try {
+      await api.post(`/calls/${callId}/cancel-retry`);
+      await load();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -106,6 +118,43 @@ export const CallDetailPage: React.FC = () => {
         <InfoBanner icon={<Loader2 className="w-4 h-4 animate-spin" />}>
           {LIVE.includes(call.status) ? 'The call is in progress — the transcript updates live.' : 'The AI is analysing the conversation…'}
         </InfoBanner>
+      )}
+
+      {/* Nobody answered. Say what happens next, and let someone stop it. */}
+      {(call.nextRetryAt || call.retryCancelled || call.voicemailLeft) && (
+        <Card className="space-y-3">
+          <h2 className="text-sm font-semibold flex items-center gap-1.5">
+            {call.voicemailLeft ? <Voicemail className="w-4 h-4 text-accent" /> : <PhoneMissed className="w-4 h-4 text-text-muted" />}
+            {call.voicemailLeft ? 'Voicemail left' : 'Not answered'}
+          </h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <span className="text-text-secondary">
+              Attempt <strong className="num-mono text-text-primary">{call.attemptNumber}</strong>
+            </span>
+            {call.nextRetryAt ? (
+              <span className="flex items-center gap-1.5 text-text-secondary">
+                <CalendarClock className="w-4 h-4 text-accent" />
+                Calling again automatically at{' '}
+                <strong className="text-text-primary">{fmtDateTime(call.nextRetryAt)}</strong>
+              </span>
+            ) : call.retryCancelled ? (
+              <span className="text-text-muted">Automatic retry cancelled — no further calls will be placed.</span>
+            ) : (
+              <span className="text-text-muted">No further automatic attempts.</span>
+            )}
+            {call.nextRetryAt && (
+              <Button size="sm" variant="outline" isLoading={busy === 'cancel-retry'} onClick={cancelRetry}>
+                Cancel retry
+              </Button>
+            )}
+          </div>
+          {call.voicemailLeft && (
+            <p className="text-xs text-text-muted">
+              The AI left a spoken message summarising why it called. It appears in the transcript below, marked
+              “AI agent · voicemail”.
+            </p>
+          )}
+        </Card>
       )}
 
       <div className="grid lg:grid-cols-3 gap-6">
