@@ -213,7 +213,13 @@ export const CallDetailPage: React.FC = () => {
                       )}
                     >
                       <div className="text-[11px] font-semibold text-text-muted mb-0.5">
-                        {t.speaker === 'agent' ? (t.kind === 'voicemail' ? 'AI agent · voicemail' : 'AI agent') : name}
+                        {t.speaker === 'agent'
+                          ? t.kind === 'voicemail'
+                            ? 'AI agent · voicemail'
+                            : 'AI agent'
+                          : t.speaker === 'system'
+                          ? 'Answering machine'
+                          : name}
                       </div>
                       {t.text}
                     </div>

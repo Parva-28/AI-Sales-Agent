@@ -6,6 +6,7 @@ verified with Twilio's signature.
 """
 
 import logging
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,15 +19,16 @@ from app.config import settings
 from app.core.activity import audit
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache
-from app.services.call_analysis import apply_agent_intent
+from app.services import audio_cache, call_opening
+from app.services.call_analysis import apply_agent_intent, prospect_spoke
 from app.services.campaign_engine import _spawn, handle_status
 from app.services.call_analysis import analyze_call_background
 from app.services.languages import get_language
 from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
 from app.services.call_analysis import planned_retry_at
-from app.services.voice_agent import MAX_TURNS, agent_turn, build_context, compose_voicemail
+from app.services.voice_agent import (MAX_TURNS, agent_turn, build_context, compose_voicemail,
+                                      sounds_like_voicemail)
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -60,18 +62,28 @@ async def _load_call(db: AsyncSession, call_id: Optional[str], call_sid: Optiona
     return call, await db.get(Tenant, call.tenant_id)
 
 
-async def _speak(target, text: str, language: str) -> None:
-    """Add speech to a VoiceResponse/Gather: Sarvam audio when available, else Twilio <Say>."""
+def _time_left(started: Optional[float]) -> float:
+    """Seconds of the webhook's budget still unspent, with a floor to try at all."""
+    if started is None:
+        return settings.voice_reply_budget_seconds
+    return max(0.5, settings.voice_reply_budget_seconds - (time.monotonic() - started))
+
+
+async def _speak(target, text: str, language: str, audio_id: Optional[str] = None,
+                 started: Optional[float] = None) -> None:
+    """Add speech to a VoiceResponse/Gather: natural audio when there is time, else <Say>.
+
+    `audio_id` is speech prepared while the phone was ringing. Without it the audio is
+    synthesised here, with only the time this webhook has left: Twilio hangs up on a slow
+    answer, and a call in the provider's voice beats no call at all.
+    """
     lang = get_language(language)
     configured, _ = voice_service.is_configured()
-    if configured and lang["sarvam"]:
-        try:
-            b64 = await voice_service.text_to_speech(text, lang["sarvam"])
-            if b64:
-                target.play(webhook_url(f"/audio/{audio_cache.put_base64_wav(b64)}"))
-                return
-        except Exception as e:
-            logger.warning("Sarvam TTS failed, falling back to <Say>: %s", e)
+    if audio_id is None and configured and lang["sarvam"]:
+        audio_id = await voice_service.synthesize_cached(text, lang["sarvam"], _time_left(started))
+    if audio_id:
+        target.play(webhook_url(f"/audio/{audio_id}"))
+        return
     target.say(text, voice=lang["say_voice"], language=lang["bcp47"])
 
 
@@ -87,20 +99,53 @@ def _append(call: Call, speaker: str, text: str, **extra) -> None:
     call.turn_count = len(call.transcript)
 
 
-async def _respond_with_turn(db: AsyncSession, call: Call, mode: str) -> Response:
-    ctx = await build_context(db, call)
-    turn = await agent_turn(ctx, call.transcript or [], mode)
+async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
+                 started: Optional[float] = None) -> Response:
+    """Record one agent turn on the call and answer Twilio with it."""
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None)
     vr = VoiceResponse()
     if turn["intent"] != "continue":
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"])
-        await _speak(vr, turn["reply"], call.language)
+        await _speak(vr, turn["reply"], call.language, audio_id, started)
         vr.hangup()
     else:
         gather = _gather(call)
-        await _speak(gather, turn["reply"], call.language)
+        await _speak(gather, turn["reply"], call.language, audio_id, started)
         vr.append(gather)
         vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
+    await db.commit()
+    return twiml(vr)
+
+
+async def _respond_with_turn(db: AsyncSession, call: Call, mode: str) -> Response:
+    started = time.monotonic()
+    ctx = await build_context(db, call)
+    turn = await agent_turn(ctx, call.transcript or [], mode)
+    return await _reply(db, call, turn, started=started)
+
+
+async def _leave_voicemail(db: AsyncSession, call: Call, started: Optional[float] = None,
+                           heard: str = "") -> Response:
+    """Speak the message onto the machine, note that it was left, and end the call.
+
+    `heard` is the greeting that gave the machine away when the telephony provider
+    could not. It is recorded as context, never as something the prospect said, so
+    the call still counts as unanswered and is tried again later.
+    """
+    ctx = await build_context(db, call)
+    # The voicemail names the time of the next automatic attempt, so the prospect
+    # knows a real call is coming rather than a vague "we'll try again".
+    retry_at = await planned_retry_at(db, call)
+    message = await compose_voicemail(ctx, retry_at)
+    vr = VoiceResponse()
+    if heard:
+        _append(call, "system", heard, kind="voicemail_greeting")
+        vr.pause(length=1)  # the beep usually follows the greeting
+    await _speak(vr, message, call.language, started=started)
+    _append(call, "agent", message, kind="voicemail")
+    call.voicemail_left = True
+    call.status = "voicemail"
+    vr.hangup()
     await db.commit()
     return twiml(vr)
 
@@ -115,6 +160,7 @@ async def audio(audio_id: str):
 
 @router.post("/voice/answer")
 async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
+    started = time.monotonic()
     call, tenant = await _load_call(db, call_id)
     form = await _verified_form(request, tenant)
     answered_by = form.get("AnsweredBy")
@@ -123,42 +169,52 @@ async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_
     call.started_at = call.started_at or utcnow()
     vr = VoiceResponse()
 
-    if answered_by in MACHINE_ANSWERS or answered_by == "machine_start":
-        ctx = await build_context(db, call)
-        # The voicemail names the time of the next automatic attempt, so the prospect
-        # knows a real call is coming rather than a vague "we'll try again".
-        retry_at = await planned_retry_at(db, call)
-        message = await compose_voicemail(ctx, retry_at)
-        if answered_by != "machine_start":  # DetectMessageEnd => the beep has passed, leave the message
-            await _speak(vr, message, call.language)
-            _append(call, "agent", message, kind="voicemail")
-            call.voicemail_left = True
+    if answered_by in MACHINE_ANSWERS:  # DetectMessageEnd => the beep has passed
+        return await _leave_voicemail(db, call, started)
+    if answered_by == "machine_start":
+        # The greeting has only just begun; the message would be talked over, so this
+        # attempt ends and the retry carries it.
         call.status = "voicemail"
         vr.hangup()
         await db.commit()
         return twiml(vr)
 
     call.status = "in_progress"
+    prepared = call_opening.take(call.id)
+    if prepared:
+        # Written and voiced while the phone rang, so Twilio is answered at once.
+        return await _reply(db, call, prepared["turn"], prepared["audio_id"], started)
     return await _respond_with_turn(db, call, "opening")
 
 
 @router.post("/voice/turn")
 async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
+    started = time.monotonic()
     call, tenant = await _load_call(db, call_id)
     form = await _verified_form(request, tenant)
     speech = (form.get("SpeechResult") or "").strip()
     if speech:
+        # Without machine detection (refused on trial accounts) an unanswered mobile
+        # reaches us as speech: its voicemail greeting. Leave the message instead of
+        # interviewing a recording.
+        if not prospect_spoke(call) and sounds_like_voicemail(speech):
+            return await _leave_voicemail(db, call, started, heard=speech)
         call.silence_count = 0
         _append(call, "prospect", speech, confidence=form.get("Confidence"))
         mode = "wrap_up" if call.turn_count >= MAX_TURNS else "reply"
     else:
         call.silence_count += 1
         if call.silence_count >= 2:
+            if not prospect_spoke(call):
+                # Nobody has said a word. Most often that is an answering machine whose
+                # greeting finished before the agent did, so leave the message rather
+                # than a goodbye recorded into an empty mailbox.
+                return await _leave_voicemail(db, call, started)
             vr = VoiceResponse()
             goodbye = "It seems this isn't a good time. We'll try you again later. Goodbye!"
             _append(call, "agent", goodbye)
             await apply_agent_intent(db, call, "end")
-            await _speak(vr, goodbye, call.language)
+            await _speak(vr, goodbye, call.language, started=started)
             vr.hangup()
             await db.commit()
             return twiml(vr)

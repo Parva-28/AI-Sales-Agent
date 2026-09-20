@@ -23,6 +23,7 @@ from app.core.entitlements import remaining_voice_seconds, trial_expired
 from app.core.fraud import check_call_velocity
 from app.db import SessionLocal
 from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
+from app.services import call_opening
 from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
                                         schedule_retry)
 from app.services.phones import phone_digits
@@ -190,6 +191,9 @@ async def create_and_dial(db: AsyncSession, tenant: Tenant, lead: Lead, campaign
         raise
     audit(db, "call.placed", tenant_id=tenant.id, target_type="call", target_id=call.id,
           detail={"lead_id": lead.id, "campaign_id": call.campaign_id})
+    # Write and voice the first line while the phone rings: the answer webhook is on a
+    # deadline the agent cannot meet from a standing start.
+    _spawn(call_opening.prepare(call.id))
     return call
 
 

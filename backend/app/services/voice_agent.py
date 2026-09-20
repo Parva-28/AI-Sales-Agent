@@ -4,6 +4,7 @@ test calls. Grounded in the tenant's business profile, FAQs and campaign.
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -173,6 +174,51 @@ def parse_callback(value: Optional[str], tz: str) -> Optional[datetime]:
         return local.astimezone(timezone.utc)
     except ValueError:
         return None
+
+
+# An unanswered mobile hands the call to a voicemail service, which answers and talks
+# like a person. Twilio's own machine detection is refused on trial accounts, so the
+# greeting is the only signal left — and these are instructions no prospect gives.
+VOICEMAIL_GREETING = re.compile(
+    r"leave (a|your|the)\s+(message|voicemail|voice mail)"
+    r"|record (a|your)\s+(message|voicemail)"
+    r"|(after|at) the (tone|beep)"
+    r"|(reached|calling) the voice\s?mail"
+    r"|voice\s?mail (box|service|system)"
+    r"|संदेश\s*छोड़|बीप के बाद|मैसेज रिकॉर्ड",
+    re.I,
+)
+
+
+# Carrier and handset greetings vary, and speech recognition often catches only a
+# fragment of one: "Trying to reach is not available" was everything a live call
+# heard on 20 Sep 2026, because the agent's own greeting played over the start of
+# it. Each of these alone is something a person might say — a colleague answering
+# with "he is not available" — so two are required before treating a line as a
+# machine. Talking over a real prospect is the worse mistake.
+MACHINE_HINTS = (
+    re.compile(r"trying to (reach|call)", re.I),
+    re.compile(r"(number|person|party|subscriber|customer) (you|that you)\s*(have |are |is )?\s*(dial|call|reach)", re.I),
+    re.compile(r"\bsubscriber\b", re.I),
+    re.compile(r"(is|are) (not available|unavailable|currently unavailable)", re.I),
+    re.compile(r"switched off|out of (the )?coverage|not responding", re.I),
+    re.compile(r"(try|call) (your call )?again later", re.I),
+    re.compile(r"call (cannot|can ?not|could not) be (completed|connected)", re.I),
+    re.compile(r"उपलब्ध नहीं|स्विच ऑफ", re.I),
+)
+
+
+def sounds_like_voicemail(text: str) -> bool:
+    """Whether what was just heard is a machine rather than a person.
+
+    An instruction to leave or record a message settles it on its own. Otherwise two
+    separate signs of a network or handset greeting are needed, because a person
+    saying "I am not available right now" is a person.
+    """
+    text = text or ""
+    if VOICEMAIL_GREETING.search(text):
+        return True
+    return sum(1 for hint in MACHINE_HINTS if hint.search(text)) >= 2
 
 
 def voicemail_text(ctx: AgentContext, retry_at: Optional[datetime] = None) -> str:

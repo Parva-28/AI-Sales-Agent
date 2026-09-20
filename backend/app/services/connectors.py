@@ -6,6 +6,7 @@ API key are only offered when the key is configured.
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -201,7 +202,28 @@ async def _get_reddit_token(client: httpx.AsyncClient) -> str:
     return body["access_token"]
 
 
+def _subreddit_of(url: str) -> str:
+    """The r/name a Reddit URL belongs to, when the URL says."""
+    match = re.search(r"reddit\.com/(r/[A-Za-z0-9_]+)", url or "", re.I)
+    return match.group(1) if match else ""
+
+
 async def reddit(client: httpx.AsyncClient, query: str, limit: int) -> list[RawPost]:
+    """Reddit threads: through Reddit's own API with credentials, else via web search.
+
+    Reddit refuses unauthenticated API access (HTTP 403) and rate-limits its public
+    feed to almost nothing after a couple of requests (HTTP 429, measured 20 Sep
+    2026), so without credentials the same threads are reached through the search
+    provider. The label says which route was taken, because a thread found through
+    a search engine is weaker evidence than one read from Reddit itself.
+    """
+    if not (settings.reddit_client_id and settings.reddit_client_secret):
+        posts = await tavily_web(client, query, limit, domains=["reddit.com"])
+        for post in posts:
+            where = _subreddit_of(post.url)
+            post.platform = f"Reddit {where} (via web search)" if where else "Reddit (via web search)"
+            post.extra = {**post.extra, "kind": "forum"}
+        return posts
     token = await _get_reddit_token(client)
     resp = await client.get(
         "https://oauth.reddit.com/search",
@@ -373,7 +395,10 @@ SOURCES: dict[str, dict[str, Any]] = {
     "remotive": {"name": "Remotive job board", "category": "Job & requirement platforms", "fn": remotive, "key": None, "style": "keyword"},
     "jobicy": {"name": "Jobicy job board", "category": "Job & requirement platforms", "fn": jobicy, "key": None, "style": "keyword"},
     "hackernews": {"name": "Hacker News", "category": "Tech communities", "fn": hacker_news, "key": None, "style": "keyword"},
-    "reddit": {"name": "Reddit", "category": "Communities & forums", "fn": reddit, "key": "reddit_client_id", "style": "keyword"},
+    "reddit": {"name": "Reddit", "category": "Communities & forums", "fn": reddit,
+               # Either route works; Reddit's own API is preferred when configured.
+               "key": ("reddit_client_id", "tavily_api_key"),
+               "fallback_name": "Reddit threads (via web search)", "style": "keyword"},
     "social": {"name": "LinkedIn & X public posts (via web search)", "category": "Social", "fn": tavily_social, "key": "tavily_api_key", "style": "phrase"},
     "web": {"name": "Company websites & public directories (web search)", "category": "Web", "fn": tavily_web, "key": "tavily_api_key", "style": "phrase"},
     "x": {"name": "X / Twitter official API", "category": "Social", "fn": x_recent, "key": "x_bearer_token", "style": "keyword"},
@@ -381,14 +406,34 @@ SOURCES: dict[str, dict[str, Any]] = {
 }
 
 
+def _keys_of(meta: dict[str, Any]) -> tuple[str, ...]:
+    """The settings that can power a source, best route first."""
+    keys = meta["key"]
+    if keys is None:
+        return ()
+    return (keys,) if isinstance(keys, str) else tuple(keys)
+
+
 def source_available(source_id: str) -> bool:
     meta = SOURCES.get(source_id)
-    return bool(meta) and (meta["key"] is None or bool(getattr(settings, meta["key"], "")))
+    if not meta:
+        return False
+    keys = _keys_of(meta)
+    return not keys or any(bool(getattr(settings, key, "")) for key in keys)
+
+
+def source_name(source_id: str) -> str:
+    """What a source is called, given the route actually available to it."""
+    meta = SOURCES[source_id]
+    keys = _keys_of(meta)
+    if keys and not getattr(settings, keys[0], "") and meta.get("fallback_name"):
+        return meta["fallback_name"]
+    return meta["name"]
 
 
 def list_sources() -> list[dict[str, Any]]:
     return [
-        {"id": sid, "name": m["name"], "category": m["category"], "available": source_available(sid),
-         "requires": None if m["key"] is None else m["key"].upper()}
+        {"id": sid, "name": source_name(sid), "category": m["category"], "available": source_available(sid),
+         "requires": None if not _keys_of(m) else _keys_of(m)[0].upper()}
         for sid, m in SOURCES.items()
     ]

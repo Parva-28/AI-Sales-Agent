@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     sarvam_stt_model: str = "saaras:v3"
     sarvam_tts_model: str = "bulbul:v3"
     sarvam_tts_speaker: str = "priya"
+    # How long a phone-call webhook may take in total before it gives up on making its
+    # own speech and answers in the telephony provider's voice. Twilio hangs up on a slow
+    # reply — about five seconds, measured on a trial account — and a call in a plainer
+    # voice beats a dropped call.
+    voice_reply_budget_seconds: float = 4.0
 
     # ── Twilio (platform-provided calling) ──
     twilio_account_sid: str = ""

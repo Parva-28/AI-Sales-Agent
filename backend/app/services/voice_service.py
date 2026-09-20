@@ -7,12 +7,14 @@ TTS field `language_code`, bulbul:v3 speakers (e.g. priya, shubh, neha),
 TTS response `{"audios": ["<base64 WAV>"]}`, STT accepts WebM/Opus directly.
 """
 
+import asyncio
 import logging
-from typing import List
+from typing import List, Optional
 
 import httpx
 
 from app.config import settings
+from app.services import audio_cache
 from app.services.gemini_service import gemini_service
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,25 @@ class VoiceService:
                 raise RuntimeError(f"Speech synthesis failed ({resp.status_code})")
             audios = resp.json().get("audios") or []
             return audios[0] if audios else ""
+
+    async def synthesize_cached(self, text: str, language_code: str, timeout: float) -> Optional[str]:
+        """Speak `text` into the audio cache and return its id, or None to fall back.
+
+        Telephony webhooks are answered on a deadline — Twilio hangs up on a slow
+        reply — and synthesis is the slowest step in a turn. Returning None lets the
+        caller use the telephony provider's own voice instead of losing the call.
+        """
+        if not settings.sarvam_api_key or not text.strip():
+            return None
+        try:
+            audio = await asyncio.wait_for(self.text_to_speech(text, language_code), timeout)
+        except asyncio.TimeoutError:
+            logger.warning("Speech synthesis passed %.1fs; using the telephony voice instead", timeout)
+            return None
+        except Exception as e:
+            logger.warning("Speech synthesis failed, using the telephony voice instead: %s", e)
+            return None
+        return audio_cache.put_base64_wav(audio) if audio else None
 
 
 voice_service = VoiceService()

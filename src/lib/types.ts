@@ -266,7 +266,8 @@ export interface CampaignDetail extends Campaign {
 }
 
 export interface TranscriptLine {
-  speaker: 'agent' | 'prospect';
+  /** 'system' is what the line heard from an answering machine, never the prospect. */
+  speaker: 'agent' | 'prospect' | 'system';
   text: string;
   at: string;
   kind?: string;

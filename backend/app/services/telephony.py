@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 TRIAL_PARAMETER_ERROR = "limited parameter access"
 TRIAL_LIMITATIONS = (
     "Call recording is unavailable on a Twilio trial account.",
-    "Voicemail detection is unavailable on a Twilio trial account, so voicemail counts as an answered call.",
+    "A Twilio trial account does not detect voicemail, so the agent listens for the greeting instead "
+    "and leaves its message when it hears one.",
 )
 
 # Set once a trial refusal is seen, so later calls skip the doomed first attempt.

@@ -12,7 +12,9 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app.services.connectors import tavily_social, tavily_web
+from app.config import settings
+from app.services.connectors import (list_sources, reddit, source_available, source_name,
+                                     tavily_social, tavily_web)
 
 
 def search_response(*urls: str) -> httpx.Response:
@@ -102,6 +104,60 @@ class TavilyConnectorTests(unittest.IsolatedAsyncioTestCase):
             limit=3,
         )
         self.assertEqual(len(posts), 3)
+
+
+class RedditRouteTests(unittest.IsolatedAsyncioTestCase):
+    """Reddit refuses unauthenticated API access, so the source has two routes.
+
+    Verified 20 Sep 2026: the API returns 403 without credentials and the public feed
+    returns 429 after a couple of requests, so web search is the keyless route.
+    """
+
+    async def fetch_without_credentials(self, *urls, limit=10):
+        with patch.object(settings, "reddit_client_id", ""), \
+             patch.object(settings, "reddit_client_secret", ""), \
+             patch.object(settings, "tavily_api_key", "test-key"), \
+             patch("httpx.AsyncClient.post", new=AsyncMock(return_value=search_response(*urls))) as post:
+            async with httpx.AsyncClient() as client:
+                return await reddit(client, "sharepoint consultant", limit), post
+
+    async def test_without_credentials_threads_come_through_web_search(self):
+        posts, post = await self.fetch_without_credentials(
+            "https://www.reddit.com/r/sharepoint/comments/1/seeking_a_sharepoint_consultant",
+            "https://www.reddit.com/r/PowerApps/comments/2/hiring_a_power_apps_developer",
+        )
+        self.assertEqual(post.await_args.kwargs["json"]["include_domains"], ["reddit.com"])
+        self.assertEqual([p.platform for p in posts],
+                         ["Reddit r/sharepoint (via web search)", "Reddit r/PowerApps (via web search)"])
+        self.assertTrue(all(p.extra["kind"] == "forum" for p in posts))
+
+    async def test_the_label_never_claims_more_than_the_route_delivers(self):
+        """A thread found through a search engine is not a thread read from Reddit."""
+        posts, _ = await self.fetch_without_credentials("https://www.reddit.com/comments/3/no_subreddit_here")
+        self.assertEqual(posts[0].platform, "Reddit (via web search)")
+
+    async def test_pages_that_are_not_reddit_are_dropped(self):
+        posts, _ = await self.fetch_without_credentials(
+            "https://www.reddit.com/r/sharepoint/comments/1/real_thread",
+            "https://medium.com/@writer/reddit-sharepoint-roundup",
+        )
+        self.assertEqual([p.url for p in posts], ["https://www.reddit.com/r/sharepoint/comments/1/real_thread"])
+
+
+class SourceAvailabilityTests(unittest.TestCase):
+    def test_reddit_is_offered_when_either_route_is_configured(self):
+        with patch.object(settings, "reddit_client_id", ""), patch.object(settings, "tavily_api_key", "test-key"):
+            self.assertTrue(source_available("reddit"))
+            self.assertEqual(source_name("reddit"), "Reddit threads (via web search)")
+        with patch.object(settings, "reddit_client_id", "id"), patch.object(settings, "tavily_api_key", ""):
+            self.assertTrue(source_available("reddit"))
+            self.assertEqual(source_name("reddit"), "Reddit", "credentials mean the real API is used")
+
+    def test_reddit_is_locked_when_neither_route_is_configured(self):
+        with patch.object(settings, "reddit_client_id", ""), patch.object(settings, "tavily_api_key", ""):
+            self.assertFalse(source_available("reddit"))
+            row = next(s for s in list_sources() if s["id"] == "reddit")
+            self.assertEqual(row["requires"], "REDDIT_CLIENT_ID")
 
 
 if __name__ == "__main__":
