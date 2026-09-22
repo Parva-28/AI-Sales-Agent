@@ -135,6 +135,51 @@ async def analyze(
     return {**profile_out(profile), "fetchErrors": result["fetch_errors"]}
 
 
+class ManualSetup(BaseModel):
+    companyName: str
+    description: str
+
+
+@router.post("/manual")
+async def manual_setup(
+    body: ManualSetup,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Journey step 2 without the AI, for customers who only want AI calling.
+
+    Someone who uploads their own list has no reason to have their website crawled,
+    and on a server with no AI key `/analyze` cannot run at all. Nothing here is
+    invented: the customer's own words are stored as written. Because no check was
+    made of whether the offering suits AI selling, it goes to an administrator —
+    the same queue an inconclusive AI verdict uses.
+    """
+    name, description = body.companyName.strip(), body.description.strip()
+    if not name or not description:
+        raise HTTPException(400, "Give your company name and describe what you sell.")
+
+    profile = await get_profile(db, current.tenant_id)
+    profile.company_name = name
+    profile.description = description
+    profile.validation_status = "needs_review"
+    profile.validation_reason = "Entered by the customer without AI analysis, so the offering has not been checked for AI selling."
+    profile.validation_confidence = 0.0
+    profile.reviewed_by = None
+    profile.reviewed_at = None
+    profile.analyzed_at = utcnow()
+
+    notify(db, current.tenant_id, "validation.pending", "Your offering is under review",
+           "You set your profile up yourself, so an administrator checks it before AI calling is enabled.",
+           "/onboarding")
+    await notify_platform_admins(db, f"Review required: {name}", profile.validation_reason, "/admin?tab=approvals")
+    audit(db, "business.manual_setup", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="business_profile", target_id=profile.id,
+          ip=client_ip(request))
+    await db.commit()
+    return profile_out(profile)
+
+
 class ProfileUpdate(BaseModel):
     companyName: Optional[str] = None
     website: Optional[str] = None

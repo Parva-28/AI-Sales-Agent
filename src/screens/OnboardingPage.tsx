@@ -92,6 +92,26 @@ export const OnboardingPage: React.FC = () => {
     }
   };
 
+  // AI Calling Only: someone bringing their own list needs no website crawl, and on a
+  // server with no AI key /analyze cannot run at all. Their own words go in as written.
+  const manualSetup = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const p = await api.post<BusinessProfile>('/business/manual', {
+        companyName: tenant?.name || '',
+        description
+      });
+      setProfile(p);
+      setDraft(toDraft(p));
+      setStep(2);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveProfile = async () => {
     if (!draft) return;
     setBusy(true);
@@ -235,7 +255,7 @@ export const OnboardingPage: React.FC = () => {
                 <strong>{steps[progress]}</strong> This usually takes 20–40 seconds.
               </InfoBanner>
             )}
-            <div className="flex justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               {profile?.analyzedAt ? (
                 <Button type="button" variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
                   Back to review
@@ -243,16 +263,26 @@ export const OnboardingPage: React.FC = () => {
               ) : (
                 <span />
               )}
-              <Button
-                type="submit"
-                size="lg"
-                isLoading={busy}
-                disabled={!website.trim() && !description.trim() && files.length === 0}
-                leftIcon={<Sparkles className="w-4 h-4" />}
-              >
-                {individual ? 'Analyze my profile' : 'Analyze my business'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" variant="outline" isLoading={busy} disabled={!description.trim()} onClick={manualSetup}>
+                  Continue without AI
+                </Button>
+                <Button
+                  type="submit"
+                  size="lg"
+                  isLoading={busy}
+                  disabled={!website.trim() && !description.trim() && files.length === 0}
+                  leftIcon={<Sparkles className="w-4 h-4" />}
+                >
+                  {individual ? 'Analyze my profile' : 'Analyze my business'}
+                </Button>
+              </div>
             </div>
+            <p className="text-xs text-text-secondary">
+              Bringing your own list for AI calling? Write what you sell above and choose{' '}
+              <strong>Continue without AI</strong>. Your description is saved as you wrote it, and an administrator
+              reviews the offering before calling is enabled.
+            </p>
           </form>
         )}
 
