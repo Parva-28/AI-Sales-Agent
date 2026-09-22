@@ -52,8 +52,9 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "next_action": "Book a discovery call",          # hoisted out of its section
             "best_contact_time": "Tue-Thu 10:00 GMT",        # hoisted out of its section
         }                                                     # market_intelligence omitted entirely
-        with patch("app.routers.leads.gemini_service.generate_approach",
-                   new=AsyncMock(return_value=flattened)):
+        with patch("app.routers.leads.gemini_service.is_configured", return_value=True), \
+                patch("app.routers.leads.gemini_service.generate_approach",
+                      new=AsyncMock(return_value=flattened)):
             response = await self.client.post(f"/leads/{lead.id}/approach")
         self.assertEqual(response.status_code, 200)
         body = response.json()
@@ -67,8 +68,9 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
                                     "hiring_signal": "No signals detected", "funding_signal": "No signals detected",
                                     "competitor_insight": ["A local MSP may bid"]},
         }
-        with patch("app.routers.leads.gemini_service.generate_approach",
-                   new=AsyncMock(return_value=nested)):
+        with patch("app.routers.leads.gemini_service.is_configured", return_value=True), \
+                patch("app.routers.leads.gemini_service.generate_approach",
+                      new=AsyncMock(return_value=nested)):
             response = await self.client.post(f"/leads/{lead.id}/approach")
         intelligence = response.json()["marketIntelligence"]
         self.assertEqual(intelligence["techStack"], ["SharePoint 2016"])
@@ -96,7 +98,7 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
                                     "likely_objections", ":", "Cost — Handling: phased rollout",
                                     "next_action", "Book a discovery call"],
         }}
-        with patch("app.routers.leads.market_intel.gather", new=AsyncMock(return_value={})),              patch("app.routers.leads.gemini_service.generate_approach", new=AsyncMock(return_value=runaway)):
+        with patch("app.routers.leads.gemini_service.is_configured", return_value=True),              patch("app.routers.leads.market_intel.gather", new=AsyncMock(return_value={})),              patch("app.routers.leads.gemini_service.generate_approach", new=AsyncMock(return_value=runaway)):
             response = await self.client.post(f"/leads/{lead.id}/approach")
 
         approach = response.json()["recommendedApproach"]
@@ -124,7 +126,7 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "hiringSignal": {"text": "Publishes open roles on its own careers page (acme.example).",
                              "sources": [{"label": "Careers", "url": "https://acme.example/careers"}]},
         }
-        with patch("app.routers.leads.market_intel.gather", new=AsyncMock(return_value=observed)),              patch("app.routers.leads.gemini_service.generate_approach", new=AsyncMock(return_value=guessed)):
+        with patch("app.routers.leads.gemini_service.is_configured", return_value=True),              patch("app.routers.leads.market_intel.gather", new=AsyncMock(return_value=observed)),              patch("app.routers.leads.gemini_service.generate_approach", new=AsyncMock(return_value=guessed)):
             response = await self.client.post(f"/leads/{lead.id}/approach")
 
         intelligence = response.json()["marketIntelligence"]
