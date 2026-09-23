@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 
 export type UiLanguage = 'en' | 'hi' | 'gu' | 'es';
 
@@ -127,9 +127,13 @@ function initialLang(): UiLanguage {
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lang, setLangState] = useState<UiLanguage>(initialLang);
+  // A saved language is restored into state on load, but the document keeps the `lang`
+  // index.html declared, so the per-script line height never applied after a refresh.
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
   const setLang = (l: UiLanguage) => {
     setLangState(l);
-    document.documentElement.lang = l;
     try {
       localStorage.setItem(STORAGE_KEY, l);
     } catch {

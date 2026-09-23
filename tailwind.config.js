@@ -46,9 +46,13 @@ export default {
         'evidence-hover': '#4B4842',
         'evidence-tint': '#EDE5D5',
       },
+      // Noto comes after the Latin faces, never before. A browser picks a font per
+      // character, so Latin keeps Inter and only Devanagari or Gujarati falls through
+      // to Noto. Without them those scripts render as empty boxes — including a
+      // prospect's own name on an otherwise English screen, and the logo itself.
       fontFamily: {
-        display: ['Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Space Grotesk', 'Inter', 'Noto Sans Devanagari', 'Noto Sans Gujarati', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'Noto Sans Devanagari', 'Noto Sans Gujarati', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'IBM Plex Mono', 'SFMono-Regular', 'Consolas', 'monospace'],
       },
       // Sharp architecture: nothing is rounded except pill badges and avatars.
