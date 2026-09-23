@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { TEXT } from './i18n-text';
 
 export type UiLanguage = 'en' | 'hi' | 'gu' | 'es';
 
@@ -103,11 +104,18 @@ export const hasTranslation = (key: string) => key in DICT;
 
 const STORAGE_KEY = 'asa_ui_lang';
 
+type Vars = Record<string, string | number>;
+
 interface I18nValue {
   lang: UiLanguage;
   setLang: (l: UiLanguage) => void;
-  t: (key: string) => string;
+  /** A named key ('nav.leads') or the English text itself ('Export CSV'). Text with no
+   *  translation yet comes back as the English, so nothing on screen is ever blank. */
+  t: (key: string, vars?: Vars) => string;
 }
+
+const fill = (text: string, vars?: Vars) =>
+  vars ? text.replace(/\{(\w+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole)) : text;
 
 const I18nContext = createContext<I18nValue | null>(null);
 
@@ -140,7 +148,8 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       /* ignore */
     }
   };
-  const t = (key: string) => DICT[key]?.[lang] ?? DICT[key]?.en ?? key;
+  const t = (key: string, vars?: Vars) =>
+    fill(DICT[key]?.[lang] ?? DICT[key]?.en ?? (lang === 'en' ? key : TEXT[key]?.[lang] ?? key), vars);
   return <I18nContext.Provider value={{ lang, setLang, t }}>{children}</I18nContext.Provider>;
 };
 

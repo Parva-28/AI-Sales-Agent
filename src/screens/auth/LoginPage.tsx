@@ -33,15 +33,15 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <AuthShell title={t('auth.signIn')} subtitle="Welcome back to KHOJ.AI.">
+    <AuthShell title={t('auth.signIn')} subtitle={t('Welcome back to KHOJ.AI.')}>
       <form onSubmit={submit} className="space-y-4">
         <ErrorBanner message={error} />
         <div>
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">{t('Email')}</Label>
           <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div>
-          <Label htmlFor="password">Password</Label>
+          <Label htmlFor="password">{t('Password')}</Label>
           <Input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         <Button type="submit" size="lg" className="w-full" isLoading={loading}>
@@ -49,7 +49,7 @@ export const LoginPage: React.FC = () => {
         </Button>
       </form>
       <p className="text-sm text-text-secondary text-center">
-        New here?{' '}
+        {t('New here?')}{' '}
         <Link to="/register" className="text-accent font-semibold hover:underline">
           {t('auth.register')}
         </Link>
