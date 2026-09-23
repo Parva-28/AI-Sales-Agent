@@ -36,6 +36,11 @@ router = APIRouter(prefix="/twilio", tags=["Telephony webhooks"])
 
 MACHINE_ANSWERS = {"machine_end_beep", "machine_end_silence", "machine_end_other", "fax"}
 
+# The model may not spend the whole webhook budget thinking: the reply still has to be
+# voiced and written back after it answers. A provider that is rate limited or slow
+# would otherwise hold the webhook open until Twilio gives up on the call.
+AGENT_SPEECH_RESERVE_SECONDS = 1.0
+
 
 def twiml(vr: VoiceResponse) -> Response:
     return Response(content=str(vr), media_type="application/xml")
@@ -120,7 +125,8 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
 async def _respond_with_turn(db: AsyncSession, call: Call, mode: str) -> Response:
     started = time.monotonic()
     ctx = await build_context(db, call)
-    turn = await agent_turn(ctx, call.transcript or [], mode)
+    turn = await agent_turn(ctx, call.transcript or [], mode,
+                            deadline=max(1.0, settings.voice_reply_budget_seconds - AGENT_SPEECH_RESERVE_SECONDS))
     return await _reply(db, call, turn, started=started)
 
 

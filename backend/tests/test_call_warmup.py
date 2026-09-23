@@ -161,6 +161,33 @@ class AnswerWebhookTests(CallFixture):
         self.assertIn("<Say", response.text, "the prospect hears the provider's voice rather than silence")
         self.assertLess(elapsed, 2.5, "Twilio hangs up on a slow answer, so the wait is bounded")
 
+    async def test_a_model_that_never_answers_costs_the_reply_not_the_call(self):
+        """A rate-limited provider retries with growing waits. The call cannot wait with it."""
+        call = await self.a_call(language="en")
+
+        async def never_answers(_prompt):
+            await asyncio.sleep(30)
+
+        with patch.object(settings, "voice_reply_budget_seconds", 1.5), \
+             patch("app.services.voice_agent.gemini_service.generate_object", new=never_answers):
+            started = time.monotonic()
+            response = await self.answer(call)
+            elapsed = time.monotonic() - started
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLess(elapsed, 5, "Twilio gives up at about five seconds")
+        self.assertIn("<Say", response.text, "the prospect hears a holding line rather than silence")
+        await self.db.refresh(call)
+        self.assertTrue(call.transcript, "whatever was said is still on the record")
+
+    async def test_the_model_is_given_the_budget_that_speech_will_not_need(self):
+        call = await self.a_call(language="en")
+        with patch.object(settings, "voice_reply_budget_seconds", 4.0), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock(return_value=OPENING)) as model:
+            await self.answer(call)
+        self.assertAlmostEqual(model.await_args.kwargs["deadline"], 3.0, delta=0.01,
+                               msg="the model gets the webhook budget less the reserve speech needs")
+
 
 class TimeBudgetTests(unittest.TestCase):
     def test_a_slow_model_leaves_less_time_for_speech(self):

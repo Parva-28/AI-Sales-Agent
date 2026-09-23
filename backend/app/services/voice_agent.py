@@ -3,6 +3,7 @@ The conversational AI sales agent used by both phone (Twilio) and in-browser
 test calls. Grounded in the tenant's business profile, FAQs and campaign.
 """
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -105,8 +106,15 @@ def _transcript_text(transcript: list[dict[str, Any]], ctx: AgentContext) -> str
     return "\n".join(lines) or "(the call has just connected — nothing said yet)"
 
 
-async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply") -> dict[str, Any]:
-    """mode: opening | reply | silence | wrap_up"""
+async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply",
+                     deadline: Optional[float] = None) -> dict[str, Any]:
+    """mode: opening | reply | silence | wrap_up
+
+    `deadline` caps how long the model may think, in seconds. The phone path sets it
+    because Twilio hangs up on a webhook that answers slowly; a provider that is rate
+    limited or simply slow would otherwise take the call down. Browser calls and the
+    opening line prepared while the phone rings pass nothing and wait as long as needed.
+    """
     instructions = {
         "opening": ("This is your first line of the call. Greet the prospect, say you are an AI assistant calling "
                     "on behalf of the company, {recording_disclosure}reference their requirement in a few words, "
@@ -144,8 +152,12 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         transcript=_transcript_text(transcript, ctx),
         turn_instruction=instructions.get(mode, instructions["reply"]),
     )
+    generate = gemini_service.generate_object(prompt)
     try:
-        raw = await gemini_service.generate_object(prompt)
+        raw = await (asyncio.wait_for(generate, deadline) if deadline else generate)
+    except (TimeoutError, asyncio.TimeoutError):
+        logger.warning("Agent turn exceeded its %.1fs budget; falling back to a holding line", deadline)
+        raw = {}
     except Exception:
         logger.exception("Agent turn generation failed")
         raw = {}
