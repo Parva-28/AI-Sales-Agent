@@ -10,9 +10,19 @@ import { AgentAvatar } from '../components/ui/AgentAvatar';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
-import type { BusinessProfile, DiscoveryRun, SourceInfo, Tenant } from '../lib/types';
+import type { BusinessProfile, DiscoveryRun, DiscoverySchedule, SourceInfo, Tenant } from '../lib/types';
 import { fmtDateTime } from '../lib/format';
 import { useI18n } from '../lib/i18n';
+
+// Values the server sends for a run; the English here is the translation key for display.
+const RUN_STATUS_LABELS: Record<string, string> = { running: 'Running', completed: 'Completed', failed: 'Failed' };
+const RUN_TRIGGER_LABELS: Record<string, string> = { manual: 'Manual', scheduled: 'Scheduled' };
+
+/** Puts a node where a translated sentence has {slot}, so the words around it stay one string. */
+const place = (text: string, slot: string, node: React.ReactNode) => {
+  const [before, after = ''] = text.split(`{${slot}}`);
+  return <>{before}{node}{after}</>;
+};
 
 export const DiscoverPage: React.FC = () => {
   const { t } = useI18n();
@@ -21,6 +31,7 @@ export const DiscoverPage: React.FC = () => {
   const [sources, setSources] = useState<SourceInfo[]>([]);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [runs, setRuns] = useState<DiscoveryRun[]>([]);
+  const [schedule, setSchedule] = useState<DiscoverySchedule | null>(null);
   const [keywords, setKeywords] = useState<string[]>([]);
   const [industries, setIndustries] = useState<string[]>([]);
   const [locations, setLocations] = useState<string[]>([]);
@@ -33,7 +44,8 @@ export const DiscoverPage: React.FC = () => {
   const [starting, setStarting] = useState(false);
   const poll = useRef<number | null>(null);
 
-  const loadRuns = () => api.get<DiscoveryRun[]>('/discovery/runs').then(setRuns);
+  const loadSchedule = () => api.get<DiscoverySchedule>('/discovery/schedule').then(setSchedule).catch(() => setSchedule(null));
+  const loadRuns = () => Promise.all([api.get<DiscoveryRun[]>('/discovery/runs').then(setRuns), loadSchedule()]);
 
   useEffect(() => {
     Promise.all([api.get<SourceInfo[]>('/discovery/sources'), api.get<BusinessProfile>('/business/profile'), loadRuns()])
@@ -95,6 +107,7 @@ export const DiscoverPage: React.FC = () => {
           continuousDiscovery: v
         })
       );
+      await loadSchedule();
     } catch (e) {
       setError(errorText(e));
     }
@@ -103,14 +116,27 @@ export const DiscoverPage: React.FC = () => {
   if (loading) return <FullPageSpinner />;
   if (tenant && !tenant.leadGenEnabled) {
     return (
-      <InfoBanner tone="warning" action={<Link to="/plans"><Button size="sm">Enable Lead Generation</Button></Link>}>
-        Lead Generation isn't part of your subscription. You can still <Link to="/leads/import" className="underline">import your own leads</Link> for AI calling.
+      <InfoBanner tone="warning" action={<Link to="/plans"><Button size="sm">{t('Enable Lead Generation')}</Button></Link>}>
+        {place(
+          t("Lead Generation isn't part of your subscription. You can still {link} for AI calling."),
+          'link',
+          <Link to="/leads/import" className="underline">{t('import your own leads')}</Link>
+        )}
       </InfoBanner>
     );
   }
   const running = active?.status === 'running';
   const byCategory = sources.reduce<Record<string, SourceInfo[]>>((acc, s) => ({ ...acc, [s.category]: [...(acc[s.category] || []), s] }), {});
-  const continuousAllowed = tenant?.plan === 'growth' || tenant?.plan === 'enterprise';
+  const scheduleText = !schedule
+    ? t('Re-scans automatically with your last search criteria.')
+    : !schedule.enabled
+      ? t('Off. Turn on to re-scan every {hours} hours with your last search criteria.', { hours: schedule.intervalHours })
+      : schedule.pausedReason
+        ? t('Paused: {reason}', { reason: t(schedule.pausedReason) })
+        : t('Re-scans every {hours} hours with your last search criteria. Next scan around {time}.', {
+            hours: schedule.intervalHours,
+            time: schedule.nextRunAt ? fmtDateTime(schedule.nextRunAt) : '—'
+          });
 
   return (
     <div className="space-y-6">
@@ -118,21 +144,20 @@ export const DiscoverPage: React.FC = () => {
         title={t('page.discover.title')}
         subtitle={
           individual
-            ? 'The AI searches public sources for freelance projects, contract and remote roles, tenders and requests that match your skills.'
-            : 'The AI searches public sources for organisations posting requirements that match what you sell.'
+            ? t('The AI searches public sources for freelance projects, contract and remote roles, tenders and requests that match your skills.')
+            : t('The AI searches public sources for organisations posting requirements that match what you sell.')
         }
       />
       <InfoBanner icon={<ShieldCheck className="w-4 h-4" />}>
-        Only publicly available posts and official APIs are used. Every lead links to its original post, and contact details are kept only when
-        they appear in the post or on the company's public website.
+        {t("Only publicly available posts and official APIs are used. Every lead links to its original post, and contact details are kept only when they appear in the post or on the company's public website.")}
       </InfoBanner>
       <ErrorBanner message={error} />
 
       <div className="grid lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 space-y-5">
           <div>
-            <Label hint="leave empty to use your profile's search phrases">Keywords</Label>
-            <ChipsInput value={keywords} onChange={setKeywords} placeholder="e.g. SharePoint migration, Power Automate" />
+            <Label hint={t("leave empty to use your profile's search phrases")}>{t('Keywords')}</Label>
+            <ChipsInput value={keywords} onChange={setKeywords} placeholder={t('e.g. SharePoint migration, Power Automate')} />
             {keywords.length === 0 && profile?.searchQueries.length ? (
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {profile.searchQueries.slice(0, 6).map((q) => (
@@ -145,35 +170,35 @@ export const DiscoverPage: React.FC = () => {
           </div>
           <div className="grid md:grid-cols-2 gap-4">
             <div>
-              <Label>Target industries</Label>
-              <ChipsInput value={industries} onChange={setIndustries} placeholder="Any industry" />
+              <Label>{t('Target industries')}</Label>
+              <ChipsInput value={industries} onChange={setIndustries} placeholder={t('Any industry')} />
             </div>
             <div>
-              <Label>Locations</Label>
+              <Label>{t('Locations')}</Label>
               <div className={clsx(globalSearch && 'opacity-50 pointer-events-none')}>
-                <ChipsInput value={locations} onChange={setLocations} placeholder="Any location" />
+                <ChipsInput value={locations} onChange={setLocations} placeholder={t('Any location')} />
               </div>
               <div className="mt-2">
-                <Toggle checked={globalSearch} onChange={setGlobalSearch} label={<span className="text-xs">Global search (ignore locations)</span>} />
+                <Toggle checked={globalSearch} onChange={setGlobalSearch} label={<span className="text-xs">{t('Global search (ignore locations)')}</span>} />
               </div>
             </div>
           </div>
           <div>
-            <Label>Minimum opportunity fit: {minFit}</Label>
+            <Label>{t('Minimum opportunity fit: {n}', { n: minFit })}</Label>
             <input type="range" min={30} max={90} step={5} value={minFit} onChange={(e) => setMinFit(Number(e.target.value))} className="w-full accent-accent" />
           </div>
           <div className="flex justify-end">
             <Button size="lg" isLoading={starting} disabled={running || selected.length === 0} onClick={start} leftIcon={<Compass className="w-4 h-4" />}>
-              {running ? 'Discovery running…' : 'Run discovery'}
+              {running ? t('Discovery running…') : t('Run discovery')}
             </Button>
           </div>
         </Card>
 
         <Card className="space-y-4">
-          <h2 className="text-sm font-semibold">Sources</h2>
+          <h2 className="text-sm font-semibold">{t('Sources')}</h2>
           {Object.entries(byCategory).map(([cat, list]) => (
             <div key={cat}>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">{cat}</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">{t(cat)}</div>
               {list.map((s) => (
                 <label key={s.id} className={clsx('flex items-start gap-2 py-1.5 text-sm', !s.available && 'opacity-60')}>
                   <input
@@ -187,7 +212,7 @@ export const DiscoverPage: React.FC = () => {
                     {s.name}
                     {!s.available && (
                       <span className="block text-[11px] text-ink">
-                        <Lock className="w-3 h-3 inline -mt-0.5" /> Needs {s.requires} on the server
+                        <Lock className="w-3 h-3 inline -mt-0.5" /> {t('Needs {key} on the server', { key: s.requires ?? '' })}
                       </span>
                     )}
                   </span>
@@ -199,9 +224,8 @@ export const DiscoverPage: React.FC = () => {
             <Toggle
               checked={!!tenant?.continuousDiscovery}
               onChange={toggleContinuous}
-              disabled={!continuousAllowed}
-              label={<span className="text-sm">Continuous discovery</span>}
-              description={continuousAllowed ? 'Re-scan automatically every few hours.' : 'Growth plan and above.'}
+              label={<span className="text-sm">{t('Continuous discovery')}</span>}
+              description={scheduleText}
             />
           </div>
         </Card>
@@ -221,23 +245,27 @@ export const DiscoverPage: React.FC = () => {
               <div>
                 <div className="text-sm font-semibold">
                   {running
-                    ? 'Searching public sources and qualifying posts with AI…'
+                    ? t('Searching public sources and qualifying posts with AI…')
                     : active.status === 'completed'
-                    ? `${active.leadsCreated} new opportunities found`
-                    : 'Discovery failed'}
+                    ? t('{n} new opportunities found', { n: active.leadsCreated })
+                    : t('Discovery failed')}
                 </div>
                 <div className="text-xs text-text-secondary">
-                  {active.recordsScanned} posts scanned · {active.relevantFound} relevant · {active.duplicatesSkipped} already known
-                  {active.sourceStats._recency?.dropped ? ` · ${active.sourceStats._recency.dropped} too old or undated` : ''}
-                  {active.sourceStats._targeting?.dropped ? ` · ${active.sourceStats._targeting.dropped} outside your target industries or locations` : ''}
-                  {active.criteria.queries?.length ? ` · queries: ${active.criteria.queries.join(', ')}` : ''}
+                  {t('{scanned} posts scanned · {relevant} relevant · {known} already known', {
+                    scanned: active.recordsScanned,
+                    relevant: active.relevantFound,
+                    known: active.duplicatesSkipped
+                  })}
+                  {active.sourceStats._recency?.dropped ? ` · ${t('{n} too old or undated', { n: active.sourceStats._recency.dropped })}` : ''}
+                  {active.sourceStats._targeting?.dropped ? ` · ${t('{n} outside your target industries or locations', { n: active.sourceStats._targeting.dropped })}` : ''}
+                  {active.criteria.queries?.length ? ` · ${t('queries: {list}', { list: active.criteria.queries.join(', ') })}` : ''}
                 </div>
                 {active.error && <div className="text-xs text-rose-700 mt-1">{active.error}</div>}
               </div>
             </div>
             {active.status === 'completed' && active.leadsCreated > 0 && (
               <Link to={`/leads?runId=${active.id}`}>
-                <Button>View new leads</Button>
+                <Button>{t('View new leads')}</Button>
               </Link>
             )}
           </div>
@@ -247,7 +275,7 @@ export const DiscoverPage: React.FC = () => {
                 .filter(([id]) => !id.startsWith('_'))
                 .map(([id, s]) => (
                   <span key={id} className={clsx('text-xs px-2.5 py-1 rounded-full border', s.errors.length ? 'border-rose-200 bg-coral-tint text-rose-700' : 'border-border-hairline bg-canvas')} title={s.errors.join('\n')}>
-                    {sources.find((x) => x.id === id)?.name || id}: {s.fetched} posts{s.errors.length ? ' · error' : ''}
+                    {sources.find((x) => x.id === id)?.name || id}: {t('{n} posts', { n: s.fetched })}{s.errors.length ? ` · ${t('error')}` : ''}
                   </span>
                 ))}
             </div>
@@ -258,20 +286,20 @@ export const DiscoverPage: React.FC = () => {
       <Card padding="none">
         <div className="px-5 py-4 border-b border-border-hairline flex items-center gap-2">
           <Globe2 className="w-4 h-4 text-text-muted" />
-          <h2 className="text-sm font-semibold">Discovery history</h2>
+          <h2 className="text-sm font-semibold">{t('Discovery history')}</h2>
         </div>
         {runs.length === 0 ? (
-          <p className="p-8 text-center text-sm text-text-muted">Your discovery runs will appear here.</p>
+          <p className="p-8 text-center text-sm text-text-muted">{t('Your discovery runs will appear here.')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-text-muted">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">Started</th>
-                  <th className="px-3 py-2.5 font-medium">Trigger</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Scanned</th>
-                  <th className="px-3 py-2.5 font-medium text-right">New leads</th>
+                  <th className="px-5 py-2.5 font-medium">{t('Started')}</th>
+                  <th className="px-3 py-2.5 font-medium">{t('Trigger')}</th>
+                  <th className="px-3 py-2.5 font-medium">{t('Status')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Scanned')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('New leads')}</th>
                   <th className="px-5 py-2.5" />
                 </tr>
               </thead>
@@ -279,16 +307,16 @@ export const DiscoverPage: React.FC = () => {
                 {runs.map((r) => (
                   <tr key={r.id}>
                     <td className="px-5 py-2.5 whitespace-nowrap">{fmtDateTime(r.startedAt)}</td>
-                    <td className="px-3 py-2.5 capitalize">{r.trigger}</td>
+                    <td className="px-3 py-2.5 capitalize">{t(RUN_TRIGGER_LABELS[r.trigger] ?? r.trigger)}</td>
                     <td className="px-3 py-2.5">
-                      <StatusBadge status={r.status === 'running' ? 'running_run' : r.status} label={r.status} />
+                      <StatusBadge status={r.status === 'running' ? 'running_run' : r.status} label={t(RUN_STATUS_LABELS[r.status] ?? r.status)} />
                     </td>
                     <td className="px-3 py-2.5 text-right num-mono">{r.recordsScanned}</td>
                     <td className="px-3 py-2.5 text-right num-mono font-semibold">{r.leadsCreated}</td>
                     <td className="px-5 py-2.5 text-right">
                       {r.leadsCreated > 0 && (
                         <Link to={`/leads?runId=${r.id}`} className="text-accent text-xs inline-flex items-center gap-1 hover:underline">
-                          Leads <ExternalLink className="w-3 h-3" />
+                          {t('Leads')} <ExternalLink className="w-3 h-3" />
                         </Link>
                       )}
                     </td>

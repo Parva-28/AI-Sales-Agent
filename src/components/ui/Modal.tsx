@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { clsx } from 'clsx';
+import { useI18n } from '../../lib/i18n';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'max-w-2xl',
   footer
 }) => {
+  const { t } = useI18n();
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -50,7 +52,7 @@ export const Modal: React.FC<ModalProps> = ({
           <button
             onClick={onClose}
             className="p-1.5 text-text-muted hover:text-ink hover:bg-surface border border-transparent hover:border-ink transition-colors focus-ring cursor-pointer"
-            aria-label="Close modal"
+            aria-label={t('Close modal')}
           >
             <X className="w-5 h-5" />
           </button>

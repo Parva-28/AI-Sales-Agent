@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useI18n } from '../../lib/i18n';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ErrorBanner } from '../ui/Common';
@@ -20,16 +21,18 @@ interface ActiveSession {
   ip: string;
 }
 
+type Translate = ReturnType<typeof useI18n>['t'];
+
 /** "Chrome on Windows" from a user-agent string, or an honest fallback. */
-function describeDevice(userAgent: string): string {
-  if (!userAgent) return 'Unknown device';
+function describeDevice(userAgent: string, t: Translate): string {
+  if (!userAgent) return t('Unknown device');
   const browser =
     /Edg\//.test(userAgent) ? 'Edge'
     : /OPR\//.test(userAgent) ? 'Opera'
     : /Chrome\//.test(userAgent) ? 'Chrome'
     : /Safari\//.test(userAgent) ? 'Safari'
     : /Firefox\//.test(userAgent) ? 'Firefox'
-    : 'Browser';
+    : t('Browser');
   const platform =
     /Android/.test(userAgent) ? 'Android'
     : /iPhone|iPad/.test(userAgent) ? 'iOS'
@@ -37,7 +40,7 @@ function describeDevice(userAgent: string): string {
     : /Mac OS X/.test(userAgent) ? 'macOS'
     : /Linux/.test(userAgent) ? 'Linux'
     : '';
-  return platform ? `${browser} on ${platform}` : browser;
+  return platform ? t('{browser} on {platform}', { browser, platform }) : browser;
 }
 
 function when(iso: string): string {
@@ -48,6 +51,7 @@ function when(iso: string): string {
 
 export const ActiveSessions: React.FC = () => {
   const { logout } = useAuth();
+  const { t } = useI18n();
   const [sessions, setSessions] = useState<ActiveSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,37 +106,37 @@ export const ActiveSessions: React.FC = () => {
     <Card className="max-w-xl space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-text-primary">Signed-in devices</h3>
+          <h3 className="text-sm font-semibold text-text-primary">{t('Signed-in devices')}</h3>
           <p className="text-xs text-text-muted mt-1">
-            Signing a device out takes effect immediately. Changing your password also signs out every other device.
+            {t('Signing a device out takes effect immediately. Changing your password also signs out every other device.')}
           </p>
         </div>
         {others > 0 && (
           <Button variant="secondary" onClick={endOthers} disabled={busy !== null}>
-            {busy === 'others' ? 'Signing out…' : `Sign out ${others} other${others > 1 ? 's' : ''}`}
+            {busy === 'others' ? t('Signing out…') : t(others > 1 ? 'Sign out {n} others' : 'Sign out {n} other', { n: others })}
           </Button>
         )}
       </div>
       <ErrorBanner message={error} />
       {sessions === null ? (
-        <p className="text-sm text-text-muted">Loading…</p>
+        <p className="text-sm text-text-muted">{t('Loading…')}</p>
       ) : sessions.length === 0 ? (
-        <p className="text-sm text-text-muted">No active sessions.</p>
+        <p className="text-sm text-text-muted">{t('No active sessions.')}</p>
       ) : (
         <ul className="divide-y divide-border-hairline">
           {sessions.map((session) => (
             <li key={session.id} className="py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm text-text-primary truncate">
-                  {describeDevice(session.userAgent)}
-                  {session.current && <span className="ml-2 text-xs text-success">This device</span>}
+                  {describeDevice(session.userAgent, t)}
+                  {session.current && <span className="ml-2 text-xs text-success">{t('This device')}</span>}
                 </p>
                 <p className="text-xs text-text-muted truncate">
-                  {session.ip ? `${session.ip} · ` : ''}last used {when(session.lastUsedAt)}
+                  {session.ip ? `${session.ip} · ` : ''}{t('last used {when}', { when: when(session.lastUsedAt) })}
                 </p>
               </div>
               <Button variant="secondary" onClick={() => endOne(session)} disabled={busy !== null}>
-                {busy === session.id ? 'Signing out…' : session.current ? 'Sign out' : 'Sign out device'}
+                {busy === session.id ? t('Signing out…') : session.current ? t('common.signOut') : t('Sign out device')}
               </Button>
             </li>
           ))}

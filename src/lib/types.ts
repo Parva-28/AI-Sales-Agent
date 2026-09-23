@@ -190,6 +190,17 @@ export interface SourceInfo {
   requires: string | null;
 }
 
+/** GET /discovery/schedule — journey step 8, when discovery re-scans on its own. */
+export interface DiscoverySchedule {
+  enabled: boolean;
+  intervalHours: number;
+  pausedReason: string | null;
+  lastRunAt: string | null;
+  lastTrigger: string | null;
+  running: boolean;
+  nextRunAt: string | null;
+}
+
 export interface DiscoveryRun {
   id: string;
   trigger: 'manual' | 'scheduled';
@@ -356,6 +367,7 @@ export interface Plan {
   voiceMinutes: number;
   seats: number;
   continuousDiscovery: boolean;
+  discoveryIntervalHours: number;
   ownTelephony: boolean;
   features: string[];
 }
