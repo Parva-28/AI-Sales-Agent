@@ -2,6 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Badge } from './Badge';
+import { AgentAvatar } from './AgentAvatar';
 import { useI18n } from '../../lib/i18n';
 
 export const Spinner: React.FC<{ className?: string }> = ({ className }) => (
@@ -11,8 +12,8 @@ export const Spinner: React.FC<{ className?: string }> = ({ className }) => (
 export const FullPageSpinner: React.FC = () => {
   const { t } = useI18n();
   return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
-      <Spinner className="w-7 h-7" />
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4">
+      <AgentAvatar className="w-16 h-16" />
       <span className="term-label text-text-muted">{t('Loading module…')}</span>
     </div>
   );

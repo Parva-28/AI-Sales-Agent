@@ -90,7 +90,10 @@ export const DashboardPage: React.FC = () => {
       {remaining > 0 && (
         <Card>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold">{t('Get set up')}</h2>
+            <div className="flex items-center gap-2.5">
+              <AgentAvatar className="w-8 h-8" />
+              <h2 className="text-sm font-semibold">{t('Get set up')}</h2>
+            </div>
             <span className="text-xs text-text-muted">
               {t('{done}/{total} done', { done: checklist.length - remaining, total: checklist.length })}
             </span>

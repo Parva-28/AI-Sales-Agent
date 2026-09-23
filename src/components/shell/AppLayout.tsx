@@ -298,6 +298,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
           </span>
           <span className="block term-label text-surface-dim mt-1 leading-relaxed">
             {t(admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON')}
+          </span>
         </span>
       </Link>
 
