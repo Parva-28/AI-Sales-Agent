@@ -196,7 +196,7 @@ export interface DiscoveryRun {
   status: 'running' | 'completed' | 'failed';
   criteria: { keywords?: string[]; industries?: string[]; locations?: string[]; minFit?: number; queries?: string[] };
   sources: string[];
-  sourceStats: Record<string, { fetched: number; errors: string[] }>;
+  sourceStats: Record<string, { fetched: number; errors: string[]; dropped?: number }>;
   recordsScanned: number;
   relevantFound: number;
   leadsCreated: number;

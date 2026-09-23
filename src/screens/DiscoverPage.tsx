@@ -228,6 +228,7 @@ export const DiscoverPage: React.FC = () => {
                 </div>
                 <div className="text-xs text-text-secondary">
                   {active.recordsScanned} posts scanned · {active.relevantFound} relevant · {active.duplicatesSkipped} already known
+                  {active.sourceStats._recency?.dropped ? ` · ${active.sourceStats._recency.dropped} too old or undated` : ''}
                   {active.criteria.queries?.length ? ` · queries: ${active.criteria.queries.join(', ')}` : ''}
                 </div>
                 {active.error && <div className="text-xs text-rose-700 mt-1">{active.error}</div>}

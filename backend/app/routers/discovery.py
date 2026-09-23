@@ -16,7 +16,7 @@ from app.core.serializers import run_out
 from app.db import get_db
 from app.models.db_models import BusinessProfile, DiscoveryRun
 from app.services.connectors import SOURCES, list_sources, source_available
-from app.services.discovery import DEFAULT_SOURCES, execute_run
+from app.services.discovery import default_sources_for, execute_run
 from app.services.gemini_service import gemini_service
 
 router = APIRouter(prefix="/discovery", tags=["Discovery"])
@@ -65,7 +65,7 @@ async def run_discovery(
     if running:
         raise HTTPException(409, "A discovery run is already in progress.")
 
-    requested = [s for s in body.sources if s in SOURCES] or DEFAULT_SOURCES
+    requested = [s for s in body.sources if s in SOURCES] or default_sources_for(current.tenant.account_type)
     chosen = [s for s in requested if source_available(s)]
     if not chosen:
         raise HTTPException(400, "None of the selected sources are available.")

@@ -18,7 +18,7 @@ from app.core.locks import job_lock
 from app.db import SessionLocal
 from app.models.db_models import AuthSession, BusinessProfile, DiscoveryRun, Tenant, utcnow
 from app.services import campaign_engine, delivery, enrichment
-from app.services.discovery import DEFAULT_SOURCES, execute_run
+from app.services.discovery import default_sources_for, execute_run
 
 logger = logging.getLogger(__name__)
 scheduler = AsyncIOScheduler(timezone="UTC")
@@ -64,7 +64,7 @@ async def scheduled_discovery() -> None:
             criteria = dict(last.criteria) if last else {"minFit": 50}
             criteria.pop("queries", None)
             run = DiscoveryRun(tenant_id=tenant.id, trigger="scheduled", status="running", criteria=criteria,
-                               sources=(last.sources if last else DEFAULT_SOURCES))
+                               sources=(last.sources if last else default_sources_for(tenant.account_type)))
             db.add(run)
             await db.flush()
             run_ids.append(run.id)
