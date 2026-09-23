@@ -17,7 +17,7 @@ import test_billing_campaign_safety as fixtures
 
 from app.config import settings
 from app.models.db_models import Call, DoNotCall, Lead, utcnow
-from app.services.call_analysis import planned_retry_at, schedule_call_retry
+from app.services.call_analysis import _update_enrolment, planned_retry_at, schedule_call_retry
 from app.services.campaign_engine import _place_due_retries, handle_status
 from app.services.timezones import next_time_within_window
 
@@ -117,6 +117,26 @@ class StandaloneRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(local.hour, 18)
         self.assertLess(local.weekday(), 5)
 
+    async def test_a_callback_without_an_enrolment_is_written_onto_the_call(self):
+        """A "Call now" has no enrolment, so the callback has to live on the call itself."""
+        lead = await self.lead()
+        when = utcnow() + timedelta(days=1)
+        call = await self.a_call(lead=lead, agent_outcome="callback", callback_requested_at=when)
+        call.status = "completed"
+        call.transcript = [{"speaker": "prospect", "text": "Call me tomorrow."}]
+        await _update_enrolment(self.db, call, lead, True)
+        self.assertEqual(call.next_retry_at, when, "the promised time is when the call must go out")
+        self.assertEqual(lead.status, "callback")
+
+    async def test_a_cancelled_call_does_not_resurrect_through_a_callback(self):
+        lead = await self.lead()
+        call = await self.a_call(lead=lead, agent_outcome="callback",
+                                 callback_requested_at=utcnow() + timedelta(days=1), retry_cancelled=True)
+        call.status = "completed"
+        call.transcript = [{"speaker": "prospect", "text": "Call me tomorrow."}]
+        await _update_enrolment(self.db, call, lead, True)
+        self.assertIsNone(call.next_retry_at, "cancelling the retry cancels the callback with it")
+
     async def test_planned_retry_time_is_known_before_the_call_ends(self):
         """The voicemail names the next attempt, so the time must exist while still on the call."""
         call = await self.a_call()
@@ -168,6 +188,37 @@ class RetryGuardTests(unittest.IsolatedAsyncioTestCase):
         await self.due_call(lead)
         dialer = await self.run_tick()
         self.assertEqual(dialer.await_count, 0)
+
+    async def spoke_and_asked_for_a_callback(self, lead: Lead) -> Call:
+        call = await self.due_call(lead)
+        call.status, call.agent_outcome = "completed", "callback"
+        call.callback_requested_at = call.next_retry_at
+        call.transcript = [{"speaker": "prospect", "text": "Can you call me back on Tuesday?"}]
+        await self.db.flush()
+        return call
+
+    async def test_a_callback_the_prospect_asked_for_is_actually_placed(self):
+        """The agent promises a time on the call; something has to honour it."""
+        lead = await self.lead()
+        lead.status = "callback"
+        await self.spoke_and_asked_for_a_callback(lead)
+        dialer = await self.run_tick()
+        self.assertEqual(dialer.await_count, 1, "a callback promised to a person must be dialled")
+
+    async def test_a_callback_nobody_actually_asked_for_is_not_placed(self):
+        """Status alone is not evidence: the prospect must have spoken and asked."""
+        lead = await self.lead()
+        lead.status = "callback"
+        await self.due_call(lead)
+        dialer = await self.run_tick()
+        self.assertEqual(dialer.await_count, 0, "an unsubstantiated callback must never be dialled")
+
+    async def test_declining_still_outranks_a_callback_marker(self):
+        lead = await self.lead()
+        lead.status = "not_interested"
+        await self.spoke_and_asked_for_a_callback(lead)
+        dialer = await self.run_tick()
+        self.assertEqual(dialer.await_count, 0, "someone who said no is never called again")
 
     async def test_a_retry_that_is_not_due_yet_is_left_alone(self):
         lead = await self.lead()

@@ -46,24 +46,33 @@ def _spawn(coro) -> None:
     task.add_done_callback(_background.discard)
 
 
-async def response_blocks_call(db: AsyncSession, lead: Lead, cl: Optional[CampaignLead] = None) -> bool:
+async def response_blocks_call(db: AsyncSession, lead: Lead, cl: Optional[CampaignLead] = None,
+                               requesting_call: Optional[Call] = None) -> bool:
     """A response ends routine outreach, even if AI analysis failed or status was edited.
 
-    Only the enrolment with the latest explicit callback request may call again.
-    Browser practice calls do not count as contact with the real prospect.
+    Only the record holding the latest explicit callback request may call again: the
+    enrolment inside a campaign, or `requesting_call` for a one-off "Call now", which has
+    no enrolment to carry it. Browser practice calls are not contact with the real prospect.
     """
-    requested_callback = bool(cl and cl.status == "callback_scheduled" and cl.callback_at)
+    from_enrolment = bool(cl and cl.status == "callback_scheduled" and cl.callback_at)
+    from_call = bool(not cl and requesting_call and requesting_call.agent_outcome == "callback"
+                     and requesting_call.callback_requested_at)
+    requested_callback = from_enrolment or from_call
     if lead.status in BLOCKED_LEAD_STATUSES and not (lead.status == "callback" and requested_callback):
         return True
     calls = (await db.execute(select(Call).where(
         Call.tenant_id == lead.tenant_id, Call.lead_id == lead.id, Call.channel == "phone",
     ).order_by(Call.created_at.desc()))).scalars().all()
-    latest_response = next((call for call in calls if prospect_spoke(call)), None)
+    latest_response = next((c for c in calls if prospect_spoke(c)), None)
     if not latest_response:
         return requested_callback  # Never dial an unsubstantiated callback.
-    return not (requested_callback and cl.last_call_id == latest_response.id
-                and latest_response.agent_outcome == "callback"
-                and latest_response.callback_requested_at == cl.callback_at)
+    if cl:
+        return not (from_enrolment and cl.last_call_id == latest_response.id
+                    and latest_response.agent_outcome == "callback"
+                    and latest_response.callback_requested_at == cl.callback_at)
+    # The call asking for the callback must be the one the prospect actually spoke on,
+    # so an older request cannot reopen a conversation that has since moved on.
+    return not (from_call and requesting_call.id == latest_response.id)
 
 
 async def enroll_leads(db: AsyncSession, campaign: Campaign, lead_ids: list[str]) -> dict:
@@ -300,7 +309,7 @@ async def _place_due_retries(db: AsyncSession, now: datetime) -> None:
         tenant = await db.get(Tenant, previous.tenant_id)
         if not lead or not tenant or not lead.phone or tenant.status != "active":
             continue
-        if await response_blocks_call(db, lead):
+        if await response_blocks_call(db, lead, requesting_call=previous):
             continue
         dnc = {phone_digits(x) for x in (await db.execute(
             select(DoNotCall.phone).where(DoNotCall.tenant_id == tenant.id))).scalars()}
