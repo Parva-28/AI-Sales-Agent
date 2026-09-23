@@ -230,6 +230,7 @@ export interface Campaign {
   nextRunAt: string | null;
   runCount: number;
   autoEnrollMinFit: number;
+  targetRegions: string[];
   createdAt: string;
   stats: Record<string, number>;
 }

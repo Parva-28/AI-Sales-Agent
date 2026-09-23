@@ -267,6 +267,9 @@ class Campaign(Base):
     run_count: Mapped[int] = mapped_column(Integer, default=0)
     # For leads_and_calling: auto-enroll newly discovered leads above this fit score
     auto_enroll_min_fit: Mapped[int] = mapped_column(Integer, default=75)
+    # Regions this campaign calls into, e.g. ["Gujarat", "Maharashtra"]. Empty means
+    # anywhere. A lead known to be elsewhere is not enrolled; an unknown one is.
+    target_regions: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_by: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)

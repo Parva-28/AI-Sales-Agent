@@ -25,6 +25,9 @@ class LeadFilters(BaseModel):
     hot: bool = False
     hasPhone: bool = False
     runId: str = Field(default="", max_length=40)
+    location: str = Field(default="", max_length=100)
+    industry: str = Field(default="", max_length=100)
+    withinDays: int = Field(default=0, ge=0, le=365)
     sort: Literal["fit", "newest", "interest", "posted"] = "fit"
 
     @field_validator("status")

@@ -44,6 +44,7 @@ class CampaignIn(BaseModel):
     voicemailMessage: str = ""
     recurrence: str = Field(default="none", pattern="^(none|daily|weekly|monthly)$")
     autoEnrollMinFit: int = Field(default=75, ge=0, le=100)
+    targetRegions: list[str] = Field(default_factory=list)
     launch: bool = False
 
 
@@ -64,6 +65,7 @@ class CampaignPatch(BaseModel):
     voicemailMessage: Optional[str] = None
     recurrence: Optional[str] = Field(default=None, pattern="^(none|daily|weekly|monthly)$")
     autoEnrollMinFit: Optional[int] = Field(default=None, ge=0, le=100)
+    targetRegions: Optional[list[str]] = None
 
 
 PATCH_MAP = {
@@ -72,6 +74,7 @@ PATCH_MAP = {
     "windowEnd": "window_end", "respectLeadTimezone": "respect_lead_timezone", "defaultTimezone": "default_timezone",
     "maxAttempts": "max_attempts", "retryIntervalMinutes": "retry_interval_minutes", "voicemailEnabled": "voicemail_enabled",
     "voicemailMessage": "voicemail_message", "recurrence": "recurrence", "autoEnrollMinFit": "auto_enroll_min_fit",
+    "targetRegions": "target_regions",
 }
 
 
@@ -127,6 +130,7 @@ async def create_campaign(body: CampaignIn, request: Request, current: CurrentUs
         max_attempts=body.maxAttempts, retry_interval_minutes=body.retryIntervalMinutes,
         voicemail_enabled=body.voicemailEnabled, voicemail_message=body.voicemailMessage, recurrence=body.recurrence,
         auto_enroll_min_fit=body.autoEnrollMinFit, created_by=current.id,
+        target_regions=[r.strip() for r in body.targetRegions if r.strip()],
     )
     db.add(campaign)
     await db.flush()

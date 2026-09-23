@@ -27,6 +27,7 @@ from app.services.persona import qualify_intro, qualify_signals
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
 from app.services.languages import resolve_language
+from app.services.targeting import lead_on_target
 from app.services.timezones import resolve_timezone
 from app.services.web_fetch import FetchError, crawl_site, extract_contacts, normalize_url
 
@@ -451,7 +452,12 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     record_usage(db, tenant.id, "ai_request", max(1, (len(fresh_posts) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
 
     min_fit = clamp(criteria.get("minFit", 50))
-    candidates = sorted((build_lead(tenant.id, run.id, p, r) for p, r in qualified), key=lambda l: l.fit_total, reverse=True)
+    built = [build_lead(tenant.id, run.id, p, r) for p, r in qualified]
+    targeted = [lead for lead in built if lead_on_target(
+        lead, ensure_str_list(criteria.get("industries")), ensure_str_list(criteria.get("locations")))]
+    run.source_stats = {**(run.source_stats or {}),
+                        "_targeting": {"fetched": len(targeted), "dropped": len(built) - len(targeted), "errors": []}}
+    candidates = sorted(targeted, key=lambda l: l.fit_total, reverse=True)
     candidates = [l for l in candidates if l.fit_total >= min_fit]
     run.relevant_found = len(qualified)
 

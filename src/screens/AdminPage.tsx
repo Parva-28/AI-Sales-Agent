@@ -55,6 +55,7 @@ const SystemStatusPanel: React.FC = () => {
   const { database } = data;
   const missing = [
     !data.ai_configured && 'AI',
+    !data.speech_configured && 'speech',
     !data.telephony_configured && 'telephony',
     !data.payments_configured && 'payments'
   ].filter(Boolean);

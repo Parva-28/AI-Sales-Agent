@@ -109,8 +109,36 @@ export const LeadsPage: React.FC = () => {
     hot: params.get('hot') === '1',
     hasPhone: params.get('hasPhone') === '1',
     runId: params.get('runId') || '',
+    location: params.get('location') || '',
+    industry: params.get('industry') || '',
+    withinDays: Number(params.get('withinDays') || 0),
     sort: params.get('sort') || 'fit',
     page: Number(params.get('page') || 1)
+  };
+
+  const [ask, setAsk] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [askNote, setAskNote] = useState('');
+  // Smart Search: a sentence in any language becomes the same filters the controls below
+  // set, so the result is an ordinary filtered list that can be exported or saved.
+  const smartSearch = async () => {
+    if (!ask.trim()) return;
+    setAsking(true);
+    setError(null);
+    try {
+      const r = await api.post<{ filters: Record<string, string | number | boolean>; usedAI: boolean }>(
+        '/leads/smart-search', { query: ask });
+      const next = new URLSearchParams();
+      Object.entries(r.filters).forEach(([k, v]) => {
+        if (v !== '' && v !== false && v !== 0) next.set(k, v === true ? '1' : String(v));
+      });
+      setParams(next);
+      setAskNote(r.usedAI ? '' : 'Searched for the words as typed — plain-language understanding needs an AI key on the server.');
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setAsking(false);
+    }
   };
 
   const setFilter = (k: string, v: string | number | boolean) => {
@@ -126,7 +154,8 @@ export const LeadsPage: React.FC = () => {
     api
       .get<Paginated<Lead>>('/leads', {
         q: filters.q, status: filters.status, origin: filters.origin, source: filters.source, oppType: filters.oppType, minFit: filters.minFit,
-        hot: filters.hot, hasPhone: filters.hasPhone, runId: filters.runId, sort: filters.sort, page: filters.page, pageSize: PAGE_SIZE
+        hot: filters.hot, hasPhone: filters.hasPhone, runId: filters.runId, location: filters.location,
+        industry: filters.industry, withinDays: filters.withinDays, sort: filters.sort, page: filters.page, pageSize: PAGE_SIZE
       })
       .then(setData)
       .catch((e) => setError(errorText(e)));
@@ -201,6 +230,40 @@ export const LeadsPage: React.FC = () => {
         Object.entries(saved).forEach(([key, value]) => { if (value !== '' && value !== false && value !== 0) next.set(key, value === true ? '1' : String(value)); });
         setParams(next);
       }} />
+
+      <Card padding="sm" className="space-y-2">
+        <Label htmlFor="smart-search">Smart Search — ask in plain words, in English, हिन्दी or ગુજરાતી</Label>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <Input
+            id="smart-search"
+            value={ask}
+            onChange={(e) => setAsk(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && smartSearch()}
+            placeholder="e.g. Gujarat companies needing SharePoint, posted this month, that I can call"
+          />
+          <Button isLoading={asking} disabled={!ask.trim()} onClick={smartSearch}>Search</Button>
+        </div>
+        {askNote && <p className="text-xs text-text-secondary">{askNote}</p>}
+        {(filters.location || filters.industry || filters.withinDays > 0) && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {([
+              ['location', filters.location && `Location: ${filters.location}`],
+              ['industry', filters.industry && `Industry: ${filters.industry}`],
+              ['withinDays', filters.withinDays > 0 && `Posted in the last ${filters.withinDays} days`]
+            ] as [string, string | false][]).filter(([, label]) => label).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key, '')}
+                className="text-xs px-2.5 py-1 border border-border-hairline bg-accent-tint"
+                aria-label={`Remove filter ${label}`}
+              >
+                {label} ×
+              </button>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <Card padding="sm" className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2 items-end">
         <div className="col-span-2">

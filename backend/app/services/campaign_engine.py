@@ -27,6 +27,7 @@ from app.services import call_opening
 from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
                                         schedule_retry)
 from app.services.phones import phone_digits
+from app.services.targeting import location_matches
 from app.services.telephony import TelephonyError, place_call, telephony_status
 from app.services.timezones import next_monthly_run, valid_tz, within_window
 
@@ -84,6 +85,9 @@ async def enroll_leads(db: AsyncSession, campaign: Campaign, lead_ids: list[str]
             continue
         if not lead.phone:
             skipped.append({"leadId": lead.id, "reason": "No phone number"})
+            continue
+        if not location_matches(lead.location, lead.country, campaign.target_regions or []):
+            skipped.append({"leadId": lead.id, "reason": "Outside this campaign's target regions"})
             continue
         if await response_blocks_call(db, lead):
             skipped.append({"leadId": lead.id, "reason": "Already responded or opted out; follow up personally"})

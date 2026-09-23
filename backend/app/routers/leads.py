@@ -8,7 +8,7 @@ import io
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -29,6 +29,7 @@ from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
 from app.services.languages import resolve_language
+from app.services.targeting import places_for
 from app.services import market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import normalize_phone, phone_digits
@@ -73,8 +74,18 @@ async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lea
     return lead
 
 
-def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id, opp_type=None):
+def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id, opp_type=None,
+                   location=None, industry=None, within_days=None):
     conds = [Lead.tenant_id == tenant_id]
+    if location:
+        # The same place knowledge discovery uses, so "Gujarat" finds a lead in Surat.
+        places = places_for(location)
+        conds.append(or_(*(or_(func.lower(func.coalesce(Lead.location, "")).like(f"%{p}%"),
+                               func.lower(func.coalesce(Lead.country, "")).like(f"%{p}%")) for p in places)))
+    if industry:
+        conds.append(func.lower(func.coalesce(Lead.company_industry, "")).like(f"%{industry.lower().strip()}%"))
+    if within_days:
+        conds.append(Lead.source_posted_at >= utcnow() - timedelta(days=int(within_days)))
     if q:
         like = f"%{q.lower()}%"
         conds.append(or_(
@@ -127,6 +138,9 @@ async def list_leads(
     hasPhone: bool = False,
     runId: Optional[str] = None,
     oppType: Optional[str] = None,
+    location: Optional[str] = None,
+    industry: Optional[str] = None,
+    withinDays: Optional[int] = Query(None, ge=1, le=365),
     sort: str = "fit",
     page: int = Query(1, ge=1),
     pageSize: int = Query(50, ge=1, le=200),
@@ -134,15 +148,68 @@ async def list_leads(
     db: AsyncSession = Depends(get_db),
 ):
     base = _apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot, hasPhone, runId,
-                          oppType)
+                          oppType, location, industry, withinDays)
     total = (await db.execute(_apply_filters(select(func.count(Lead.id)), current.tenant_id, q, status, origin,
-                                             minFit, source, hot, hasPhone, runId, oppType))).scalar_one()
+                                             minFit, source, hot, hasPhone, runId, oppType,
+                                             location, industry, withinDays))).scalar_one()
     rows = (await db.execute(base.order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc())
                              .offset((page - 1) * pageSize).limit(pageSize))).scalars().all()
     platforms = (await db.execute(select(Lead.source_platform).where(Lead.tenant_id == current.tenant_id)
                                   .distinct())).scalars().all()
     return {"items": [lead_out(l) for l in rows], "total": total, "page": page, "pageSize": pageSize,
             "platforms": sorted(p for p in platforms if p)}
+
+
+class SmartSearch(BaseModel):
+    query: str
+
+
+def _clean_search_filters(raw: dict[str, Any]) -> dict[str, Any]:
+    """Keep only filters the lead list understands, with values it accepts.
+
+    The model's job is to translate a sentence into these, not to invent new ones,
+    so anything unknown or out of range is dropped rather than trusted.
+    """
+    out: dict[str, Any] = {}
+    for key in ("q", "location", "industry"):
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            out[key] = value.strip()[:100]
+    for key, lo, hi in (("withinDays", 1, 365), ("minFit", 1, 100)):
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and lo <= value <= hi:
+            out[key] = int(value)
+    for key in ("hot", "hasPhone"):
+        if raw.get(key) is True:
+            out[key] = True
+    if raw.get("status") in LEAD_STATUSES:
+        out["status"] = raw["status"]
+    if raw.get("oppType") in OPPORTUNITY_TYPES:
+        out["oppType"] = raw["oppType"]
+    if raw.get("sort") in SORTS:
+        out["sort"] = raw["sort"]
+    return out
+
+
+@router.post("/smart-search")
+async def smart_search(body: SmartSearch, current: CurrentUser = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)):
+    """A plain-language request, in any language, turned into the lead list's filters."""
+    query = body.query.strip()[:500]
+    if not query:
+        raise HTTPException(400, "Type what you are looking for.")
+    if not gemini_service.is_configured():
+        return {"filters": {"q": query}, "usedAI": False}
+    try:
+        prompt = gemini_service.load_prompt("smart_search_prompt.txt").format(
+            query=query, today=utcnow().strftime("%A %d %B %Y"))
+        filters = _clean_search_filters(await gemini_service.generate_object(prompt) or {})
+    except Exception:
+        logger.exception("Smart search could not be interpreted")
+        return {"filters": {"q": query}, "usedAI": False}
+    record_usage(db, current.tenant_id, "ai_request", 1)
+    await db.commit()
+    return {"filters": filters or {"q": query}, "usedAI": bool(filters)}
 
 
 @router.get("/export.{format}")
@@ -158,11 +225,14 @@ async def export_leads(
     runId: Optional[str] = None,
     sort: str = "fit",
     oppType: Optional[str] = None,
+    location: Optional[str] = None,
+    industry: Optional[str] = None,
+    withinDays: Optional[int] = Query(None, ge=1, le=365),
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (await db.execute(_apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot,
-                                            hasPhone, runId, oppType).order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc()))).scalars().all()
+                                            hasPhone, runId, oppType, location, industry, withinDays).order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc()))).scalars().all()
     header = ["id", "status", "fit_total", "fit_label", "interest_score", "hot", "prospect_name", "title", "company_name",
               "company_website", "company_industry", "company_size", "email", "phone", "linkedin_url", "location",
               "country", "timezone", "source_platform", "source_url", "source_posted_at", "requirement_title",

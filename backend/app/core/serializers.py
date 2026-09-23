@@ -164,6 +164,7 @@ def campaign_out(c: Campaign, stats: Optional[dict[str, int]] = None) -> dict[st
         "nextRunAt": iso(c.next_run_at),
         "runCount": c.run_count,
         "autoEnrollMinFit": c.auto_enroll_min_fit,
+        "targetRegions": c.target_regions or [],
         "createdAt": iso(c.created_at),
         "stats": stats or {},
     }
