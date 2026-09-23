@@ -8,12 +8,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.activity import audit, notify
-from app.core.security import CurrentUser, client_ip, require_platform_admin
-from app.core.serializers import audit_out, fraud_out, profile_out, tenant_out
+from app.core.security import CurrentUser, client_ip, require_platform_admin, revoke_user_sessions
+from app.core.serializers import audit_out, fraud_out, profile_out, tenant_out, user_out
 from app.db import get_db
 from app.models.db_models import (AuditLog, BusinessProfile, Call, Campaign, CampaignLead, FraudFlag, Lead, Tenant,
                                   UsageRecord, User, utcnow)
@@ -215,3 +216,181 @@ async def resolve_flag(flag_id: str, request: Request, current: CurrentUser = De
           target_type="fraud_flag", target_id=f.id, ip=client_ip(request))
     await db.commit()
     return fraud_out(f)
+
+
+# ───────────────────────── Users, lead quality, voice agents, settings ─────────────────────────
+# The brief's Admin section asks to manage users, AI voice agents, leads and platform
+# settings, and to monitor lead quality and user activity. These are those views.
+
+@router.get("/users")
+async def list_users(q: Optional[str] = None, limit: int = Query(200, le=1000),
+                     _: CurrentUser = Depends(require_platform_admin), db: AsyncSession = Depends(get_db)):
+    query = select(User, Tenant.name).join(Tenant, Tenant.id == User.tenant_id)
+    if q:
+        like = f"%{q.lower()}%"
+        query = query.where(or_(func.lower(User.email).like(like), func.lower(User.name).like(like)))
+    rows = (await db.execute(query.order_by(User.created_at.desc()).limit(limit))).all()
+    return [{**user_out(u), "tenantName": tenant_name} for u, tenant_name in rows]
+
+
+class UserPatch(BaseModel):
+    isActive: bool
+
+
+@router.patch("/users/{user_id}")
+async def set_user_active(user_id: str, body: UserPatch, request: Request,
+                          current: CurrentUser = Depends(require_platform_admin), db: AsyncSession = Depends(get_db)):
+    """Suspend or restore one person's access. Login and every token check already refuse
+    an inactive user, and suspending also ends their open sessions, so it takes effect now."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    if user.id == current.user.id or user.role == "platform_admin":
+        raise HTTPException(400, "Platform administrators cannot be suspended from here.")
+    user.is_active = body.isActive
+    ended = 0 if body.isActive else await revoke_user_sessions(db, user.id, "suspended by a platform administrator")
+    audit(db, "admin.user_activated" if body.isActive else "admin.user_suspended", tenant_id=user.tenant_id,
+          actor_user_id=current.id, actor_email=current.user.email, target_type="user", target_id=user.id,
+          detail={"sessionsEnded": ended}, ip=client_ip(request))
+    await db.commit()
+    return user_out(user)
+
+
+def _share(part: int, whole: int) -> int:
+    return round(100 * part / whole) if whole else 0
+
+
+@router.get("/lead-quality")
+async def lead_quality(_: CurrentUser = Depends(require_platform_admin), db: AsyncSession = Depends(get_db)):
+    """Whether discovery is producing leads anyone can use, per source and per workspace.
+
+    Each group carries plain-language flags when something is wrong: scores too low,
+    posts too old, no way to contact anyone, or one source filling everything.
+    """
+    stale_before = utcnow() - timedelta(days=30)
+    names = {t.id: t.name for t in (await db.execute(select(Tenant))).scalars()}
+    rows = (await db.execute(select(Lead.tenant_id, Lead.source_platform, Lead.origin, Lead.fit_total, Lead.phone,
+                                    Lead.email, Lead.source_posted_at, Lead.status))).all()
+
+    def summarise(group: list) -> dict:
+        total = len(group)
+        discovered = [r for r in group if r.origin == "discovered"]
+        dated = [r for r in discovered if r.source_posted_at]
+        stale = sum(1 for r in dated if r.source_posted_at < stale_before)
+        contactable = sum(1 for r in group if r.phone or r.email)
+        return {"leads": total, "avgFit": round(sum(r.fit_total for r in group) / total) if total else 0,
+                "contactablePct": _share(contactable, total), "stalePct": _share(stale, len(dated)),
+                "undatedPct": _share(len(discovered) - len(dated), len(discovered)),
+                "interested": sum(1 for r in group if r.status in ("interested", "handed_off"))}
+
+    def flags(s: dict) -> list[str]:
+        out = []
+        if s["leads"] >= 5 and s["avgFit"] < 40:
+            out.append("low fit scores")
+        if s["stalePct"] > 50:
+            out.append("mostly older than 30 days")
+        if s["leads"] >= 5 and s["contactablePct"] < 10:
+            out.append("almost no contact details")
+        return out
+
+    by_source: dict[str, list] = {}
+    by_tenant: dict[str, list] = {}
+    for r in rows:
+        by_source.setdefault(r.source_platform or "Unknown", []).append(r)
+        by_tenant.setdefault(r.tenant_id, []).append(r)
+
+    sources = [{"source": name, **summarise(group), "flags": flags(summarise(group))}
+               for name, group in by_source.items()]
+    workspaces = []
+    for tenant_id, group in by_tenant.items():
+        s = summarise(group)
+        count, top = max((sum(1 for r in group if r.source_platform == p), p or "Unknown")
+                         for p in {r.source_platform for r in group})
+        top_pct = _share(count, len(group))
+        issues = flags(s) + ([f"{top_pct}% from one source"] if len(group) >= 10 and top_pct > 60 else [])
+        workspaces.append({"tenantId": tenant_id, "tenantName": names.get(tenant_id, tenant_id), **s,
+                           "topSource": top, "topSourcePct": top_pct, "flags": issues})
+    return {"overall": summarise(list(rows)),
+            "sources": sorted(sources, key=lambda x: x["leads"], reverse=True),
+            "workspaces": sorted(workspaces, key=lambda x: (len(x["flags"]), x["leads"]), reverse=True)}
+
+
+@router.get("/voice-agents")
+async def voice_agents(_: CurrentUser = Depends(require_platform_admin), db: AsyncSession = Depends(get_db)):
+    """Every AI calling agent on the platform — one per campaign — and how its calls went."""
+    rows = (await db.execute(select(Campaign, Tenant.name).join(Tenant, Tenant.id == Campaign.tenant_id)
+                             .order_by(Campaign.created_at.desc()))).all()
+    calls = (await db.execute(select(Call.campaign_id, Call.status, Call.duration_seconds, Call.interest_level,
+                                     Call.agent_outcome).where(Call.campaign_id.is_not(None)))).all()
+    per: dict[str, list] = {}
+    for c in calls:
+        per.setdefault(c.campaign_id, []).append(c)
+    out = []
+    for campaign, tenant_name in rows:
+        mine = per.get(campaign.id, [])
+        talked = [c for c in mine if c.status == "completed"]
+        out.append({
+            "campaignId": campaign.id, "tenantId": campaign.tenant_id, "tenantName": tenant_name,
+            "campaign": campaign.name, "agentName": campaign.agent_name, "language": campaign.language,
+            "status": campaign.status, "calls": len(mine), "connected": len(talked),
+            "connectRatePct": _share(len(talked), len(mine)),
+            "avgSeconds": round(sum(c.duration_seconds or 0 for c in talked) / len(talked)) if talked else 0,
+            "hot": sum(1 for c in mine if c.interest_level == "hot"),
+            "handoffs": sum(1 for c in mine if c.agent_outcome in ("handoff", "interested")),
+            "optOuts": sum(1 for c in mine if c.agent_outcome in ("not_interested", "do_not_call")),
+            "voicemails": sum(1 for c in mine if c.status == "voicemail"),
+        })
+    return out
+
+
+@router.post("/campaigns/{campaign_id}/pause")
+async def pause_any_campaign(campaign_id: str, request: Request, current: CurrentUser = Depends(require_platform_admin),
+                             db: AsyncSession = Depends(get_db)):
+    """Stop a workspace's agent from dialling — for a campaign calling out of hours, stuck
+    retrying, or reported by someone it rang. The workspace is told why it stopped."""
+    campaign = await db.get(Campaign, campaign_id)
+    if not campaign:
+        raise HTTPException(404, "Campaign not found")
+    if campaign.status not in ("running", "scheduled"):
+        raise HTTPException(409, "Campaign is not running.")
+    campaign.status = "paused"
+    notify(db, campaign.tenant_id, "campaign.paused_by_admin", f"Campaign '{campaign.name}' was paused",
+           "A platform administrator paused this campaign. Contact support to resume it.", f"/campaigns/{campaign.id}")
+    audit(db, "admin.campaign_paused", tenant_id=campaign.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="campaign", target_id=campaign.id, ip=client_ip(request))
+    await db.commit()
+    return {"id": campaign.id, "status": campaign.status}
+
+
+@router.get("/settings")
+async def platform_settings(_: CurrentUser = Depends(require_platform_admin)):
+    """How this deployment is configured. Read-only: these come from the environment, so a
+    change needs a redeploy rather than a form whose edits would silently not persist."""
+    from app.services.gemini_service import gemini_service
+    from app.services.voice_service import voice_service
+
+    return {
+        "trialDays": settings.trial_days,
+        "plans": [{"id": pid, **p} for pid, p in PLANS.items()],
+        "billingCurrency": settings.billing_currency,
+        "discoveryIntervalHours": settings.discovery_interval_hours,
+        "campaignTickSeconds": settings.campaign_tick_seconds,
+        "maxConcurrentCallsPerTenant": settings.max_concurrent_calls_per_tenant,
+        "callRetryMinutes": settings.call_retry_minutes,
+        "callMaxAttempts": settings.call_max_attempts,
+        "voiceReplyBudgetSeconds": settings.voice_reply_budget_seconds,
+        "callAllowlistNumbers": len(settings.platform_call_allowlist_digits),
+        "signupAlertPerIpPerDay": settings.signup_alert_per_ip_per_day,
+        "signupBlockPerIpPerDay": settings.signup_block_per_ip_per_day,
+        "platformAdmins": len(settings.platform_admin_email_list),
+        "aiProvider": settings.ai_provider,
+        "aiModel": settings.ai_model or "provider default",
+        "integrations": {
+            "ai": gemini_service.is_configured(),
+            "speech": voice_service.stt_available(),
+            "telephony": settings.twilio_configured,
+            "payments": bool(settings.stripe_secret_key),
+            "webSearch": bool(settings.tavily_api_key),
+            "reddit": bool(settings.reddit_client_id and settings.reddit_client_secret),
+        },
+    }

@@ -16,7 +16,9 @@ from app.core.entitlements import ensure_calling
 from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import call_out, campaign_lead_out, campaign_out
 from app.db import get_db
-from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, Lead
+from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, Lead, LeadSegment
+from app.routers.lead_segments import LeadFilters
+from app.routers.leads import _apply_filters
 from app.services.campaign_engine import campaign_stats, enroll_leads, launch
 from app.services.languages import LANGUAGES
 from app.services.telephony import telephony_status
@@ -45,6 +47,8 @@ class CampaignIn(BaseModel):
     recurrence: str = Field(default="none", pattern="^(none|daily|weekly|monthly)$")
     autoEnrollMinFit: int = Field(default=75, ge=0, le=100)
     targetRegions: list[str] = Field(default_factory=list)
+    # Enrol every lead a saved segment matches, alongside any picked by hand.
+    segmentId: Optional[str] = None
     launch: bool = False
 
 
@@ -134,7 +138,8 @@ async def create_campaign(body: CampaignIn, request: Request, current: CurrentUs
     )
     db.add(campaign)
     await db.flush()
-    enrolled = await enroll_leads(db, campaign, body.leadIds) if body.leadIds else {"added": 0, "skipped": []}
+    lead_ids = list(dict.fromkeys(body.leadIds + await _segment_lead_ids(db, current, body.segmentId)))
+    enrolled = await enroll_leads(db, campaign, lead_ids) if lead_ids else {"added": 0, "skipped": []}
     if body.launch:
         await _launch_checks(db, current)
         await launch(db, campaign)
@@ -173,14 +178,34 @@ async def update_campaign(campaign_id: str, body: CampaignPatch, current: Curren
 
 
 class LeadIds(BaseModel):
-    leadIds: list[str]
+    leadIds: list[str] = Field(default_factory=list)
+    segmentId: Optional[str] = None
+
+
+async def _segment_lead_ids(db: AsyncSession, current: CurrentUser, segment_id: Optional[str]) -> list[str]:
+    """Every lead a saved segment currently matches — the segment's filters are the
+    campaign's targeting criteria, evaluated now rather than copied as a fixed list."""
+    if not segment_id:
+        return []
+    segment = await db.get(LeadSegment, segment_id)
+    if not segment or segment.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Segment not found")
+    f = LeadFilters(**(segment.filters or {}))
+    query = _apply_filters(select(Lead.id), current.tenant_id, f.q, f.status, f.origin, f.minFit, f.source, f.hot,
+                           f.hasPhone, f.runId, f.oppType, f.location or None, f.industry or None,
+                           f.withinDays or None)
+    return list((await db.execute(query)).scalars().all())
 
 
 @router.post("/{campaign_id}/leads")
 async def add_leads(campaign_id: str, body: LeadIds, current: CurrentUser = Depends(get_current_user),
                     db: AsyncSession = Depends(get_db)):
+    ensure_calling(current.tenant)
     c = await _get(db, current, campaign_id)
-    result = await enroll_leads(db, c, body.leadIds)
+    lead_ids = list(dict.fromkeys(body.leadIds + await _segment_lead_ids(db, current, body.segmentId)))
+    if not lead_ids:
+        raise HTTPException(400, "Choose leads or a saved segment.")
+    result = await enroll_leads(db, c, lead_ids)
     await db.commit()
     return result
 

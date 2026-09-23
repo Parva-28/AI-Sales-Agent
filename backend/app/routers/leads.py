@@ -583,7 +583,8 @@ async def rescore(lead_id: str, current: CurrentUser = Depends(get_current_user)
         if snippets:
             lead.evidence_snippets = snippets[:3]
     lead.fit_freshness = freshness_score(lead.source_posted_at)
-    lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness)
+    lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness,
+                                    current.tenant.scoring_weights)
     lead.fit_label = fit_label(lead.fit_total)
     await db.commit()
     return lead_out(lead)

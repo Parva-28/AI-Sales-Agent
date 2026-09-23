@@ -282,11 +282,11 @@ def _explicit(value: Any, text: str) -> Optional[str]:
     return v if v and v.lower() in text.lower() else None
 
 
-def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
+def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict, weights: Optional[dict] = None) -> Lead:
     source_text = f"{post.title}\n{post.text}\n{post.company or ''}\n{post.location or ''}"
     intent, icp, urgency = clamp(r.get("buying_intent")), clamp(r.get("icp_match")), clamp(r.get("urgency"))
     freshness = freshness_score(post.posted_at)
-    total = weighted_total(intent, icp, urgency, freshness)
+    total = weighted_total(intent, icp, urgency, freshness, weights)
 
     field_sources: dict[str, str] = {}
     values: dict[str, Optional[str]] = {}
@@ -452,7 +452,7 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     record_usage(db, tenant.id, "ai_request", max(1, (len(fresh_posts) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
 
     min_fit = clamp(criteria.get("minFit", 50))
-    built = [build_lead(tenant.id, run.id, p, r) for p, r in qualified]
+    built = [build_lead(tenant.id, run.id, p, r, tenant.scoring_weights) for p, r in qualified]
     targeted = [lead for lead in built if lead_on_target(
         lead, ensure_str_list(criteria.get("industries")), ensure_str_list(criteria.get("locations")))]
     run.source_stats = {**(run.source_stats or {}),
