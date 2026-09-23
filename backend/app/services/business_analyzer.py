@@ -67,6 +67,32 @@ def decide_validation(suitability: dict[str, Any]) -> tuple[str, str, float]:
     return "needs_review", reason or "The AI could not confidently validate this offering.", confidence
 
 
+def _lines(items: list[Any], render) -> str:
+    rendered = [render(item) for item in items or []]
+    return "\n".join(f"- {line}" for line in rendered if line) or "(none)"
+
+
+async def recheck_offering(profile: Any, account_type: str = "business") -> tuple[str, str, float]:
+    """Journey step 6 again, for an offering the customer edited after it was judged.
+
+    Only the offering itself is re-read — the stored description, services, value
+    propositions and the FAQ answers the voice agent will give — so an approval can
+    never outlive the thing that was approved.
+    """
+    prompt = gemini_service.load_prompt("suitability_prompt.txt").format(
+        seller_context=analysis_context(account_type),
+        company_name=profile.company_name or "(not given)",
+        description=profile.description or "(none)",
+        services=_lines(profile.services, lambda s: f"{s.get('name', '')}: {s.get('description', '')}".strip(": ")
+                        if isinstance(s, dict) else str(s)),
+        value_propositions=_lines(profile.value_propositions, str),
+        faqs=_lines(profile.faqs, lambda f: f"Q: {f.get('question', '')} A: {f.get('answer', '')}"
+                    if isinstance(f, dict) else str(f)),
+    )
+    raw = await gemini_service.generate_object(prompt)
+    return decide_validation(raw.get("suitability") or raw)
+
+
 async def gather_context(website: str, description: str, documents: list[tuple[str, str]]) -> dict[str, Any]:
     parts: list[str] = []
     crawled_pages: list[dict] = []

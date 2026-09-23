@@ -63,7 +63,7 @@ class Tenant(Base):
     # Which products the tenant subscribed to (journey step 4)
     lead_gen_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     calling_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=False)
+    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=True)  # journey step 8
     lead_quota: Mapped[int] = mapped_column(Integer, default=100)
     voice_minutes_quota: Mapped[int] = mapped_column(Integer, default=30)
     # Calling infrastructure (journey step 5): platform Twilio or the tenant's own
@@ -74,6 +74,9 @@ class Tenant(Base):
     # Where a prospect who asks for a person is transferred to, live, mid-call.
     # Empty means the agent promises a follow-up instead of putting them through.
     handoff_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # How this workspace weighs intent, fit, urgency and freshness in a lead's score.
+    # Empty means the platform defaults in services/scoring.py.
+    scoring_weights: Mapped[Optional[dict[str, float]]] = mapped_column(JSON, nullable=True)
     # Integrations: outbound signed webhooks, HubSpot CRM, inbound API key
     webhook_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     webhook_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
