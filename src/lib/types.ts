@@ -255,6 +255,7 @@ export interface TelephonyStatus {
   mode: 'platform' | 'own';
   platformAvailable?: boolean;
   fromNumber?: string | null;
+  handoffNumber?: string | null;
   inboundWebhook?: string;
   statusWebhook?: string;
 }

@@ -534,6 +534,11 @@ Languages without a Sarvam voice use Twilio `<Say>`. Indian-language agents code
 5. Post-call AI analysis produces the qualification (need, budget, decision-maker, timeline), interest level (`hot`, `warm`, `cold`, `not_interested`) and score, sentiment, summary, next step and a follow-up email.
 6. An interested prospect is marked `handed_off`: the AI stops calling them, the team is notified, HubSpot and webhooks are updated.
 
+**Asking for a person** — set a handoff number under Settings → Calling and a prospect who asks to speak to
+someone is transferred there with TwiML `<Dial>` while still on the line; the transfer is recorded in the
+transcript. Leave it empty and the agent says a colleague will be in touch instead. The agent is told which of
+the two it can do, so it never offers a transfer with nowhere to send the call.
+
 Call statuses: `queued`, `ringing`, `in_progress`, `completed`, `no_answer`, `busy`, `failed`, `voicemail`, `canceled`.
 
 **Inbound calls** — point the Twilio number's voice webhook at `<PUBLIC_BASE_URL>/api/v1/twilio/voice/inbound` and its status callback at `/api/v1/twilio/voice/status` (HTTP POST).

@@ -52,6 +52,9 @@ class AgentContext:
     # false statement to the prospect, and in many places a legal disclosure.
     recorded: bool = False
     handoff_party: str = "a member of our team"  # who follows up after the AI hands over
+    # Whether asking for a person can actually transfer the call. The agent must only
+    # offer to put someone through when there is a number to put them through to.
+    can_transfer: bool = False
     signoff: str = "our team"
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -90,6 +93,7 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         voicemail_message=(campaign.voicemail_message if campaign else "") or "",
         recorded=call_is_recorded(call),
         handoff_party=handoff_party(account_type, company),
+        can_transfer=bool(call.channel == "phone" and tenant and tenant.handoff_number),
         signoff=signoff(account_type, company),
     )
 
@@ -136,6 +140,9 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         agent_name=ctx.agent_name,
         company_name=ctx.company_name,
         handoff_party=ctx.handoff_party,
+        handoff_instruction=(f"tell them you are putting them through to {ctx.handoff_party} right now"
+                             if ctx.can_transfer else
+                             f"say {ctx.handoff_party} will contact them shortly"),
         company_description=ctx.company_description,
         services=ctx.services,
         value_props=ctx.value_props,

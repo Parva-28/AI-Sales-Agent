@@ -104,6 +104,17 @@ def _append(call: Call, speaker: str, text: str, **extra) -> None:
     call.turn_count = len(call.transcript)
 
 
+async def _handoff_number(db: AsyncSession, call: Call) -> Optional[str]:
+    """The number a prospect asking for a person is put through to, if there is one.
+
+    Only on a real phone call: a browser test call has nowhere to transfer to.
+    """
+    if call.channel != "phone":
+        return None
+    tenant = await db.get(Tenant, call.tenant_id)
+    return (tenant.handoff_number or None) if tenant else None
+
+
 async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
                  started: Optional[float] = None) -> Response:
     """Record one agent turn on the call and answer Twilio with it."""
@@ -112,6 +123,12 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     if turn["intent"] != "continue":
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"])
         await _speak(vr, turn["reply"], call.language, audio_id, started)
+        transfer_to = await _handoff_number(db, call) if turn["intent"] == "handoff" else None
+        if transfer_to:
+            # Someone asked for a person and the workspace gave a number to reach one on,
+            # so put them through rather than promising a call back.
+            _append(call, "system", f"Transferred to {transfer_to}", transfer=True)
+            vr.dial(transfer_to, caller_id=call.from_number or None, timeout=25)
         vr.hangup()
     else:
         gather = _gather(call)

@@ -71,6 +71,9 @@ class Tenant(Base):
     twilio_account_sid_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     twilio_auth_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     twilio_from_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Where a prospect who asks for a person is transferred to, live, mid-call.
+    # Empty means the agent promises a follow-up instead of putting them through.
+    handoff_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     # Integrations: outbound signed webhooks, HubSpot CRM, inbound API key
     webhook_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     webhook_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

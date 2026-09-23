@@ -32,6 +32,7 @@ router = APIRouter(prefix="/workspace", tags=["Workspace"])
 async def get_telephony(current: CurrentUser = Depends(get_current_user)):
     return {**telephony_status(current.tenant), "platformAvailable": settings.twilio_configured,
             "fromNumber": current.tenant.twilio_from_number if current.tenant.telephony_mode == "own" else settings.twilio_phone_number,
+            "handoffNumber": current.tenant.handoff_number,
             "inboundWebhook": f"{settings.public_base_url.rstrip('/')}/api/v1/twilio/voice/inbound",
             "statusWebhook": f"{settings.public_base_url.rstrip('/')}/api/v1/twilio/voice/status"}
 
@@ -41,6 +42,9 @@ class TelephonyConfig(BaseModel):
     accountSid: Optional[str] = None
     authToken: Optional[str] = None
     fromNumber: Optional[str] = None
+    # Where to transfer a prospect who asks for a person. "" clears it, and the agent
+    # goes back to promising a follow-up rather than putting anyone through.
+    handoffNumber: Optional[str] = None
 
 
 @router.put("/telephony")
@@ -62,8 +66,17 @@ async def set_telephony(body: TelephonyConfig, request: Request, current: Curren
         tenant.twilio_auth_token_enc = encrypt_secret(body.authToken.strip())
         tenant.twilio_from_number = number
     tenant.telephony_mode = body.mode
+    if body.handoffNumber is not None:
+        if body.handoffNumber.strip():
+            handoff = normalize_phone(body.handoffNumber)
+            if not handoff:
+                raise HTTPException(400, "The handoff number must be a valid phone number, e.g. +919876543210.")
+            tenant.handoff_number = handoff
+        else:
+            tenant.handoff_number = None
     audit(db, "telephony.configured", tenant_id=tenant.id, actor_user_id=current.id, actor_email=current.user.email,
-          target_type="tenant", target_id=tenant.id, detail={"mode": body.mode}, ip=client_ip(request))
+          target_type="tenant", target_id=tenant.id,
+          detail={"mode": body.mode, "handoff": bool(tenant.handoff_number)}, ip=client_ip(request))
     await db.commit()
     return {**tenant_out(tenant), "telephony": telephony_status(tenant)}
 

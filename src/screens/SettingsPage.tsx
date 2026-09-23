@@ -78,12 +78,14 @@ const CallingTab: React.FC = () => {
   const [status, setStatus] = useState<TelephonyStatus | null>(null);
   const [mode, setMode] = useState<'platform' | 'own'>('platform');
   const [creds, setCreds] = useState({ accountSid: '', authToken: '', fromNumber: '' });
+  const [handoffNumber, setHandoffNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const load = () => api.get<TelephonyStatus>('/workspace/telephony').then((s) => {
     setStatus(s);
     setMode(s.mode);
+    setHandoffNumber(s.handoffNumber || '');
   });
   useEffect(() => {
     load().catch((e) => setError(errorText(e)));
@@ -92,7 +94,7 @@ const CallingTab: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.put<Tenant & { telephony: TelephonyStatus }>('/workspace/telephony', { mode, ...(mode === 'own' ? creds : {}) });
+      const res = await api.put<Tenant & { telephony: TelephonyStatus }>('/workspace/telephony', { mode, handoffNumber, ...(mode === 'own' ? creds : {}) });
       setTenant(res);
       await load();
       setSaved(true);
@@ -165,6 +167,18 @@ const CallingTab: React.FC = () => {
           )}
         </Card>
       )}
+      <Card className="space-y-3">
+        <h3 className="text-sm font-semibold">Transfer to a person</h3>
+        <p className="text-xs text-text-secondary">
+          When a prospect asks to speak to someone, the AI puts the call through to this number while they are
+          still on the line. Leave it empty and the agent says a colleague will call them back instead — it only
+          offers a transfer when there is somewhere to transfer to.
+        </p>
+        <div className="sm:w-64">
+          <Label htmlFor="handoff" hint="optional">Handoff number</Label>
+          <Input id="handoff" value={handoffNumber} onChange={(e) => setHandoffNumber(e.target.value)} placeholder="+919876543210" />
+        </div>
+      </Card>
       <div className="flex justify-end items-center gap-3">
         <Saved show={saved} />
         <Button isLoading={busy} onClick={save}>
