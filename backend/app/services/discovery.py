@@ -25,6 +25,7 @@ from app.services.connectors import SOURCES, RawPost, source_available
 from app.services.persona import qualify_intro, qualify_signals
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
+from app.services.languages import resolve_language
 from app.services.timezones import resolve_timezone
 from app.services.web_fetch import FetchError, crawl_site, extract_contacts, normalize_url
 
@@ -229,6 +230,9 @@ def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
     tz = resolve_timezone(r.get("timezone"), values["country"], values["location"], values["phone"])
     if tz:
         field_sources["timezone"] = "inferred_from_location"
+    lang = resolve_language(values["country"], values["location"], values["phone"])
+    if lang:
+        field_sources["preferred_language"] = "inferred_from_location"
 
     return Lead(
         tenant_id=tenant_id,
@@ -244,6 +248,7 @@ def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
         location=values["location"],
         country=values["country"],
         timezone=tz,
+        preferred_language=lang,
         email=values["email"],
         phone=values["phone"],
         source_platform=post.platform,

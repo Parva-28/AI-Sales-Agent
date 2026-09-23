@@ -1,5 +1,6 @@
 """Lead exports, saved segments and durable enrichment, using isolated test data."""
 import io
+import json
 import unittest
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
@@ -13,6 +14,7 @@ from app.db import SessionLocal
 from app.models.db_models import EnrichmentJob, Lead, LeadSegment, Tenant, User, utcnow
 from app.routers.auth import _erase_workspace
 from app.services import enrichment
+from app.services.languages import COUNTRY_LANG, DIAL_CODE_LANG, LANGUAGES, REGION_LANG, resolve_language
 from app.services.discovery import enrich_lead
 from app.services.web_fetch import FetchError
 
@@ -318,6 +320,106 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.db.commit()
         for model in (LeadSegment, EnrichmentJob):
             self.assertEqual((await self.db.execute(select(func.count()).select_from(model))).scalar_one(), 0)
+
+
+class ImportTests(unittest.IsolatedAsyncioTestCase):
+    """Uploading a list somebody else's system produced."""
+
+    asyncSetUp = fixtures.DatabaseTests.asyncSetUp
+    asyncTearDown = fixtures.DatabaseTests.asyncTearDown
+
+    async def upload(self, body: str, mapping: dict | None = None, name: str = "leads.csv"):
+        data = {"defaultCountryCode": "+91"}
+        if mapping is not None:
+            data["mapping"] = json.dumps(mapping)
+        return await self.client.post("/leads/import", data=data,
+                                      files={"file": (name, body.encode(), "text/csv")})
+
+    async def preview(self, body: str, name: str = "leads.csv"):
+        return await self.client.post("/leads/import/preview",
+                                      files={"file": (name, body.encode(), "text/csv")})
+
+    async def test_one_column_of_phone_numbers_is_a_list_not_an_error(self):
+        """No delimiter to sniff. It is also the likeliest file anyone uploads."""
+        response = await self.upload("Phone\n+919876543210\n+919876543211\n", {"Phone": "phone"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["created"], 2)
+
+    async def test_a_name_split_across_two_columns_is_put_back_together(self):
+        response = await self.upload("First Name,Last Name,Phone\nAsha,Iyer,+919876543210\n",
+                                     {"First Name": "first_name", "Last Name": "last_name", "Phone": "phone"})
+        self.assertEqual(response.status_code, 200, response.text)
+        lead = (await self.db.execute(select(Lead).where(Lead.tenant_id == self.tenant.id))).scalar_one()
+        self.assertEqual(lead.prospect_name, "Asha Iyer", "neither half of the name may be dropped")
+        self.assertEqual(lead.field_sources.get("prospect_name"), "customer_import")
+
+    async def test_a_crm_export_suggests_both_halves_of_the_name(self):
+        suggested = (await self.preview("First Name,Last Name,Phone\nAsha,Iyer,+919876543210\n")).json()["suggestedMapping"]
+        self.assertEqual(suggested.get("First Name"), "first_name")
+        self.assertEqual(suggested.get("Last Name"), "last_name")
+
+    async def test_our_own_export_headers_map_themselves(self):
+        """A file exported from this app must come back in without hand-mapping."""
+        suggested = (await self.preview("prospect_name,company_name,company_website,phone\nAsha,Acme,acme.test,+919876543210\n")).json()["suggestedMapping"]
+        self.assertEqual(suggested.get("prospect_name"), "prospect_name")
+        self.assertEqual(suggested.get("company_name"), "company_name")
+        self.assertEqual(suggested.get("company_website"), "company_website")
+
+    async def test_a_malformed_email_is_reported_instead_of_stored(self):
+        response = await self.upload("Email\nnot-an-email\n", {"Email": "email"})
+        body = response.json()
+        self.assertEqual(body["created"], 0)
+        self.assertIn("Invalid email", body["invalid"][0]["reason"])
+
+    async def test_a_lead_is_called_in_the_language_of_where_they_are(self):
+        await self.upload("Phone,Location\n+919876543210,Surat Gujarat\n",
+                          {"Phone": "phone", "Location": "location"})
+        lead = (await self.db.execute(select(Lead).where(Lead.tenant_id == self.tenant.id))).scalar_one()
+        self.assertEqual(lead.preferred_language, "gu", "nobody had to set a language by hand")
+
+    async def test_a_language_column_beats_the_location(self):
+        await self.upload("Phone,Location,Language\n+919876543210,Surat,ta\n",
+                          {"Phone": "phone", "Location": "location", "Language": "preferred_language"})
+        lead = (await self.db.execute(select(Lead).where(Lead.tenant_id == self.tenant.id))).scalar_one()
+        self.assertEqual(lead.preferred_language, "ta", "what the customer stated wins over what we inferred")
+
+    async def test_rows_past_the_limit_are_counted_rather_than_vanishing(self):
+        rows = "".join(f"+91987654{n:04d}\n" for n in range(5))
+        with patch("app.routers.leads.MAX_IMPORT_ROWS", 2):
+            body = (await self.upload("Phone\n" + rows, {"Phone": "phone"})).json()
+        self.assertEqual(body["totalRows"], 5)
+        self.assertEqual(body["created"], 2)
+        self.assertEqual(body["skippedBeyondLimit"], 3, "the rows left behind must be reported")
+
+
+class LanguageFromLocationTests(unittest.TestCase):
+    """Calling a prospect in their own language without anyone choosing it."""
+
+    def test_an_indian_region_picks_its_own_language(self):
+        self.assertEqual(resolve_language("India", "Ahmedabad, Gujarat", None), "gu")
+        self.assertEqual(resolve_language("India", "Chennai", None), "ta")
+        self.assertEqual(resolve_language(None, "Bengaluru", None), "kn")
+        self.assertEqual(resolve_language(None, "Kolkata", None), "bn")
+
+    def test_india_without_a_region_stays_on_indian_english(self):
+        """Nothing here says which of India's languages this prospect speaks."""
+        self.assertEqual(resolve_language("India", None, None), "en-IN")
+        self.assertEqual(resolve_language(None, None, "+91 98765 43210"), "en-IN")
+
+    def test_the_dialling_code_answers_when_there_is_no_location(self):
+        self.assertEqual(resolve_language(None, None, "+33123456789"), "fr")
+        self.assertEqual(resolve_language(None, None, "+971501234567"), "ar")
+        self.assertEqual(resolve_language(None, None, "+12025550123"), "en")
+
+    def test_somewhere_unknown_leaves_the_choice_to_the_campaign(self):
+        self.assertIsNone(resolve_language("Atlantis", None, None))
+        self.assertIsNone(resolve_language(None, None, "2025550123"),
+                          "digits without a + are not a dialling code")
+
+    def test_every_language_these_tables_name_is_one_the_agent_can_speak(self):
+        for table in (REGION_LANG, COUNTRY_LANG, DIAL_CODE_LANG):
+            for place, code in table.items():
+                self.assertIn(code, LANGUAGES, f"'{place}' maps to a language the agent cannot speak")
 
 
 if __name__ == "__main__":

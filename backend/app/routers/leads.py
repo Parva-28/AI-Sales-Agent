@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import logging
+import re
 from datetime import datetime
 from typing import Any, Literal, Optional
 
@@ -27,6 +28,7 @@ from app.models.db_models import BusinessProfile, Call, DoNotCall, EnrichmentJob
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
+from app.services.languages import resolve_language
 from app.services import market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import normalize_phone, phone_digits
@@ -40,6 +42,10 @@ LEAD_STATUSES = {"new", "reviewed", "in_campaign", "contacted", "callback", "int
                  "handed_off", "do_not_call"}
 IMPORT_FIELDS = {
     "prospect_name": ["name", "full name", "contact", "contact name", "prospect", "prospect name", "person"],
+    # CRM exports usually split the name in two. They are mapped separately and joined,
+    # because the column picker lets each field be chosen once.
+    "first_name": ["first name", "firstname", "given name", "forename", "first"],
+    "last_name": ["last name", "lastname", "surname", "family name", "last"],
     "title": ["title", "job title", "designation", "role", "position"],
     "company_name": ["company", "company name", "organization", "organisation", "account", "business"],
     "company_website": ["website", "company website", "url", "domain", "site"],
@@ -55,6 +61,9 @@ IMPORT_FIELDS = {
     "notes": ["notes", "note", "comments", "remarks"],
 }
 MAX_IMPORT_ROWS = 5000
+# The two halves of a name are joined into prospect_name rather than stored themselves.
+NAME_PARTS = ("first_name", "last_name")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lead:
@@ -197,7 +206,12 @@ async def export_leads(
 
 # ───────────────────────────── Import ─────────────────────────────
 
-def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]:
+def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]], int]:
+    """Headers, the rows that will be imported, and how many data rows the file held.
+
+    The third value lets the caller say how many rows were left behind, rather than
+    dropping everything past the limit without a word.
+    """
     name = (filename or "").lower()
     if name.endswith(".xlsx"):
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
@@ -205,20 +219,28 @@ def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]
         rows = [["" if c is None else str(c).strip() for c in r] for r in ws.iter_rows(values_only=True)]
     elif name.endswith((".csv", ".txt")):
         text = data.decode("utf-8-sig", errors="ignore")
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t") if text.strip() else csv.excel
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t") if text.strip() else csv.excel
+        except csv.Error:
+            # One column has no delimiter to find — a bare list of phone numbers is the
+            # likeliest file anyone uploads, and it must not fail the whole upload.
+            dialect = csv.excel
         rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), dialect)]
     else:
         raise HTTPException(400, "Upload a .csv or .xlsx file.")
     rows = [r for r in rows if any(c for c in r)]
     if not rows:
         raise HTTPException(400, "The file is empty.")
-    return rows[0], rows[1:MAX_IMPORT_ROWS + 1]
+    body = rows[1:]
+    return rows[0], body[:MAX_IMPORT_ROWS], len(body)
 
 
 def _suggest_mapping(headers: list[str]) -> dict[str, str]:
     mapping: dict[str, str] = {}
     for h in headers:
-        key = h.strip().lower()
+        # Underscores become spaces so this file's own export headers (prospect_name,
+        # company_website) match the same names the synonyms are written in.
+        key = h.strip().lower().replace("_", " ")
         for field, synonyms in IMPORT_FIELDS.items():
             if field not in mapping.values() and (key == field.replace("_", " ") or key in synonyms):
                 mapping[h] = field
@@ -228,8 +250,9 @@ def _suggest_mapping(headers: list[str]) -> dict[str, str]:
 
 @router.post("/import/preview")
 async def import_preview(file: UploadFile = File(...), current: CurrentUser = Depends(get_current_user)):
-    headers, rows = _read_table(file.filename or "", await file.read())
-    return {"headers": headers, "sampleRows": rows[:5], "totalRows": len(rows),
+    headers, rows, total = _read_table(file.filename or "", await file.read())
+    return {"headers": headers, "sampleRows": rows[:5], "totalRows": total, "importableRows": len(rows),
+            "skippedBeyondLimit": max(0, total - len(rows)), "rowLimit": MAX_IMPORT_ROWS,
             "suggestedMapping": _suggest_mapping(headers), "fields": list(IMPORT_FIELDS.keys())}
 
 
@@ -243,7 +266,7 @@ async def import_leads(
     db: AsyncSession = Depends(get_db),
 ):
     ensure_active(current.tenant)
-    headers, rows = _read_table(file.filename or "", await file.read())
+    headers, rows, total = _read_table(file.filename or "", await file.read())
     try:
         col_map: dict[str, str] = json.loads(mapping) or _suggest_mapping(headers)
     except json.JSONDecodeError:
@@ -266,6 +289,9 @@ async def import_leads(
         if cell("phone") and not phone:
             invalid.append({"row": row_no, "reason": f"Invalid phone number '{cell('phone')}'"})
             continue
+        if email and not EMAIL_RE.match(email):
+            invalid.append({"row": row_no, "reason": f"Invalid email '{cell('email')}'"})
+            continue
         if not phone and not email:
             invalid.append({"row": row_no, "reason": "Missing phone and email"})
             continue
@@ -278,12 +304,17 @@ async def import_leads(
             continue
         existing_keys.add(key)
         values = {f: cell(f) or None for f in IMPORT_FIELDS if f not in ("phone", "email")}
+        name = values.get("prospect_name") or " ".join(
+            part for part in (values.get("first_name"), values.get("last_name")) if part) or None
+        sources = {f: "customer_import" for f in IMPORT_FIELDS if f not in NAME_PARTS and cell(f)}
+        if name:
+            sources["prospect_name"] = "customer_import"
         tz = resolve_timezone(values.get("timezone"), values.get("country"), values.get("location"), phone)
         lead = Lead(
             tenant_id=current.tenant_id,
             origin="imported",
             dedupe_key=key,
-            prospect_name=values.get("prospect_name"),
+            prospect_name=name,
             title=values.get("title"),
             company_name=values.get("company_name"),
             company_website=values.get("company_website"),
@@ -293,12 +324,13 @@ async def import_leads(
             country=values.get("country"),
             timezone=tz,
             company_industry=values.get("company_industry"),
-            preferred_language=(values.get("preferred_language") or "")[:10] or None,
+            preferred_language=((values.get("preferred_language") or "")[:10] or
+                                resolve_language(values.get("country"), values.get("location"), phone)),
             requirement_text=values.get("requirement_text") or "",
             source_platform=f"Customer import ({file.filename})",
             source_url=values.get("source_url"),
             notes=values.get("notes") or "",
-            field_sources={f: "customer_import" for f in IMPORT_FIELDS if cell(f)},
+            field_sources=sources,
             data_confidence="high",
         )
         db.add(lead)
@@ -309,8 +341,9 @@ async def import_leads(
           detail={"file": file.filename, "created": created, "duplicates": duplicates, "invalid": len(invalid)},
           ip=client_ip(request))
     await db.commit()
-    return {"totalRows": len(rows), "created": created, "duplicates": duplicates, "invalid": invalid[:100],
-            "invalidCount": len(invalid)}
+    return {"totalRows": total, "created": created, "duplicates": duplicates, "invalid": invalid[:100],
+            "invalidCount": len(invalid), "skippedBeyondLimit": max(0, total - len(rows)),
+            "rowLimit": MAX_IMPORT_ROWS}
 
 
 # ───────────────────────────── Single lead ─────────────────────────────
