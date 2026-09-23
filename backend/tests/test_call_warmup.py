@@ -207,7 +207,8 @@ class HandoffTests(CallFixture):
         self.assertIn("<Dial", response.text, "the prospect asked for a human and must reach one")
         self.assertIn("+919876543210", response.text)
         await self.db.refresh(call)
-        self.assertTrue(any(t.get("transfer") for t in call.transcript), "the transfer belongs on the record")
+        self.assertTrue(any(t.get("kind") == "transfer" for t in call.transcript),
+                        "the transfer belongs on the record")
 
     async def test_with_nowhere_to_transfer_the_call_simply_ends(self):
         call = await self.a_call(language="en")

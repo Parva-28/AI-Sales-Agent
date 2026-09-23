@@ -127,7 +127,7 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
         if transfer_to:
             # Someone asked for a person and the workspace gave a number to reach one on,
             # so put them through rather than promising a call back.
-            _append(call, "system", f"Transferred to {transfer_to}", transfer=True)
+            _append(call, "system", f"Transferred to {transfer_to}", kind="transfer")
             vr.dial(transfer_to, caller_id=call.from_number or None, timeout=25)
         vr.hangup()
     else:

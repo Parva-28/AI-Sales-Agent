@@ -267,7 +267,8 @@ export interface CampaignDetail extends Campaign {
 }
 
 export interface TranscriptLine {
-  /** 'system' is what the line heard from an answering machine, never the prospect. */
+  /** 'system' is never the prospect: either what an answering machine said, or, with
+   *  kind 'transfer', the moment the call was put through to a person. */
   speaker: 'agent' | 'prospect' | 'system';
   text: string;
   at: string;

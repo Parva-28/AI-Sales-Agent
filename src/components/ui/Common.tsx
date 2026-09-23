@@ -75,7 +75,7 @@ export const EmptyState: React.FC<{
     ) : (
       <AgentAvatar className="w-12 h-12 mb-3" />
     )}
-    <h3 className="term-label text-sm text-text-primary">{title}</h3>
+    <h3 className="font-display text-base font-semibold text-text-primary">{title}</h3>
     {description && <p className="text-sm text-text-secondary mt-1.5 max-w-md">{description}</p>}
     {action && <div className="mt-4">{action}</div>}
   </div>
