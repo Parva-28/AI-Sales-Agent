@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input, Label, Select } from '../../components/ui/Field';
 import { ErrorBanner, InfoBanner, PageHeader, StatusBadge } from '../../components/ui/Common';
+import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { LanguageSelect, useLanguages } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import type { Call, Lead, Paginated } from '../../lib/types';
@@ -232,6 +233,16 @@ export const TestCallPage: React.FC = () => {
 
       {(callId || lines.length > 0) && !result && (
         <Card className="space-y-4">
+          {/* Only animate while a call is actually up; a finished transcript gets the still. */}
+          <div className="flex items-center gap-3 border-b-[1.5px] border-ink pb-3">
+            <AgentAvatar className="w-10 h-10" still={!callId} label="Rizzon" />
+            <div className="min-w-0">
+              <div className="term-label text-text-primary">RIZZON</div>
+              <div className="text-xs text-text-secondary">
+                {callId ? (busy ? 'Thinking…' : 'On the call — listening') : 'Call ended'}
+              </div>
+            </div>
+          </div>
           <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
             {lines.map((l, i) => (
               <div key={i} className={clsx('flex', l.speaker === 'agent' ? 'justify-start' : 'justify-end')}>

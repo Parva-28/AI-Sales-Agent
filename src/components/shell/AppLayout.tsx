@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
+import { AgentAvatar } from '../ui/AgentAvatar';
 import {
   BarChart3, Bell, Briefcase, Building2, CalendarClock, Compass, CreditCard, Flame, Headphones, IdCard,
   LayoutDashboard, LogOut, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText, Search, Settings,
@@ -289,12 +290,15 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         <span className="w-2 h-2 bg-priority" aria-hidden />
       </div>
 
-      <Link to="/dashboard" className="px-4 py-3.5 border-b border-white/10 bg-ink focus-visible:outline-priority block">
-        <span className="block font-display text-lg font-bold tracking-tight text-priority">
-          KHOJ.AI <span className="text-white script-indic">खोज.AI</span>
-        </span>
-        <span className="block term-label text-surface-dim mt-1 leading-relaxed">
-          {admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON'}
+      <Link to="/dashboard" className="px-4 py-3.5 border-b border-white/10 bg-ink focus-visible:outline-priority flex items-center gap-3">
+        <AgentAvatar className="w-9 h-9" onDark />
+        <span className="min-w-0">
+          <span className="block font-display text-lg font-bold tracking-tight text-priority">
+            KHOJ.AI <span className="text-white script-indic">खोज.AI</span>
+          </span>
+          <span className="block term-label text-surface-dim mt-1 leading-relaxed">
+            {admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON'}
+          </span>
         </span>
       </Link>
 

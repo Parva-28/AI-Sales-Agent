@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, PhoneCall, Users } from 'lucide-react';
+import { AgentAvatar } from '../../components/ui/AgentAvatar';
 
 export const PITCH = 'AI that finds real work for companies and people, calls to qualify it, and books the meeting.';
 
@@ -15,6 +16,7 @@ export const AuthShell: React.FC<{ title: string; subtitle: string; children: Re
     <div className="hidden lg:flex flex-col justify-between p-12 bg-darknav text-white">
       <KhojMark className="text-2xl text-priority" />
       <div className="space-y-6 max-w-md">
+        <AgentAvatar className="w-28 h-28" onDark label="Rizzon, the KHOJ.AI agent" />
         <h2 className="text-3xl font-bold leading-tight">{PITCH}</h2>
         <ul className="space-y-4 text-surface-dim text-sm">
           <li className="flex gap-3">
@@ -36,6 +38,7 @@ export const AuthShell: React.FC<{ title: string; subtitle: string; children: Re
     <div className="flex items-center justify-center p-6 pt-[calc(1.5rem+env(safe-area-inset-top))]">
       <div className="w-full max-w-md space-y-6">
         <div className="lg:hidden space-y-1">
+          <AgentAvatar className="w-12 h-12 mb-2" />
           <KhojMark className="text-xl" />
           <p className="text-xs text-text-secondary">{PITCH}</p>
         </div>

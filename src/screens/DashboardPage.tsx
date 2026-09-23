@@ -6,6 +6,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner, FitPill, FullPageSpinner, PageHeader, Stat } from '../components/ui/Common';
+import { AgentAvatar } from '../components/ui/AgentAvatar';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
@@ -89,7 +90,10 @@ export const DashboardPage: React.FC = () => {
       {remaining > 0 && (
         <Card>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold">Get set up</h2>
+            <div className="flex items-center gap-2.5">
+              <AgentAvatar className="w-8 h-8" />
+              <h2 className="text-sm font-semibold">Get set up</h2>
+            </div>
             <span className="text-xs text-text-muted">
               {checklist.length - remaining}/{checklist.length} done
             </span>

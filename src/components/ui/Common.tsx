@@ -2,14 +2,15 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Badge } from './Badge';
+import { AgentAvatar } from './AgentAvatar';
 
 export const Spinner: React.FC<{ className?: string }> = ({ className }) => (
   <Loader2 className={clsx('w-5 h-5 animate-spin text-accent', className)} />
 );
 
 export const FullPageSpinner: React.FC = () => (
-  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
-    <Spinner className="w-7 h-7" />
+  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4">
+    <AgentAvatar className="w-16 h-16" />
     <span className="term-label text-text-muted">Loading module…</span>
   </div>
 );
@@ -69,8 +70,10 @@ export const EmptyState: React.FC<{
   action?: React.ReactNode;
 }> = ({ icon, title, description, action }) => (
   <div className="flex flex-col items-center justify-center text-center py-12 px-6">
-    {icon && (
+    {icon ? (
       <div className="w-12 h-12 bg-surface-dim border-[1.5px] border-ink flex items-center justify-center text-text-muted mb-3">{icon}</div>
+    ) : (
+      <AgentAvatar className="w-12 h-12 mb-3" />
     )}
     <h3 className="term-label text-sm text-text-primary">{title}</h3>
     {description && <p className="text-sm text-text-secondary mt-1.5 max-w-md">{description}</p>}

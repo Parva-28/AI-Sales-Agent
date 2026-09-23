@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { CheckCircle2, Compass, ExternalLink, Globe2, Loader2, Lock, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, Compass, ExternalLink, Globe2, Lock, ShieldCheck, XCircle } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ChipsInput, Label, Toggle } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, StatusBadge } from '../components/ui/Common';
+import { AgentAvatar } from '../components/ui/AgentAvatar';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
@@ -211,7 +212,7 @@ export const DiscoverPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {running ? (
-                <Loader2 className="w-6 h-6 text-accent animate-spin" />
+                <AgentAvatar className="w-9 h-9" label="Discovery running" />
               ) : active.status === 'completed' ? (
                 <CheckCircle2 className="w-6 h-6 text-success" />
               ) : (
