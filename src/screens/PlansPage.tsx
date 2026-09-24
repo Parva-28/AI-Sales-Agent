@@ -8,7 +8,7 @@ import { Toggle } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader } from '../components/ui/Common';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { Plan, Subscription, Tenant } from '../lib/types';
+import type { Plan, PlanChangeResult, Subscription, Tenant } from '../lib/types';
 import { daysLeft } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 
@@ -62,7 +62,13 @@ export const PlansPage: React.FC = () => {
     setBusy(plan.id);
     setError(null);
     try {
-      const res = await api.post<{ checkoutUrl: string }>('/billing/change-plan', { plan: plan.id });
+      const res = await api.post<PlanChangeResult>('/billing/change-plan', { plan: plan.id });
+      if (res.tenant) {
+        setTenant(res.tenant);
+        setNotice(`You're on ${plan.name}. It is billed by invoice; no card was charged.`);
+        await load();
+        return;
+      }
       if (!res.checkoutUrl) throw new Error('Checkout is unavailable. Your current plan has not changed.');
       window.location.href = res.checkoutUrl;
     } catch (e) {
@@ -98,6 +104,9 @@ export const PlansPage: React.FC = () => {
       <ErrorBanner message={error} />
       {notice && <InfoBanner tone="success">{notice}</InfoBanner>}
       {sub.trialExpired && <InfoBanner tone="warning">Your free trial has ended. Choose a plan to keep discovering and calling.</InfoBanner>}
+      {sub.paymentProvider === 'invoice' && (
+        <InfoBanner>Card payments are not connected. A plan you choose applies straight away and is billed by invoice; no card is charged here.</InfoBanner>
+      )}
       {!sub.paymentProvider && (
         <InfoBanner>Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan and usage limits have not changed.</InfoBanner>
       )}

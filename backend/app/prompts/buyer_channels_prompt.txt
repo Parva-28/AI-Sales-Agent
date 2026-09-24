@@ -1,0 +1,30 @@
+{seller_context}
+
+Your task now is narrower: work out WHERE the buyers of this particular offering publicly post their needs, so discovery searches there and not everywhere.
+
+SELLER: {company_name}
+BASED IN: {location}
+WHAT THEY SELL: {description}
+SERVICES:
+{services}
+IDEAL CUSTOMER: {icp}
+
+SOURCES THE PLATFORM CAN SEARCH (id: what it carries):
+{catalogue}
+
+TASKS:
+1. Choose the sources from the list above where this seller's buyers are most likely to post a need the seller can fulfil. Pick 3-6. Leave out any source whose posts this seller could not realistically win: e.g. EU or UK government tenders for a seller who only serves India, freelance bid marketplaces for a company that sells large contracts, a developer forum for a non-technical offering. For each, give a one-sentence reason specific to THIS seller.
+2. Name up to 8 other public websites where these buyers post requirements, requests for quotation, projects, tenders or requests for help. Think about the seller's actual market and country: public procurement portals, industry marketplaces, B2B requirement boards, niche communities and Q&A forums for this field. Give the bare domain (e.g. "gem.gov.in"), and a one-sentence reason.
+
+RULES FOR WEBSITES:
+- Only sites where the BUYER writes the post. Never vendor directories or review sites (clutch.co, goodfirms.co, g2.com, justdial.com listings), competitor websites, news sites, blogs, or the seller's own website.
+- Only domains you are certain exist and are publicly readable: every domain is checked, and one that does not answer is thrown away. Never guess a domain from what a portal ought to be called. Fewer real sites beat eight guesses.
+- Do not repeat a site already covered by a source above (linkedin.com, x.com, reddit.com, freelancer.com, news.ycombinator.com, remotive.com, jobicy.com).
+
+RESPOND IN THIS EXACT JSON FORMAT:
+```json
+{{
+  "sources": [{{"id": "", "reason": ""}}],
+  "sites": [{{"domain": "", "reason": ""}}]
+}}
+```

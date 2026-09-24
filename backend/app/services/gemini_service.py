@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -76,6 +77,20 @@ def split_runaway_list(values: List[str], following_keys: tuple[str, ...]) -> tu
     return clean, recovered
 
 
+GROQ_MODELS = ("openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b")
+
+
+def _groq_payload(model: str) -> dict | None:
+    # gpt-oss models spend completion tokens on hidden reasoning before emitting
+    # content; "low" keeps that overhead small so the JSON fits the token budget.
+    # Qwen would otherwise print its reasoning ahead of the JSON.
+    if "gpt-oss" in model:
+        return {"reasoning_effort": "low"}
+    if "qwen" in model:
+        return {"reasoning_format": "hidden"}
+    return None
+
+
 class TransientAIError(RuntimeError):
     """A provider-side failure worth retrying elsewhere: a rate limit, an outage or a timeout.
 
@@ -89,6 +104,8 @@ class UnifiedLLMService:
 
     def __init__(self):
         self._gemini_configured = False
+        # model -> monotonic time until which it is skipped after exhausting its quota
+        self._gemini_resting: Dict[str, float] = {}
         self._gemini_model = None
 
     def _provider_keys(self) -> Dict[str, str]:
@@ -233,18 +250,22 @@ class UnifiedLLMService:
             genai.configure(api_key=settings.gemini_api_key)
             self._gemini_configured = True
 
-        # Try flash models in order of availability
-        # Newest first. gemini-2.5-flash now 404s for accounts that never used it,
-        # and every dead candidate costs a round trip on the fallback path.
-        candidate_models = [
+        # Models that answered on the free tier (measured 24 Sep 2026), fastest first.
+        # gemini-flash-latest now points at a model with a 5-a-minute free quota, and
+        # the SDK retries a 429 for ~20 s before giving up, so it goes last; each
+        # model has its own quota, so the others are real standbys. gemini-1.5-flash
+        # is retired (404) and was removed.
+        candidate_models = [m for m in dict.fromkeys([
             self._model_override("gemini"),
-            "gemini-flash-latest",
             "gemini-3.6-flash",
             "gemini-2.5-flash",
-            "gemini-pro-latest",
-            "gemini-1.5-flash",
-        ]
-        candidate_models = [m for m in candidate_models if m]
+            "gemini-flash-lite-latest",
+            "gemini-2.5-flash-lite",
+            "gemini-flash-latest",
+        ]) if m]
+        now = time.monotonic()
+        ready = [m for m in candidate_models if self._gemini_resting.get(m, 0) <= now]
+        candidate_models = ready or candidate_models
 
         last_err = None
         for model_name in candidate_models:
@@ -263,7 +284,9 @@ class UnifiedLLMService:
                 return response.text
             except Exception as e:
                 last_err = e
-                logger.warning("Gemini model %s failed: %s", model_name, e)
+                if "429" in str(e) or "quota" in str(e).lower():
+                    self._gemini_resting[model_name] = time.monotonic() + 60
+                logger.warning("Gemini model %s failed: %s", model_name, str(e)[:200])
 
         raise last_err or RuntimeError("All Gemini models failed")
 
@@ -325,17 +348,24 @@ class UnifiedLLMService:
 
         elif provider == "groq":
             key = keys["groq"]
-            model = override or "openai/gpt-oss-20b"
-            return await self._call_openai_compatible(
-                api_url="https://api.groq.com/openai/v1/chat/completions",
-                api_key=key,
-                model=model,
-                prompt=prompt,
-                # gpt-oss models spend completion tokens on hidden reasoning before
-                # emitting content; "low" keeps that overhead small so the JSON
-                # response fits comfortably within the token budget.
-                extra_payload={"reasoning_effort": "low"} if "gpt-oss" in model else None,
-            )
+            # Groq's free tier limits each model separately (8,000 tokens a minute
+            # apiece, measured 24 Sep 2026), so a rate-limited model hands over to
+            # the next instead of failing: three models, three budgets.
+            models = list(dict.fromkeys([override or GROQ_MODELS[0], *GROQ_MODELS]))
+            last_err: Exception | None = None
+            for model in models:
+                try:
+                    return await self._call_openai_compatible(
+                        api_url="https://api.groq.com/openai/v1/chat/completions",
+                        api_key=key,
+                        model=model,
+                        prompt=prompt,
+                        extra_payload=_groq_payload(model),
+                    )
+                except TransientAIError as e:
+                    last_err = e
+                    logger.info("Groq model %s unavailable (%s); trying the next model", model, str(e)[:80])
+            raise last_err or TransientAIError("Every Groq model is rate-limited")
 
         elif provider == "openai":
             key = keys["openai"]

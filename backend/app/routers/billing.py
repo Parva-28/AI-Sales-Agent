@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.activity import audit, notify, usage_this_month
 from app.core.entitlements import discovery_interval_hours, trial_expired
-from app.core.security import CurrentUser, get_current_user, require_owner
+from app.core.security import CurrentUser, client_ip, get_current_user, require_owner
 from app.core.serializers import tenant_out
 from app.db import get_db
 from app.models.db_models import Tenant, utcnow
@@ -56,6 +56,12 @@ def apply_plan(tenant: Tenant, plan_id: str) -> None:
         tenant.telephony_mode = "platform"
 
 
+def payment_provider() -> str | None:
+    if settings.stripe_secret_key:
+        return "stripe"
+    return "invoice" if settings.manual_billing else None
+
+
 @router.get("/plans")
 async def plans():
     return [{"id": pid, **p, "discoveryIntervalHours": discovery_interval_hours(pid)} for pid, p in PLANS.items()]
@@ -75,7 +81,7 @@ async def subscription(current: CurrentUser = Depends(get_current_user), db: Asy
             "discoveryRuns": int(await usage_this_month(db, t.id, "discovery_run")),
             "apiRequests": int(await usage_this_month(db, t.id, "api_request")),
         },
-        "paymentProvider": "stripe" if settings.stripe_secret_key else None,
+        "paymentProvider": payment_provider(),
     }
 
 
@@ -136,6 +142,20 @@ async def change_plan(body: PlanChange, request: Request, current: CurrentUser =
         if resp.status_code != 200:
             raise HTTPException(502, "Could not start checkout with the payment provider.")
         return {"checkoutUrl": resp.json()["url"]}
+
+    if settings.manual_billing:
+        # Billed by invoice outside the platform: the plan applies now, nothing is charged
+        # here, and the audit trail says so.
+        previous = current.tenant.plan
+        apply_plan(current.tenant, body.plan)
+        audit(db, "billing.plan_changed", tenant_id=current.tenant_id, actor_user_id=current.id,
+              actor_email=current.user.email, detail={"plan": body.plan, "from": previous, "payment": "invoice"},
+              ip=client_ip(request))
+        notify(db, current.tenant_id, "billing.upgraded", f"You're on {plan['name']}",
+               f"Billed by invoice at {plan['priceMonthly']} {settings.billing_currency.upper()}/month. No card was charged.",
+               "/plans")
+        await db.commit()
+        return {"tenant": tenant_out(current.tenant), "invoiced": True}
 
     raise HTTPException(503, "Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan has not changed.")
 

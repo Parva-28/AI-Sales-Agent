@@ -96,7 +96,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
         return call
 
     async def test_missing_payment_returns_503_and_preserves_plan_quotas_audit(self):
-        with patch.object(settings, "stripe_secret_key", ""):
+        with patch.object(settings, "stripe_secret_key", ""), patch.object(settings, "manual_billing", False):
             before = (await self.client.get("/billing/subscription")).json()
             for plan in ("starter", "growth", "enterprise"):
                 result = await self.client.post("/billing/change-plan", json={"plan": plan})

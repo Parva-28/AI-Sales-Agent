@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     # ── Billing (Stripe Checkout; plan changes apply directly when unset) ──
     stripe_secret_key: str = ""
     billing_currency: str = "usd"
+    # Without Stripe, an operator who bills customers by invoice can let paid plan
+    # changes apply straight away. Every such change is audited as "invoice" and the
+    # UI says no card was charged. Off by default: plan changes are then blocked.
+    manual_billing: bool = False
 
     # ── Abuse limits ──
     # Judges and teammates share one NAT address, so the velocity rule must not lock

@@ -63,7 +63,9 @@ class Tenant(Base):
     # Which products the tenant subscribed to (journey step 4)
     lead_gen_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     calling_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Journey step 8: every plan re-scans on its own (migration 0010 switched existing
+    # workspaces on); a new workspace starts with it on too.
+    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=True)
     lead_quota: Mapped[int] = mapped_column(Integer, default=100)
     voice_minutes_quota: Mapped[int] = mapped_column(Integer, default=30)
     # Calling infrastructure (journey step 5): platform Twilio or the tenant's own
@@ -119,6 +121,9 @@ class BusinessProfile(Base):
     icp: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     faqs: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)  # [{question, answer}]
     search_queries: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Journey step 3: where this business's buyers post, chosen by the AI for this
+    # offering. {"sources": [{id, reason}], "sites": [{domain, reason}], "plannedAt": iso}
+    buyer_channels: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     source_documents: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     raw_context: Mapped[str] = mapped_column(Text, default="")
     # Journey step 6: suitability for AI selling
@@ -138,7 +143,7 @@ class DiscoveryRun(Base):
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("run"))
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
-    trigger: Mapped[str] = mapped_column(String(20), default="manual")  # manual | scheduled
+    trigger: Mapped[str] = mapped_column(String(20), default="manual")  # manual | scheduled | onboarding
     status: Mapped[str] = mapped_column(String(20), default="running")  # running | completed | failed
     criteria: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     sources: Mapped[list[str]] = mapped_column(JSON, default=list)

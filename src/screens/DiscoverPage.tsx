@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { CheckCircle2, Compass, ExternalLink, Globe2, Lock, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, Compass, ExternalLink, Globe, Globe2, Lock, Radar, RefreshCw, ShieldCheck, Sparkles, XCircle } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ChipsInput, Label, Toggle } from '../components/ui/Field';
@@ -16,13 +16,15 @@ import { useI18n } from '../lib/i18n';
 
 // Values the server sends for a run; the English here is the translation key for display.
 const RUN_STATUS_LABELS: Record<string, string> = { running: 'Running', completed: 'Completed', failed: 'Failed' };
-const RUN_TRIGGER_LABELS: Record<string, string> = { manual: 'Manual', scheduled: 'Scheduled' };
+const RUN_TRIGGER_LABELS: Record<string, string> = { manual: 'Manual', scheduled: 'Scheduled', onboarding: 'Onboarding' };
 
 /** Puts a node where a translated sentence has {slot}, so the words around it stay one string. */
 const place = (text: string, slot: string, node: React.ReactNode) => {
   const [before, after = ''] = text.split(`{${slot}}`);
   return <>{before}{node}{after}</>;
 };
+
+const recommendedOf = (list: SourceInfo[]) => list.filter((x) => x.available && x.recommended).map((x) => x.id);
 
 export const DiscoverPage: React.FC = () => {
   const { t } = useI18n();
@@ -42,6 +44,7 @@ export const DiscoverPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [replanning, setReplanning] = useState(false);
   const poll = useRef<number | null>(null);
 
   const loadSchedule = () => api.get<DiscoverySchedule>('/discovery/schedule').then(setSchedule).catch(() => setSchedule(null));
@@ -51,7 +54,7 @@ export const DiscoverPage: React.FC = () => {
     Promise.all([api.get<SourceInfo[]>('/discovery/sources'), api.get<BusinessProfile>('/business/profile'), loadRuns()])
       .then(([s, p]) => {
         setSources(s);
-        setSelected(s.filter((x) => x.available).map((x) => x.id));
+        setSelected(recommendedOf(s));
         setProfile(p);
         setIndustries(p.icp.target_industries || []);
         setLocations(p.icp.locations || []);
@@ -86,11 +89,40 @@ export const DiscoverPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runs]);
 
+  // Leaving the AI's choice untouched sends no sources, so the server searches the
+  // channel plan as it stands — and continuous discovery keeps following it.
+  const recommended = recommendedOf(sources);
+  const aiChoice = selected.length === recommended.length && recommended.every((id) => selected.includes(id));
+
+  const replan = async () => {
+    setError(null);
+    setReplanning(true);
+    try {
+      setProfile(await api.post<BusinessProfile>('/business/channels'));
+      const s = await api.get<SourceInfo[]>('/discovery/sources');
+      setSources(s);
+      setSelected(recommendedOf(s));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setReplanning(false);
+    }
+  };
+
   const start = async () => {
     setError(null);
     setStarting(true);
     try {
-      track(await api.post<DiscoveryRun>('/discovery/run', { keywords, industries, locations, sources: selected, minFit, globalSearch }));
+      track(
+        await api.post<DiscoveryRun>('/discovery/run', {
+          keywords,
+          industries,
+          locations,
+          sources: aiChoice ? [] : selected,
+          minFit,
+          globalSearch
+        })
+      );
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -195,7 +227,14 @@ export const DiscoverPage: React.FC = () => {
         </Card>
 
         <Card className="space-y-4">
-          <h2 className="text-sm font-semibold">{t('Sources')}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">{t('Sources')}</h2>
+            {!aiChoice && recommended.length > 0 && (
+              <button onClick={() => setSelected(recommended)} className="text-xs text-accent hover:underline inline-flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> {t("Use the AI's choice")}
+              </button>
+            )}
+          </div>
           {Object.entries(byCategory).map(([cat, list]) => (
             <div key={cat}>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">{t(cat)}</div>
@@ -210,6 +249,10 @@ export const DiscoverPage: React.FC = () => {
                   />
                   <span>
                     {s.name}
+                    {s.recommended && s.available && (
+                      <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{t('AI pick')}</span>
+                    )}
+                    {s.reason && <span className="block text-[11px] text-text-secondary">{s.reason}</span>}
                     {!s.available && (
                       <span className="block text-[11px] text-ink">
                         <Lock className="w-3 h-3 inline -mt-0.5" /> {t('Needs {key} on the server', { key: s.requires ?? '' })}
@@ -230,6 +273,44 @@ export const DiscoverPage: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Radar className="w-4 h-4 text-accent" />
+            <h2 className="text-sm font-semibold">{individual ? t('Where your clients post') : t('Where your buyers post')}</h2>
+          </div>
+          <Button size="sm" variant="outline" isLoading={replanning} onClick={replan} leftIcon={<RefreshCw className="w-3.5 h-3.5" />}>
+            {profile?.buyerChannels ? t('Ask the AI again') : t('Work it out')}
+          </Button>
+        </div>
+        {profile?.buyerChannels ? (
+          <>
+            <p className="text-xs text-text-secondary">
+              {t('Chosen by the AI from your business profile. The ticked sources and these sites are searched on every run and every automatic re-scan.')}
+            </p>
+            {profile.buyerChannels.sites.length > 0 ? (
+              <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
+                {profile.buyerChannels.sites.map((site) => (
+                  <li key={site.domain} className="text-sm">
+                    <span className="font-semibold inline-flex items-center gap-1">
+                      <Globe className="w-3.5 h-3.5 text-text-muted" />
+                      {site.domain}
+                    </span>
+                    {site.reason && <span className="block text-xs text-text-secondary">{site.reason}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-text-muted">{t('No extra sites beyond the sources on the right.')}</p>
+            )}
+          </>
+        ) : (
+          <p className="text-xs text-text-secondary">
+            {t('The AI has not planned this yet. It does so on your next run, or now if you ask.')}
+          </p>
+        )}
+      </Card>
 
       {active && (
         <Card className={clsx(running && 'border-accent/40')}>

@@ -4,10 +4,11 @@ FastAPI application entry point for the AI Sales Agent backend.
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.config import DEFAULT_JWT_SECRET, settings
 from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
@@ -52,7 +53,8 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["Authorization", "Content-Type"],
+    # ngrok-skip-browser-warning: sent by the app so a free ngrok tunnel returns the API, not its warning page.
+    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning"],
     expose_headers=["Content-Disposition"],
 )
 
@@ -100,6 +102,34 @@ async def health_check(response: Response):
     }
 
 
-@app.get("/", tags=["System"])
+# The web app, served from the same address as the API once it has been built
+# (`npm run build` writes dist/). An iPhone opens that address in Safari and adds
+# it to the home screen, which is how the app runs on iOS without a Mac to build
+# the native shell; one origin also means one tunnel and no CORS.
+WEB_DIST = Path(__file__).resolve().parents[2] / "dist"
+
+
+def _web_index() -> Path | None:
+    index = WEB_DIST / "index.html"
+    return index if index.is_file() else None
+
+
+@app.get("/", tags=["System"], response_model=None)
 async def root():
+    index = _web_index()
+    if index:
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
     return {"message": "AI Sales Agent API", "docs": "/docs", "health": f"{API}/health"}
+
+
+@app.get("/{path:path}", include_in_schema=False)
+async def web_app(path: str):
+    """Files of the built web app, and index.html for its client-side routes."""
+    index = _web_index()
+    if not index or path.startswith(("api/", "docs", "redoc", "openapi")):
+        raise HTTPException(404, "Not found")
+    root = WEB_DIST.resolve()
+    file = (root / path).resolve()
+    if file.is_file() and root in file.parents:
+        return FileResponse(file)
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

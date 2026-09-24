@@ -286,8 +286,11 @@ def _on_domain(url: str, domains: list[str]) -> bool:
 
 
 async def tavily_web(client: httpx.AsyncClient, query: str, limit: int, domains: Optional[list[str]] = None) -> list[RawPost]:
+    # time_range, not days: Tavily applies "days" only to its news topic, so on general
+    # search it was silently ignored and threads from 2021 came back as current
+    # (measured 24 Sep 2026). time_range=month does restrict general results.
     payload = {"api_key": settings.tavily_api_key, "query": query, "search_depth": "basic",
-               "topic": "general", "days": 30}
+               "topic": "general", "time_range": "month"}
     if domains:
         payload["include_domains"] = domains
         # Tavily ranks these domains first but still returns others, so ask for
@@ -409,6 +412,10 @@ SOURCES: dict[str, dict[str, Any]] = {
                "fallback_name": "Reddit threads (via web search)", "style": "keyword"},
     "social": {"name": "LinkedIn & X public posts (via web search)", "category": "Social", "fn": tavily_social, "key": "tavily_api_key", "style": "phrase"},
     "web": {"name": "Company websites & public directories (web search)", "category": "Web", "fn": tavily_web, "key": "tavily_api_key", "style": "phrase"},
+    # Searched only on the sites the AI picked for this business (services/buyer_channels.py);
+    # discovery passes the domains, so this entry has no fixed target of its own.
+    "sites": {"name": "Buyer sites the AI picked for your business (web search)", "category": "Web", "fn": tavily_web,
+              "key": "tavily_api_key", "style": "phrase", "needs_sites": True},
     "x": {"name": "X / Twitter official API", "category": "Social", "fn": x_recent, "key": "x_bearer_token", "style": "keyword"},
     "samgov": {"name": "SAM.gov tenders", "category": "Government tenders & bids", "fn": sam_gov, "key": "sam_gov_api_key", "style": "keyword"},
 }

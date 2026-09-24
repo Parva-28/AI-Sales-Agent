@@ -1,18 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { ArrowLeft, ArrowRight, Compass, Eye, FileText, Globe, PhoneCall, Sparkles, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Compass, Eye, FileText, Globe, PhoneCall, Sparkles, Upload, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Input, Label, Textarea, Toggle } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner } from '../components/ui/Common';
 import { ProfileEditor, toDraft, type ProfileDraft } from '../components/shared/ProfileEditor';
 import { ValidationCard } from '../components/shared/ValidationCard';
+import { OpportunityPreview } from '../components/shared/OpportunityPreview';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
 import { useI18n } from '../lib/i18n';
-import type { BusinessProfile, Tenant } from '../lib/types';
+import type { BusinessProfile, DiscoveryRun, Plan, PlanChangeResult, Subscription, Tenant } from '../lib/types';
 
 const ANALYZE_STEPS = [
   'Reading your website and documents…',
@@ -48,7 +49,7 @@ export const OnboardingPage: React.FC = () => {
   const { individual } = usePersona();
   const { t } = useI18n();
   const steps = individual ? INDIVIDUAL_STEPS : ANALYZE_STEPS;
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,6 +62,10 @@ export const OnboardingPage: React.FC = () => {
   const [products, setProducts] = useState({ leadGen: true, calling: true, continuous: true });
   // Individuals decide here whether companies may find them — never a hidden step later.
   const [visible, setVisible] = useState(true);
+  const [previewRun, setPreviewRun] = useState<DiscoveryRun | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [payment, setPayment] = useState<Subscription['paymentProvider']>(null);
+  const [plan, setPlan] = useState<string>('trial');
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -77,6 +82,17 @@ export const OnboardingPage: React.FC = () => {
       .catch((e) => setError(errorText(e)))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (step !== 4 || plans.length) return;
+    Promise.all([api.get<Plan[]>('/billing/plans'), api.get<Subscription>('/billing/subscription')])
+      .then(([p, sub]) => {
+        setPlans(p);
+        setPayment(sub.paymentProvider);
+        setPlan(sub.tenant.plan);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, [step, plans.length]);
 
   useEffect(() => {
     if (tenant) setProducts({ leadGen: tenant.leadGenEnabled, calling: tenant.callingEnabled, continuous: tenant.continuousDiscovery });
@@ -157,8 +173,16 @@ export const OnboardingPage: React.FC = () => {
         // them the person still lands in the app and can publish from My profile.
         await api.put('/talent/me', { published: visible }).catch(() => undefined);
       }
+      if (plan !== updated.plan && plan !== 'trial') {
+        const res = await api.post<PlanChangeResult>('/billing/change-plan', { plan });
+        if (res.checkoutUrl) {
+          window.location.href = res.checkoutUrl;
+          return;
+        }
+      }
       await refresh();
-      navigate(products.leadGen ? '/discover' : '/leads/import', { replace: true });
+      const found = previewRun?.status === 'completed' && previewRun.leadsCreated > 0 ? previewRun.id : null;
+      navigate(!products.leadGen ? '/leads/import' : found ? `/leads?runId=${found}` : '/discover', { replace: true });
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -174,7 +198,7 @@ export const OnboardingPage: React.FC = () => {
         </span>
         <div className="flex items-center gap-4">
           <ol className="hidden sm:flex items-center gap-2 text-xs">
-            {[individual ? t('Your profile') : t('Your business'), t('Review'), t('Products')].map((label, i) => (
+            {[individual ? t('Your profile') : t('Your business'), t('Review'), t('Opportunities'), t('Plan')].map((label, i) => (
               <li
                 key={label}
                 className={clsx(
@@ -330,7 +354,29 @@ export const OnboardingPage: React.FC = () => {
           </div>
         )}
 
-        {step === 3 && (
+        {step === 3 && profile && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">{individual ? t('Opportunities for you, right now') : t('Opportunities for your business, right now')}</h1>
+              <p className="text-sm text-text-secondary mt-1">
+                {individual
+                  ? t('The AI worked out where clients who need your skills post, and is searching there now. These are real, public posts, each linked to the original.')
+                  : t('The AI worked out where buyers of what you sell post their requirements, and is searching there now. These are real, public posts, each linked to the original.')}
+              </p>
+            </div>
+            <OpportunityPreview profile={profile} individual={individual} onProfile={setProfile} onRun={setPreviewRun} />
+            <div className="flex justify-between sticky bottom-0 py-4 bg-canvas/95 backdrop-blur">
+              <Button variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
+                {t('Back')}
+              </Button>
+              <Button size="lg" onClick={() => setStep(4)} rightIcon={<ArrowRight className="w-4 h-4" />}>
+                {previewRun?.status === 'running' ? t('Continue while it searches') : t('Choose your plan')}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === 4 && (
           <div className="space-y-6">
             <div>
               <h1 className="text-2xl font-bold tracking-tight">{t('What do you want the AI to do?')}</h1>
@@ -407,8 +453,51 @@ export const OnboardingPage: React.FC = () => {
                 )}
               </Card>
             )}
+            {plans.length > 0 && (
+              <div className="space-y-2">
+                <h2 className="text-sm font-semibold">{t('Plan')}</h2>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {plans.map((p) => {
+                    const blocked = p.id !== 'trial' && !payment;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={blocked}
+                        onClick={() => setPlan(p.id)}
+                        aria-pressed={plan === p.id}
+                        className={clsx(
+                          'p-4 text-left rounded-2xl border-2 transition-colors disabled:opacity-50',
+                          plan === p.id ? 'border-accent bg-accent-tint/40' : 'border-border-hairline bg-surface hover:bg-canvas'
+                        )}
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-semibold">{t(p.name)}</span>
+                          <span className="num-mono text-sm">{p.priceMonthly ? `$${p.priceMonthly}/mo` : t('Free')}</span>
+                        </div>
+                        <div className="text-xs text-text-secondary mt-1">
+                          {t('{leads} leads · {minutes} voice minutes a month', { leads: p.leads.toLocaleString(), minutes: p.voiceMinutes.toLocaleString() })}
+                        </div>
+                        {plan === p.id && (
+                          <div className="text-xs font-semibold text-accent mt-2 inline-flex items-center gap-1">
+                            <Check className="w-3.5 h-3.5" /> {t('Selected')}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-text-muted">
+                  {payment === 'stripe'
+                    ? t('Paid plans go to secure card checkout. The free trial needs no card.')
+                    : payment === 'invoice'
+                      ? t('Paid plans apply straight away and are billed by invoice. No card is charged here.')
+                      : t('Paid plans need payment processing, which this server has not set up. Start on the free trial; you can upgrade later under Plans.')}
+                </p>
+              </div>
+            )}
             <div className="flex justify-between">
-              <Button variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
+              <Button variant="ghost" onClick={() => setStep(3)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
                 {t('Back')}
               </Button>
               <Button size="lg" isLoading={busy} disabled={!products.leadGen && !products.calling} onClick={finish} rightIcon={<ArrowRight className="w-4 h-4" />}>
