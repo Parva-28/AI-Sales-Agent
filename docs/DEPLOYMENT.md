@@ -14,7 +14,7 @@ scoping — is unchanged, because it was already written for multiple instances.
 | Piece | Where | Notes |
 |---|---|---|
 | Frontend | Vercel static build | `npm run build` → `dist/`, SPA rewrite |
-| API | Vercel Python function | `api/index.py` imports `app.main:app` |
+| API | Vercel service `api` | `backend/`, entrypoint `app.main:app` |
 | Database | Neon / Supabase Postgres | pooled URL for the app, direct URL for Alembic |
 | Background jobs | Vercel Cron → `/api/v1/cron/*` | same leased jobs the scheduler ran |
 | Webhooks | Vercel production domain | no tunnel |
