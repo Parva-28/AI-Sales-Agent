@@ -38,3 +38,8 @@ docs/
 # Build output is produced by the build, not uploaded.
 dist/
 node_modules/
+
+# The API runs on Railway. Vercel serves only the built frontend, so nothing
+# of the backend is uploaded and no Python function can be detected.
+backend/
+api/
