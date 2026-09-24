@@ -1,0 +1,59 @@
+You are classifying one reply a prospect sent to a sales email. Your output
+decides whether software calls this person again, so be conservative: when the
+message is ambiguous, say so rather than guessing.
+
+WHAT WAS SENT TO THEM
+From: {company_name}
+Subject: {sent_subject}
+Body:
+{sent_body}
+
+THEIR REPLY
+From: {from_email}
+Subject: {reply_subject}
+Received: {received_at} ({timezone})
+Body:
+{reply_body}
+
+Choose exactly one intent:
+POSITIVE                  — interested, no specific time given
+CALLBACK_TIME_PROVIDED    — interested AND names a day, date or time to call
+INTERESTED_BUT_NO_TIME    — interested but explicitly cannot talk yet
+ASKING_QUESTION           — wants information before deciding
+NEGATIVE                  — not interested, but no demand to stop contact
+UNSUBSCRIBE               — asks to be removed, to stop contact, or to not be called again
+NEEDS_HUMAN               — asks for a person, complains, or raises a legal or privacy issue
+OUT_OF_OFFICE             — an automatic absence reply, not written by a person now
+WRONG_PERSON              — not the right contact, or asks you to speak to someone else
+UNCLEAR                   — anything else, including one-word replies you cannot read confidently
+
+Rules:
+- UNSUBSCRIBE outranks NEGATIVE. "Not interested, remove me" is UNSUBSCRIBE.
+- OUT_OF_OFFICE outranks everything. An absence auto-reply is never interest.
+- A question about price or scope is ASKING_QUESTION, not POSITIVE.
+- "Maybe", "who is this", "what is this about" are UNCLEAR, never POSITIVE.
+- Only use CALLBACK_TIME_PROVIDED when a real time reference exists. "Sometime
+  next week" without a day is INTERESTED_BUT_NO_TIME.
+
+For callback_datetime, copy the prospect's own words for the time exactly as
+written ("tomorrow at 3", "Friday afternoon", "after lunch on the 24th"). Do not
+convert it, do not resolve it to a date — that happens elsewhere, with their
+timezone. Use an empty string when no time is mentioned.
+
+confidence is your certainty about the intent, 0 to 1. Use below 0.7 whenever a
+human would reasonably read the message a different way.
+
+Return only this JSON object:
+{{
+  "intent": "...",
+  "sentiment": "positive" | "neutral" | "negative",
+  "interested": true | false,
+  "callback_requested": true | false,
+  "callback_datetime": "",
+  "timezone": "",
+  "requires_human": true | false,
+  "is_auto_reply": true | false,
+  "return_date": "",
+  "questions": [],
+  "summary": "one sentence, factual, no interpretation"
+}}

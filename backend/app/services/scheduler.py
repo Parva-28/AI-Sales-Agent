@@ -17,7 +17,7 @@ from app.core.entitlements import trial_expired
 from app.core.locks import job_lock
 from app.db import SessionLocal
 from app.models.db_models import AuthSession, BusinessProfile, DiscoveryRun, Tenant, utcnow
-from app.services import campaign_engine, delivery, enrichment
+from app.services import campaign_engine, delivery, email_outbox, enrichment, recovery_runner
 from app.services.discovery import DEFAULT_SOURCES, execute_run
 
 logger = logging.getLogger(__name__)
@@ -103,6 +103,18 @@ async def delivery_tick() -> None:
     await locked("delivery_tick", 300, delivery.tick)
 
 
+async def email_outbox_tick() -> None:
+    # Each message holds its own lease, the same as deliveries do.
+    await locked("email_outbox_tick", 300, email_outbox.tick)
+
+
+async def recovery_tick() -> None:
+    # Sends recovery follow-ups and closes sequences that ran out of attempts.
+    # Nothing here is urgent to the minute, but it must never run twice at once:
+    # two instances advancing one workflow would email the prospect twice.
+    await locked("recovery_tick", 600, recovery_runner.tick)
+
+
 def start() -> None:
     scheduler.add_job(campaign_tick, "interval", seconds=settings.campaign_tick_seconds,
                       id="campaign_tick", max_instances=1, coalesce=True)
@@ -110,6 +122,8 @@ def start() -> None:
     scheduler.add_job(enrichment_tick, "interval", seconds=30, id="enrichment_tick", max_instances=1, coalesce=True)
     scheduler.add_job(session_cleanup, "interval", hours=24, id="session_cleanup", max_instances=1, coalesce=True)
     scheduler.add_job(delivery_tick, "interval", seconds=15, id="delivery_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(email_outbox_tick, "interval", seconds=20, id="email_outbox_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(recovery_tick, "interval", minutes=5, id="recovery_tick", max_instances=1, coalesce=True)
     scheduler.start()
     logger.info("Scheduler started (campaign tick every %ss, discovery check every 30m)", settings.campaign_tick_seconds)
 

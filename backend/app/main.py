@@ -14,7 +14,7 @@ from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.db import database_status, init_db
 from app.routers import (
     admin, analytics, auth, billing, business, calls, campaigns, discovery, enrichment, integrations, lead_segments, leads, notifications,
-    talent, twilio_webhooks, voice, workspace,
+    recovery, talent, email_webhooks, twilio_webhooks, voice, workspace,
 )
 from app.services import scheduler
 
@@ -66,7 +66,7 @@ async def unhandled_exception(request: Request, _exc: Exception):
 
 API = "/api/v1"
 for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
-               billing, admin, integrations, talent, twilio_webhooks):
+               billing, admin, integrations, talent, twilio_webhooks, email_webhooks, recovery):
     app.include_router(module.router, prefix=API)
 app.include_router(enrichment.router, prefix=API)
 app.include_router(lead_segments.router, prefix=API)

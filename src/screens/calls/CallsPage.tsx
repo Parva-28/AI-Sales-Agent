@@ -4,6 +4,7 @@ import { Globe, PhoneForwarded, PhoneIncoming, PhoneOutgoing } from 'lucide-reac
 import { Card } from '../../components/ui/Card';
 import { Label, Select } from '../../components/ui/Field';
 import { EmptyState, ErrorBanner, PageHeader, Pagination, Spinner, StatusBadge } from '../../components/ui/Common';
+import { CallWaveform } from '../../components/ui/CallWaveform';
 import { api, errorText } from '../../lib/api';
 import type { Call, Paginated } from '../../lib/types';
 import { fmtDateTime, fmtDuration } from '../../lib/format';
@@ -37,10 +38,22 @@ export const CallsPage: React.FC = () => {
       .catch((e) => setError(errorText(e)));
   }, [interest, status, page]);
 
+  const live = data?.items.filter((c) => c.status === 'in_progress').length ?? 0;
+
   return (
     <div className="space-y-6">
       <PageHeader title={t('page.calls.title')} subtitle={t('page.calls.subtitle')} />
       <ErrorBanner message={error} />
+
+      {/* Driven by the loaded rows, so it appears only when a call really is connected. */}
+      {live > 0 && (
+        <Card className="space-y-2">
+          <p className="term-label text-text-secondary text-center">
+            {live} {live === 1 ? 'call' : 'calls'} in progress
+          </p>
+          <CallWaveform label={`${live} call${live === 1 ? '' : 's'} in progress`} />
+        </Card>
+      )}
       <Card padding="sm" className="flex flex-wrap gap-3">
         <div className="w-44">
           <Label>Interest</Label>

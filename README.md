@@ -49,18 +49,19 @@ One React codebase runs on **Web, Android and iOS** (Capacitor) against a multi-
 12. [Talent marketplace](#12-talent-marketplace)
 13. [AI voice calling](#13-ai-voice-calling)
 14. [Campaigns](#14-campaigns)
-15. [Plans, quotas and entitlements](#15-plans-quotas-and-entitlements)
-16. [Roles, notifications and admin](#16-roles-notifications-and-admin)
-17. [CRM integration, webhooks and public API](#17-crm-integration-webhooks-and-public-api)
-18. [Security, privacy and fraud controls](#18-security-privacy-and-fraud-controls)
-19. [API reference](#19-api-reference)
-20. [Data model](#20-data-model)
-21. [Frontend](#21-frontend)
-22. [Mobile apps (Android / iOS)](#22-mobile-apps-android--ios)
-23. [Deployment](#23-deployment)
-24. [Testing and verification](#24-testing-and-verification)
-25. [Troubleshooting](#25-troubleshooting)
-26. [Known limits and roadmap](#26-known-limits-and-roadmap)
+15. [Call-drop recovery](#15-call-drop-recovery)
+16. [Plans, quotas and entitlements](#16-plans-quotas-and-entitlements)
+17. [Roles, notifications and admin](#17-roles-notifications-and-admin)
+18. [CRM integration, webhooks and public API](#18-crm-integration-webhooks-and-public-api)
+19. [Security, privacy and fraud controls](#19-security-privacy-and-fraud-controls)
+20. [API reference](#20-api-reference)
+21. [Data model](#21-data-model)
+22. [Frontend](#22-frontend)
+23. [Mobile apps (Android / iOS)](#23-mobile-apps-android-ios)
+24. [Deployment](#24-deployment)
+25. [Testing and verification](#25-testing-and-verification)
+26. [Troubleshooting](#26-troubleshooting)
+27. [Known limits and roadmap](#27-known-limits-and-roadmap)
 
 ---
 
@@ -583,7 +584,75 @@ It says it is an AI, speaks the call's language, and is forbidden from stating a
 
 Monthly campaigns repeat in the next calendar month after a run finishes, on the original start day and local time in the campaign default time zone. Short months use their final day (January 31 -> February 28 -> March 31). Repeat runs never reset completed conversations, and responded prospects cannot be added to another campaign. Explicit callbacks remain attached to the requesting conversation.
 
-## 15. Plans, quotas and entitlements
+## 15. Call-drop recovery
+
+A prospect who answers an AI call and rings off after four seconds is not a
+no-answer. They almost always hung up because an unexpected automated call felt
+like spam — which is a problem context can fix. Before this existed such a call
+was recorded as `no_answer` and consumed a retry, so the platform's strongest
+signal was indistinguishable from nobody picking up.
+
+**What happens.** The call is classified as `immediate_disconnect` when it
+genuinely connected, the prospect never spoke, and it ended inside the threshold
+(12 seconds by default, configurable per campaign). The enrolment stands down
+instead of redialling, and one email goes out explaining who called, why this
+prospect specifically, and that they can reply or name a time. If they answer,
+the reply is classified and the workflow acts on it; if they do not, up to three
+follow-ups go out a day apart inside the same email thread, and then it stops.
+
+**What it will not do.** It never emails a prospect with no address, one who is
+suppressed or on Do-Not-Call, one who already responded, or twice for the same
+call. A refusal, an unsubscribe or a bounce ends every automated channel at once
+and hands the lead back with the reason. Anything the classifier is less than
+75% sure of goes to a person rather than being acted on.
+
+**What the AI may say.** Recovery emails are written only from the tenant's
+approved `BusinessProfile` — description, services, value propositions — and the
+lead's own published requirement. A draft that mentions a price, percentage,
+discount, guarantee or certification is discarded and a templated email built
+purely from stored fields is sent instead. Follow-up nudges are not AI-written
+at all.
+
+**Callback times** are resolved in ordinary code rather than by the model, from
+the prospect's own words anchored to when the reply arrived and to their
+timezone — "call me Friday afternoon" becomes a real instant, and anything
+vaguer produces no booking and an email asking for a time. The second call is
+given the email exchange as context, so it opens by referring to what the
+prospect wrote rather than starting cold.
+
+### Setting it up
+
+Recovery needs an email provider. Without one the workflow records
+`email_provider_not_configured` and ordinary retry behaviour is unchanged, so
+the platform is safe to run with these unset.
+
+1. Add a sending domain in [Resend](https://resend.com) and verify its SPF and
+   DKIM records. **Do not skip this** — cold email from an unverified domain
+   goes to spam and the feature quietly does nothing.
+2. Set `RESEND_API_KEY`, `RESEND_FROM_EMAIL` and `RESEND_FROM_NAME`.
+3. Point a Resend webhook at `POST /api/v1/webhooks/email/inbound` and set
+   `RESEND_WEBHOOK_SECRET` to its signing secret. The same endpoint takes
+   prospect replies and delivery/bounce events. Requests without a valid Svix
+   signature are refused unless `DEBUG=true`.
+4. Tune the defaults in `.env` (`RECOVERY_*`) or per campaign under
+   **When someone hangs up** in the campaign form.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `RECOVERY_ENABLED` | `true` | Master switch; campaigns may override |
+| `RECOVERY_DISCONNECT_SECONDS` | `12` | Answered and gone within this, nothing said, is a drop |
+| `RECOVERY_INITIAL_DELAY_MINUTES` | `2` | Wait before the first email |
+| `RECOVERY_FOLLOWUP_HOURS` | `24` | Gap between follow-ups |
+| `RECOVERY_MAX_FOLLOWUPS` | `3` | After these, the lead goes back to the user |
+| `RECOVERY_REPLY_CONFIDENCE` | `0.75` | Below this, a human decides instead of the AI |
+
+Progress is visible per lead under **Recovery & engagement**, with the full
+email thread, what the AI made of each reply and how confident it was, and
+manual controls to pause, cancel, send a follow-up now, write a reply, move the
+callback or suppress the address. Workspace totals are at `GET /recovery/stats`,
+which counts refusals, opt-outs and bounces alongside the wins.
+
+## 16. Plans, quotas and entitlements
 
 | Plan | Price / month | Leads / month | Voice minutes | Seats | Continuous discovery | Own Twilio |
 |---|---|---|---|---|---|---|
@@ -599,7 +668,7 @@ Monthly campaigns repeat in the next calendar month after a run finishes, on the
 
 ---
 
-## 16. Roles, notifications and admin
+## 17. Roles, notifications and admin
 
 **Roles**
 - `owner` — full control of the workspace: billing, team, telephony, integrations.
@@ -614,7 +683,7 @@ Individual accounts are single-person workspaces, so the Team tab is hidden.
 
 ---
 
-## 17. CRM integration, webhooks and public API
+## 18. CRM integration, webhooks and public API
 
 Configured under **Settings → CRM & integrations** (owner only).
 
@@ -661,7 +730,7 @@ A missing or wrong key returns **401**. The public API allows 60 requests per mi
 
 ---
 
-## 18. Security, privacy and fraud controls
+## 19. Security, privacy and fraud controls
 
 **Security**
 - Passwords hashed with bcrypt; sessions are HS256 JWTs (72 hours by default).
@@ -713,7 +782,7 @@ A missing or wrong key returns **401**. The public API allows 60 requests per mi
 
 ---
 
-## 19. API reference
+## 20. API reference
 
 All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes need `Authorization: Bearer <token>` except register, login, health, Twilio webhooks (signature-checked) and the public API (`X-API-Key`).
 
@@ -745,7 +814,7 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 
 ---
 
-## 20. Data model
+## 21. Data model
 
 | Table | Holds |
 |---|---|
@@ -771,7 +840,7 @@ All timestamps are timezone-aware UTC on both SQLite and PostgreSQL. The schema 
 
 ---
 
-## 21. Frontend
+## 22. Frontend
 
 | Route | Screen |
 |---|---|
@@ -800,7 +869,7 @@ Scripts: `npm run dev` · `npm run build` (typecheck + production build) · `npm
 
 ---
 
-## 22. Mobile apps (Android / iOS)
+## 23. Mobile apps (Android / iOS)
 
 The apps are the same React app inside Capacitor shells, so they always match the web UI.
 
@@ -840,7 +909,7 @@ they are generated, so there is nothing to edit by hand.
 
 ---
 
-## 23. Deployment
+## 24. Deployment
 
 `render.yaml` provisions three things on Render (**New → Blueprint** → select the repo). Everything starts on the free plan, so no card is needed.
 
@@ -860,7 +929,7 @@ Run a **single** API instance: the campaign scheduler and rate limiter live in-p
 
 ---
 
-## 24. Testing and verification
+## 25. Testing and verification
 
 ```bash
 # Frontend
@@ -902,7 +971,7 @@ Also verified in a real browser: registration, business analysis, live discovery
 
 ---
 
-## 25. Troubleshooting
+## 26. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -1053,7 +1122,7 @@ it now has a coherent transcript to read rather than four repeated greetings.
 
 ---
 
-## 26. Known limits and roadmap
+## 27. Known limits and roadmap
 
 - **No live phone call has been placed yet.** The Twilio flow is complete and signature-validated but awaits a phone number and a public URL.
 - **Follow-up emails are drafted, not sent.** An email provider integration is next.

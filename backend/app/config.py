@@ -101,6 +101,23 @@ class Settings(BaseSettings):
     call_max_attempts: int = 3
     max_concurrent_calls_per_tenant: int = 3
 
+    # ── Call-drop recovery (email re-engagement) ──
+    # A prospect who answers and hangs up inside this many seconds without
+    # speaking is treated as an immediate disconnect rather than a no-answer.
+    # Per-campaign settings override every default below.
+    recovery_enabled: bool = True
+    recovery_disconnect_seconds: int = 12
+    recovery_initial_delay_minutes: int = 2
+    recovery_followup_hours: int = 24
+    recovery_max_followups: int = 3
+    recovery_reply_confidence: float = 0.75
+    # Resend: outbound send, inbound replies and delivery events.
+    resend_api_key: str = ""
+    resend_from_email: str = ""
+    resend_from_name: str = ""
+    resend_reply_to: str = ""
+    resend_webhook_secret: str = ""
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -123,6 +140,10 @@ class Settings(BaseSettings):
     @property
     def twilio_configured(self) -> bool:
         return bool(self.twilio_account_sid and self.twilio_auth_token and self.twilio_phone_number)
+
+    @property
+    def email_configured(self) -> bool:
+        return bool(self.resend_api_key and self.resend_from_email)
 
     class Config:
         env_file = ".env"

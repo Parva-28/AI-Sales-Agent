@@ -47,6 +47,9 @@ class AgentContext:
     language: str
     timezone: str
     voicemail_message: str = ""
+    # What already passed between us and this prospect by email, when this call
+    # is a callback they asked for. Empty on a first, cold call.
+    prior_context: str = ""
     # Whether this call is really being recorded. Saying so when it is not is a
     # false statement to the prospect, and in many places a legal disclosure.
     recorded: bool = False
@@ -87,10 +90,41 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         language=call.language or "en",
         timezone=valid_tz(lead.timezone if lead else None) or (campaign.default_timezone if campaign else "UTC") or "UTC",
         voicemail_message=(campaign.voicemail_message if campaign else "") or "",
+        prior_context=await _recovery_context(db, call),
         recorded=call_is_recorded(call),
         handoff_party=handoff_party(account_type, company),
         signoff=signoff(account_type, company),
     )
+
+
+
+async def _recovery_context(db: AsyncSession, call: Call) -> str:
+    """What the prospect already told us by email, for a callback they asked for.
+
+    Without this the agent would open a promised callback as though it were a
+    cold call — after the person had already written in agreeing to talk. That
+    reads as a different, worse company than the one they replied to.
+    """
+    from app.models.db_models import EmailMessage, RecoveryWorkflow
+
+    workflow = (await db.execute(select(RecoveryWorkflow).where(
+        RecoveryWorkflow.callback_call_id == call.id))).scalars().first()
+    if not workflow:
+        return ""
+    messages = (await db.execute(select(EmailMessage).where(
+        EmailMessage.workflow_id == workflow.id).order_by(EmailMessage.created_at))).scalars().all()
+    lines = ["This is not a cold call. An earlier call to this prospect ended after "
+             f"{workflow.disconnect_seconds}s, we emailed to explain, and they replied."]
+    for message in messages:
+        if message.direction == "inbound":
+            lines.append(f"They wrote: {(message.body_text or '').strip()[:400]}")
+        elif message.message_type == "recovery_initial":
+            lines.append(f"We wrote first about: {message.subject}")
+    if workflow.callback_at:
+        lines.append(f"They asked to be called around this time, which is now.")
+    lines.append("Open by thanking them for writing back and referring to what they said. "
+                 "Do not re-introduce the company from scratch.")
+    return "\n".join(lines)
 
 
 def _local_now(tz: str) -> datetime:
@@ -133,6 +167,7 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         value_props=ctx.value_props,
         faqs=ctx.faqs,
         objective=ctx.objective,
+        prior_context=ctx.prior_context,
         questions="; ".join(ctx.questions),
         prospect=ctx.prospect_name or "the prospect",
         prospect_title=f", {ctx.prospect_title}" if ctx.prospect_title else "",

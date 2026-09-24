@@ -14,6 +14,7 @@ import { Input, Label, Select, Textarea } from '../../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
 import { EnrichmentPanel, queueMessage, type QueueResult } from '../../components/shared/EnrichmentPanel';
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
+import { RecoveryPanel } from '../../components/shared/RecoveryPanel';
 import { LanguageSelect } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -413,6 +414,9 @@ export const LeadDetailPage: React.FC = () => {
               </p>
             )}
           </Card>
+
+          {/* Renders itself away unless a call was actually dropped for this lead. */}
+          <RecoveryPanel leadId={lead.id} />
 
           <Card padding="none">
             <div className="px-5 py-4 border-b border-border-hairline">

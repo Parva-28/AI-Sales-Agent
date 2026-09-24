@@ -164,6 +164,18 @@ def campaign_out(c: Campaign, stats: Optional[dict[str, int]] = None) -> dict[st
         "nextRunAt": iso(c.next_run_at),
         "runCount": c.run_count,
         "autoEnrollMinFit": c.auto_enroll_min_fit,
+        # Call-drop recovery. null means "follow the platform default", which is
+        # a different thing from the value that default happens to hold today.
+        "recoveryEnabled": c.recovery_enabled,
+        "recoveryDisconnectSeconds": c.recovery_disconnect_seconds,
+        "recoveryInitialDelayMinutes": c.recovery_initial_delay_minutes,
+        "recoveryFollowupHours": c.recovery_followup_hours,
+        "recoveryMaxFollowups": c.recovery_max_followups,
+        "recoveryAutoReply": c.recovery_auto_reply,
+        "recoveryAutoCallback": c.recovery_auto_callback,
+        "recoveryBusinessHoursOnly": c.recovery_business_hours_only,
+        "recoveryRequireApproval": c.recovery_require_approval,
+        "recoveryMentionSource": c.recovery_mention_source,
         "createdAt": iso(c.created_at),
         "stats": stats or {},
     }

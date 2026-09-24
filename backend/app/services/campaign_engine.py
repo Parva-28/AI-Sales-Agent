@@ -22,10 +22,12 @@ from app.core.activity import audit, notify, record_usage
 from app.core.entitlements import remaining_voice_seconds, trial_expired
 from app.core.fraud import check_call_velocity
 from app.db import SessionLocal
-from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead, Tenant, utcnow
+from app.models.db_models import (BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead,
+                                  RecoveryWorkflow, Tenant, utcnow)
 from app.services import call_opening
 from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
                                         schedule_retry)
+from app.services import recovery
 from app.services.phones import phone_digits
 from app.services.telephony import TelephonyError, place_call, telephony_status
 from app.services.timezones import next_monthly_run, valid_tz, within_window
@@ -322,12 +324,78 @@ async def _place_due_retries(db: AsyncSession, now: datetime) -> None:
                    f"{lead.prospect_name or lead.company_name or 'A prospect'}: {e}", f"/calls/{previous.id}")
 
 
+
+async def _place_due_recovery_callbacks(db: AsyncSession, now: datetime) -> None:
+    """Dial the callbacks prospects asked for by email.
+
+    These are the strongest leads the platform has — someone who hung up on a
+    cold AI call and then wrote back naming a time. Every guard the ordinary
+    dialler applies still applies: the prospect can have opted out, or the
+    workspace can have run out of voice minutes, between the reply and the hour
+    they chose.
+
+    `response_blocks_call` is deliberately not consulted. It exists to stop
+    routine outreach to someone who already responded, and that is exactly who
+    this is — the reply itself is the permission.
+    """
+    due = (await db.execute(select(RecoveryWorkflow).where(
+        RecoveryWorkflow.status == "callback_scheduled",
+        RecoveryWorkflow.callback_at.is_not(None),
+        RecoveryWorkflow.callback_at <= now,
+        RecoveryWorkflow.callback_call_id.is_(None),
+        RecoveryWorkflow.paused.is_(False),
+    ).order_by(RecoveryWorkflow.callback_at).limit(20))).scalars().all()
+
+    for workflow in due:
+        lead = await db.get(Lead, workflow.lead_id)
+        tenant = await db.get(Tenant, workflow.tenant_id)
+        campaign = await db.get(Campaign, workflow.campaign_id) if workflow.campaign_id else None
+        if not lead or not tenant or not lead.phone or tenant.status != "active":
+            workflow.callback_at = None
+            workflow.last_error = "callback_not_possible"
+            continue
+        if lead.status == "do_not_call":
+            workflow.status, workflow.callback_at = "opted_out", None
+            workflow.completed_at = now
+            continue
+        dnc = {phone_digits(x) for x in (await db.execute(
+            select(DoNotCall.phone).where(DoNotCall.tenant_id == tenant.id))).scalars()}
+        if phone_digits(lead.phone) in dnc:
+            workflow.status, workflow.callback_at = "opted_out", None
+            workflow.completed_at = now
+            continue
+        if not telephony_status(tenant)["ready"] or await remaining_voice_seconds(db, tenant) <= 0:
+            workflow.callback_at = now + timedelta(minutes=30)  # look again shortly
+            continue
+        if settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id) <= 0:
+            workflow.callback_at = now + timedelta(minutes=5)
+            continue
+        if not await check_call_velocity(db, tenant.id):
+            workflow.callback_at = now + timedelta(minutes=30)
+            continue
+        try:
+            call = await create_and_dial(db, tenant, lead, campaign, None,
+                                         lead.preferred_language or (campaign.language if campaign else "en"))
+        except TelephonyError as e:
+            logger.warning("Recovery callback dial failed for workflow %s: %s", workflow.id, e)
+            workflow.last_error = str(e)[:300]
+            workflow.callback_at = now + timedelta(minutes=30)
+            notify(db, tenant.id, "recovery.callback_failed", "Could not place a promised callback",
+                   f"{lead.prospect_name or lead.company_name or 'A prospect'}: {e}", f"/leads/{lead.id}")
+            continue
+        workflow.callback_call_id = call.id
+        # Stays callback_scheduled until the call itself resolves the workflow.
+        audit(db, "recovery.callback_placed", tenant_id=tenant.id, target_type="lead", target_id=lead.id,
+              detail={"workflowId": workflow.id, "callId": call.id})
+
+
 async def tick() -> None:
     now = utcnow()
     async with SessionLocal() as db:
         try:
             await _sweep_stale_calls(db, now)
             await _place_due_retries(db, now)
+            await _place_due_recovery_callbacks(db, now)
             await _start_due_campaigns(db, now)
             await db.commit()
             running = (await db.execute(select(Campaign).where(Campaign.status == "running"))).scalars().all()
@@ -372,19 +440,42 @@ async def handle_status(db: AsyncSession, call: Call, twilio_status: str, durati
     cl = await db.get(CampaignLead, call.campaign_lead_id) if call.campaign_lead_id else None
     campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
 
+    # Classify the call before anything acts on it, and start email recovery when
+    # the prospect answered and hung up on the agent within seconds. Until this
+    # ran, such a call was indistinguishable from nobody picking up and it burned
+    # a retry attempt. `recovered` is only true once an email sequence really
+    # started — a drop we cannot email still follows the ordinary retry path,
+    # because going quiet would be worse than calling back.
+    try:
+        _, recovered = await recovery.handle_call_outcome(db, call, campaign)
+    except Exception:  # a recovery failure must never lose the call's own result
+        logger.exception("Recovery handling failed for call %s", call.id)
+        recovered = False
+
     if call.status == "completed" and any(t.get("speaker") == "prospect" for t in call.transcript or []):
         _spawn(analyze_call_background(call.id))  # analysis resolves the enrolment
     elif cl and cl.status == "calling":
-        outcome = call.status if call.status in ("busy", "no_answer", "failed", "voicemail") else "no_answer"
-        schedule_retry(cl, campaign, outcome)
+        if recovered:
+            # Redialling immediately is exactly what made them hang up, so the
+            # enrolment stands down and the email sequence carries the lead.
+            cl.status, cl.outcome = "completed", recovery.OUTCOME_IMMEDIATE_DISCONNECT
+        else:
+            outcome = call.status if call.status in ("busy", "no_answer", "failed", "voicemail") else "no_answer"
+            schedule_retry(cl, campaign, outcome)
         call.analyzed = True
-        call.summary = {"voicemail": "Reached voicemail — left the campaign message.",
-                        "busy": "Line was busy.", "no_answer": "No answer.", "failed": "Call could not be connected.",
-                        "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation.")
+        call.summary = (f"Answered, then hung up after {recovery.connected_seconds(call)}s without speaking. "
+                        "Recovery email sequence started." if recovered else
+                        {"voicemail": "Reached voicemail — left the campaign message.",
+                         "busy": "Line was busy.", "no_answer": "No answer.",
+                         "failed": "Call could not be connected.",
+                         "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation."))
     elif not cl and call.direction == "outbound" and call.channel == "phone":
         # A "Call now" that nobody picked up. Campaign calls are retried through
-        # their enrolment; this one has only itself to count attempts on.
-        schedule_call_retry(call, await db.get(Lead, call.lead_id) if call.lead_id else None)
+        # their enrolment; this one has only itself to count attempts on. A drop
+        # now being recovered by email is not redialled — that email is the next
+        # contact, and two channels at once is what makes outreach feel like spam.
+        if not recovered:
+            schedule_call_retry(call, await db.get(Lead, call.lead_id) if call.lead_id else None)
         call.analyzed = True
         call.summary = {"voicemail": "Reached voicemail — left a message.",
                         "busy": "Line was busy.", "no_answer": "No answer.", "failed": "Call could not be connected.",

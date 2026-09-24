@@ -7,8 +7,10 @@ import { Button } from '../../components/ui/Button';
 import { Input, Label, Select } from '../../components/ui/Field';
 import { ErrorBanner, InfoBanner, PageHeader, StatusBadge } from '../../components/ui/Common';
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
+import { CallWaveform } from '../../components/ui/CallWaveform';
 import { LanguageSelect, useLanguages } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
+import { AudioLevelMeter } from '../../lib/audioLevel';
 import type { Call, Lead, Paginated } from '../../lib/types';
 
 interface TurnResponse {
@@ -59,6 +61,9 @@ export const TestCallPage: React.FC = () => {
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const meter = useRef(new AudioLevelMeter());
+  // Stable identity: the waveform polls this every frame, so it must not change.
+  const getLevel = useRef(() => meter.current.level()).current;
 
   useEffect(() => {
     api.get<Paginated<Lead>>('/leads', { pageSize: 100, sort: 'fit' }).then((r) => {
@@ -67,9 +72,11 @@ export const TestCallPage: React.FC = () => {
       if (lead?.preferredLanguage) setLanguage(lead.preferredLanguage);
     });
     api.get<{ speechToText: boolean }>('/voice/status').then((s) => setServerStt(s.speechToText)).catch(() => undefined);
+    const m = meter.current;
     return () => {
       audioRef.current?.pause();
       window.speechSynthesis?.cancel();
+      m.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -89,6 +96,7 @@ export const TestCallPage: React.FC = () => {
     window.speechSynthesis?.cancel();
     if (audio) {
       audioRef.current = new Audio(`data:audio/wav;base64,${audio}`);
+      meter.current.attachElement(audioRef.current);
       audioRef.current.play().catch(() => undefined);
     } else if (window.speechSynthesis) {
       const u = new SpeechSynthesisUtterance(reply);
@@ -104,6 +112,8 @@ export const TestCallPage: React.FC = () => {
   };
 
   const start = async () => {
+    // Browsers start audio contexts suspended; this click is the gesture that frees it.
+    meter.current.resume();
     setError(null);
     setBusy(true);
     setLines([]);
@@ -148,6 +158,7 @@ export const TestCallPage: React.FC = () => {
     if (useServerMic) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        meter.current.attachStream(stream);
         const rec = new MediaRecorder(stream);
         chunks.current = [];
         rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
@@ -243,6 +254,7 @@ export const TestCallPage: React.FC = () => {
               </div>
             </div>
           </div>
+          {callId && <CallWaveform label="Test call in progress" className="py-1" getLevel={getLevel} />}
           <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
             {lines.map((l, i) => (
               <div key={i} className={clsx('flex', l.speaker === 'agent' ? 'justify-start' : 'justify-end')}>

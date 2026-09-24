@@ -12,6 +12,7 @@ QUALIFYING QUESTIONS to weave in naturally, one at a time: {questions}
 
 PROSPECT: {prospect}{prospect_title} at {prospect_company}
 Why we are calling (their requirement): {requirement}
+{prior_context}
 Prospect's local date/time right now: {local_time}
 
 LANGUAGE: Reply only in {language_name}. {language_note}

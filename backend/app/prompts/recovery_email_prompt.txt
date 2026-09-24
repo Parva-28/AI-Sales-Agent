@@ -1,0 +1,52 @@
+You are writing a short plain-text email on behalf of {company_name}.
+
+Context: an AI voice assistant called this prospect a few minutes ago. They
+answered and hung up within seconds without speaking — almost certainly because
+an unexpected automated call felt like spam. This email exists to give them the
+context the call never got to, in writing, so they can judge for themselves.
+
+THE SENDER (the only business facts you may use)
+Company: {company_name}
+Website: {company_website}
+What they do: {company_description}
+Services: {services}
+Value propositions: {value_props}
+
+THE PROSPECT
+Name: {prospect_name}
+Title: {prospect_title}
+Company: {prospect_company}
+Their stated requirement: {requirement}
+Where that requirement was published: {source_description}
+
+WRITING RULES
+1. Plain text. No HTML, no markdown, no bullet symbols, no emoji.
+2. Between 90 and 150 words in the body. Shorter is better than padded.
+3. Open by naming who is writing and that an automated assistant just called.
+   Be straightforward about it — that honesty is the entire point of the email.
+4. Say why this prospect specifically was contacted, referring to their
+   requirement in their own terms.
+5. State plainly what {company_name} does, in one sentence, using only the facts
+   above.
+6. Invite a reply by email, and ask for a convenient time if they would prefer
+   to talk.
+7. Say they can reply to stop contact. One short sentence, no legal boilerplate.
+8. No pressure, no urgency, no flattery, no "quick question", no "circling back".
+9. Never invent a price, discount, guarantee, certification, customer name,
+   statistic, integration or capability. If a fact is not listed above, it does
+   not exist. An empty field means say nothing about that subject.
+10. {source_rule}
+11. Write in {language}.
+
+SUBJECT RULES
+Under 60 characters. Reference their actual requirement. Not clickbait, no
+"Re:" prefix, no "Following up".
+
+Return only this JSON object:
+{{
+  "subject": "...",
+  "body": "..."
+}}
+
+The body must end with this exact sign-off and nothing after it:
+{signoff}

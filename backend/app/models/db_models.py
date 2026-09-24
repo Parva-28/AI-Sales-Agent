@@ -201,6 +201,10 @@ class Lead(Base):
     interest_score: Mapped[int] = mapped_column(Integer, default=0)
     is_hot: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     assigned_user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # Set alongside status="handed_off" so the workspace can say *why* it is back
+    # with a person. negative_response | no_response_after_recovery | email_bounced
+    # | ai_low_confidence | prospect_requested_human | complex_question | manual_review
+    attention_reason: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
@@ -264,6 +268,18 @@ class Campaign(Base):
     run_count: Mapped[int] = mapped_column(Integer, default=0)
     # For leads_and_calling: auto-enroll newly discovered leads above this fit score
     auto_enroll_min_fit: Mapped[int] = mapped_column(Integer, default=75)
+    # Call-drop recovery. NULL means "use the platform default" so changing the
+    # default moves every campaign that never set its own value.
+    recovery_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    recovery_disconnect_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recovery_initial_delay_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recovery_followup_hours: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recovery_max_followups: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recovery_auto_reply: Mapped[bool] = mapped_column(Boolean, default=True)
+    recovery_auto_callback: Mapped[bool] = mapped_column(Boolean, default=True)
+    recovery_business_hours_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    recovery_require_approval: Mapped[bool] = mapped_column(Boolean, default=False)
+    recovery_mention_source: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
@@ -334,6 +350,11 @@ class Call(Base):
     next_retry_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
     retry_cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
     voicemail_left: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Normalised outcome across providers, decided once the call ends. `status`
+    # stays exactly as the provider reported it; this is what the product reasons
+    # about. no_answer | busy | voicemail | immediate_disconnect | conversation
+    # | technical_failure | canceled
+    outcome_class: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
 
@@ -535,6 +556,152 @@ class Delivery(Base):
     delivered_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+# ───────────────────── Call-drop recovery (email re-engagement) ─────────────────────
+
+
+class RecoveryWorkflow(Base):
+    """One attempt to win back a prospect who hung up on the AI call.
+
+    At most one workflow exists per call, and the unique constraint is what makes
+    that true under duplicate provider webhooks rather than a prior read.
+    """
+
+    __tablename__ = "recovery_workflows"
+    __table_args__ = (UniqueConstraint("call_id", name="uq_recovery_call"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("rcv"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    call_id: Mapped[str] = mapped_column(String(40), index=True)
+    # pending_email | email_sent | waiting_reply | replied | callback_scheduled
+    # | needs_human | no_response | bounced | opted_out | completed | cancelled
+    status: Mapped[str] = mapped_column(String(30), default="pending_email", index=True)
+    trigger_reason: Mapped[str] = mapped_column(String(40), default="immediate_disconnect")
+    disconnect_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    sequence_number: Mapped[int] = mapped_column(Integer, default=1)
+
+    initial_email_sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    followup_count: Mapped[int] = mapped_column(Integer, default=0)
+    # The scheduler claims work by this column; NULL means nothing is due.
+    next_followup_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    last_reply_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    reply_intent: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    reply_confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    reply_summary: Mapped[str] = mapped_column(Text, default="")
+
+    callback_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    callback_timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    callback_call_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    handover_reason: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class EmailMessage(Base):
+    """One email in or out, and for outbound the queue row that sends it.
+
+    Outbound rows are claimed with a lease exactly like `Delivery`, so a crash
+    mid-send never loses the message and a retry never emails the prospect twice.
+    """
+
+    __tablename__ = "email_messages"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_email_idempotency"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("eml"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[Optional[str]] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), nullable=True, index=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    workflow_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+
+    direction: Mapped[str] = mapped_column(String(10), default="outbound")  # outbound | inbound
+    # recovery_initial | recovery_followup | recovery_reply | manual | prospect_reply
+    message_type: Mapped[str] = mapped_column(String(30), default="recovery_initial")
+    followup_number: Mapped[int] = mapped_column(Integer, default=0)
+    authored_by: Mapped[str] = mapped_column(String(10), default="ai")  # ai | user | prospect
+
+    from_email: Mapped[str] = mapped_column(String(320), default="")
+    to_email: Mapped[str] = mapped_column(String(320), default="")
+    subject: Mapped[str] = mapped_column(String(500), default="")
+    body_text: Mapped[str] = mapped_column(Text, default="")
+
+    # Threading. `message_id` is the RFC 5322 Message-ID we generate or receive;
+    # `thread_root_id` groups a conversation without depending on the provider.
+    provider_message_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, index=True)
+    message_id: Mapped[Optional[str]] = mapped_column(String(300), nullable=True, index=True)
+    in_reply_to: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    thread_root_id: Mapped[Optional[str]] = mapped_column(String(300), nullable=True, index=True)
+
+    # queued | sending | sent | delivered | bounced | complained | failed | received
+    delivery_status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    # Set by the caller so a retried job reuses this row instead of sending again.
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+
+    sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    received_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class EmailReplyAnalysis(Base):
+    """What the AI made of one inbound reply, kept as structured fields.
+
+    Stored apart from the message so re-classifying never rewrites the prospect's
+    actual words, and so every automated decision stays auditable.
+    """
+
+    __tablename__ = "email_reply_analyses"
+    __table_args__ = (UniqueConstraint("email_message_id", name="uq_reply_analysis_message"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("rpa"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    email_message_id: Mapped[str] = mapped_column(String(40), index=True)
+    workflow_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+
+    intent: Mapped[str] = mapped_column(String(40), default="UNCLEAR", index=True)
+    sentiment: Mapped[str] = mapped_column(String(20), default="neutral")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    interested: Mapped[bool] = mapped_column(Boolean, default=False)
+    callback_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    requested_datetime_text: Mapped[str] = mapped_column(String(200), default="")
+    resolved_callback_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    requires_human: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_auto_reply: Mapped[bool] = mapped_column(Boolean, default=False)
+    return_date: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    questions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    raw_output: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class EmailSuppression(Base):
+    """An address this tenant must not email again.
+
+    `DoNotCall` covers phone numbers; this is its email counterpart, and both are
+    checked before any outreach leaves the system.
+    """
+
+    __tablename__ = "email_suppressions"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_suppression_tenant_email"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("sup"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    # unsubscribe | negative_reply | hard_bounce | complaint | manual
+    reason: Mapped[str] = mapped_column(String(30), default="unsubscribe")
+    source_message_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class AuthSession(Base):

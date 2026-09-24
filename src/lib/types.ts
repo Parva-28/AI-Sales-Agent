@@ -230,6 +230,18 @@ export interface Campaign {
   nextRunAt: string | null;
   runCount: number;
   autoEnrollMinFit: number;
+  // Call-drop recovery. null means "use the platform default", which is not the
+  // same as the value that default currently holds.
+  recoveryEnabled: boolean | null;
+  recoveryDisconnectSeconds: number | null;
+  recoveryInitialDelayMinutes: number | null;
+  recoveryFollowupHours: number | null;
+  recoveryMaxFollowups: number | null;
+  recoveryAutoReply: boolean;
+  recoveryAutoCallback: boolean;
+  recoveryBusinessHoursOnly: boolean;
+  recoveryRequireApproval: boolean;
+  recoveryMentionSource: boolean;
   createdAt: string;
   stats: Record<string, number>;
 }
@@ -521,4 +533,96 @@ export interface Match {
   sessions: AgentSession[];
   createdAt: string;
   updatedAt: string;
+}
+
+
+// ── Call-drop recovery ───────────────────────────────────────────────────────
+
+export type RecoveryStatus =
+  | 'pending_email' | 'email_sent' | 'waiting_reply' | 'replied' | 'callback_scheduled'
+  | 'needs_human' | 'no_response' | 'bounced' | 'opted_out' | 'completed' | 'cancelled';
+
+export type HandoverReason =
+  | 'negative_response' | 'no_response_after_recovery' | 'email_bounced' | 'ai_low_confidence'
+  | 'prospect_requested_human' | 'complex_question' | 'manual_review';
+
+export interface RecoveryWorkflow {
+  id: string;
+  leadId: string;
+  campaignId: string | null;
+  callId: string;
+  status: RecoveryStatus;
+  paused: boolean;
+  triggerReason: string;
+  disconnectSeconds: number;
+  sequenceNumber: number;
+  initialEmailSentAt: string | null;
+  followupCount: number;
+  nextFollowupAt: string | null;
+  lastReplyAt: string | null;
+  replyIntent: string | null;
+  replyConfidence: number;
+  replySummary: string;
+  callbackAt: string | null;
+  callbackTimezone: string | null;
+  callbackCallId: string | null;
+  handoverReason: HandoverReason | null;
+  lastError: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface RecoveryReplyAnalysis {
+  intent: string;
+  sentiment: string;
+  confidence: number;
+  interested: boolean;
+  callbackRequested: boolean;
+  requestedTimeText: string | null;
+  resolvedCallbackAt: string | null;
+  timezone: string | null;
+  requiresHuman: boolean;
+  isAutoReply: boolean;
+  summary: string;
+  questions: string[];
+}
+
+export interface RecoveryMessage {
+  id: string;
+  direction: 'outbound' | 'inbound';
+  messageType: string;
+  followupNumber: number;
+  authoredBy: 'ai' | 'user' | 'prospect';
+  fromEmail: string;
+  toEmail: string;
+  subject: string;
+  body: string;
+  deliveryStatus: string;
+  lastError: string | null;
+  sentAt: string | null;
+  receivedAt: string | null;
+  createdAt: string;
+  analysis: RecoveryReplyAnalysis | null;
+}
+
+export interface LeadRecovery {
+  workflow: RecoveryWorkflow | null;
+  messages: RecoveryMessage[];
+  attentionReason: HandoverReason | null;
+  emailSuppressed: boolean;
+}
+
+export interface RecoveryStats {
+  immediateDrops: number;
+  emailsSent: number;
+  replies: number;
+  replyRate: number;
+  positiveReplies: number;
+  callbacksScheduled: number;
+  recoveredLeads: number;
+  recoveryRate: number;
+  noResponse: number;
+  optedOut: number;
+  bounced: number;
+  needsHuman: number;
 }

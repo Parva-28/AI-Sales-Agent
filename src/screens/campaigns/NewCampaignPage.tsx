@@ -49,7 +49,17 @@ export const NewCampaignPage: React.FC = () => {
     voicemailEnabled: true,
     voicemailMessage: '',
     recurrence: 'none' as Campaign['recurrence'],
-    autoEnrollMinFit: 75
+    autoEnrollMinFit: 75,
+    recoveryEnabled: true,
+    recoveryDisconnectSeconds: 12,
+    recoveryInitialDelayMinutes: 2,
+    recoveryFollowupHours: 24,
+    recoveryMaxFollowups: 3,
+    recoveryAutoReply: true,
+    recoveryAutoCallback: true,
+    recoveryBusinessHoursOnly: true,
+    recoveryRequireApproval: false,
+    recoveryMentionSource: true
   });
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [selected, setSelected] = useState<string[]>(preselected);
@@ -314,6 +324,106 @@ export const NewCampaignPage: React.FC = () => {
               campaign's language, and may only use facts from your profile and FAQs.
             </p>
           </div>
+        )}
+      </Card>
+
+      <Card className="space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold">5 · When someone hangs up</h2>
+          <p className="text-xs text-text-secondary mt-1">
+            A prospect who answers and rings off in a few seconds usually did not trust an unexpected
+            automated call. Rather than redial, the platform emails them the context the call never got
+            to, reads their reply, and books a time if they ask for one.
+          </p>
+        </div>
+        <Toggle
+          checked={form.recoveryEnabled}
+          onChange={(v) => set('recoveryEnabled', v)}
+          label="Email prospects who hang up on the AI call"
+        />
+        {form.recoveryEnabled && (
+          <>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <Label hint="answered, then gone without speaking">Treat a hangup within</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={form.recoveryDisconnectSeconds}
+                    onChange={(e) => set('recoveryDisconnectSeconds', Number(e.target.value))}
+                  />
+                  <span className="text-sm text-text-secondary shrink-0">seconds</span>
+                </div>
+              </div>
+              <div>
+                <Label hint="gives the call time to settle">Send the first email after</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    value={form.recoveryInitialDelayMinutes}
+                    onChange={(e) => set('recoveryInitialDelayMinutes', Number(e.target.value))}
+                  />
+                  <span className="text-sm text-text-secondary shrink-0">minutes</span>
+                </div>
+              </div>
+              <div>
+                <Label>Wait between follow-ups</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={336}
+                    value={form.recoveryFollowupHours}
+                    onChange={(e) => set('recoveryFollowupHours', Number(e.target.value))}
+                  />
+                  <span className="text-sm text-text-secondary shrink-0">hours</span>
+                </div>
+              </div>
+              <div>
+                <Label hint="after the first email; then it stops">Maximum follow-ups</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={form.recoveryMaxFollowups}
+                  onChange={(e) => set('recoveryMaxFollowups', Number(e.target.value))}
+                />
+              </div>
+            </div>
+            <Toggle
+              checked={form.recoveryAutoCallback}
+              onChange={(v) => set('recoveryAutoCallback', v)}
+              label="Book the callback automatically when a prospect names a time"
+            />
+            <Toggle
+              checked={form.recoveryAutoReply}
+              onChange={(v) => set('recoveryAutoReply', v)}
+              label="Reply asking for a time when a prospect is interested but does not give one"
+            />
+            <Toggle
+              checked={form.recoveryBusinessHoursOnly}
+              onChange={(v) => set('recoveryBusinessHoursOnly', v)}
+              label="Keep callbacks inside the calling window above"
+            />
+            <Toggle
+              checked={form.recoveryMentionSource}
+              onChange={(v) => set('recoveryMentionSource', v)}
+              label="Say the requirement was publicly posted"
+            />
+            <Toggle
+              checked={form.recoveryRequireApproval}
+              onChange={(v) => set('recoveryRequireApproval', v)}
+              label="Hold AI replies for my approval before they send"
+            />
+            <p className="text-xs text-text-secondary">
+              A prospect who declines, asks to be removed, or whose address bounces is never emailed again,
+              and the lead comes back to you with the reason.
+            </p>
+          </>
         )}
       </Card>
 

@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { ScoreRing } from '../../components/ui/ScoreRing';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
+import { CallWaveform } from '../../components/ui/CallWaveform';
 import { api, errorText } from '../../lib/api';
 import type { Call } from '../../lib/types';
 import { fmtDateTime, fmtDuration, titleCase } from '../../lib/format';
@@ -114,6 +115,13 @@ export const CallDetailPage: React.FC = () => {
         </div>
       </div>
       <ErrorBanner message={error || call.error} />
+      {/* Only 'in_progress' means audio is actually flowing; queued and ringing
+          keep the plain banner so the waveform never implies a conversation. */}
+      {call.status === 'in_progress' && (
+        <Card>
+          <CallWaveform label="Call in progress" />
+        </Card>
+      )}
       {waiting && (
         <InfoBanner icon={<Loader2 className="w-4 h-4 animate-spin" />}>
           {LIVE.includes(call.status) ? 'The call is in progress — the transcript updates live.' : 'The AI is analysing the conversation…'}

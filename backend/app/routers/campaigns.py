@@ -44,6 +44,18 @@ class CampaignIn(BaseModel):
     voicemailMessage: str = ""
     recurrence: str = Field(default="none", pattern="^(none|daily|weekly|monthly)$")
     autoEnrollMinFit: int = Field(default=75, ge=0, le=100)
+    # Call-drop recovery. None keeps the platform default rather than freezing
+    # today's value onto the campaign.
+    recoveryEnabled: Optional[bool] = None
+    recoveryDisconnectSeconds: Optional[int] = Field(default=None, ge=1, le=120)
+    recoveryInitialDelayMinutes: Optional[int] = Field(default=None, ge=0, le=1440)
+    recoveryFollowupHours: Optional[int] = Field(default=None, ge=1, le=336)
+    recoveryMaxFollowups: Optional[int] = Field(default=None, ge=0, le=10)
+    recoveryAutoReply: bool = True
+    recoveryAutoCallback: bool = True
+    recoveryBusinessHoursOnly: bool = True
+    recoveryRequireApproval: bool = False
+    recoveryMentionSource: bool = True
     launch: bool = False
 
 
@@ -64,6 +76,16 @@ class CampaignPatch(BaseModel):
     voicemailMessage: Optional[str] = None
     recurrence: Optional[str] = Field(default=None, pattern="^(none|daily|weekly|monthly)$")
     autoEnrollMinFit: Optional[int] = Field(default=None, ge=0, le=100)
+    recoveryEnabled: Optional[bool] = None
+    recoveryDisconnectSeconds: Optional[int] = Field(default=None, ge=1, le=120)
+    recoveryInitialDelayMinutes: Optional[int] = Field(default=None, ge=0, le=1440)
+    recoveryFollowupHours: Optional[int] = Field(default=None, ge=1, le=336)
+    recoveryMaxFollowups: Optional[int] = Field(default=None, ge=0, le=10)
+    recoveryAutoReply: Optional[bool] = None
+    recoveryAutoCallback: Optional[bool] = None
+    recoveryBusinessHoursOnly: Optional[bool] = None
+    recoveryRequireApproval: Optional[bool] = None
+    recoveryMentionSource: Optional[bool] = None
 
 
 PATCH_MAP = {
@@ -72,6 +94,13 @@ PATCH_MAP = {
     "windowEnd": "window_end", "respectLeadTimezone": "respect_lead_timezone", "defaultTimezone": "default_timezone",
     "maxAttempts": "max_attempts", "retryIntervalMinutes": "retry_interval_minutes", "voicemailEnabled": "voicemail_enabled",
     "voicemailMessage": "voicemail_message", "recurrence": "recurrence", "autoEnrollMinFit": "auto_enroll_min_fit",
+    "recoveryEnabled": "recovery_enabled", "recoveryDisconnectSeconds": "recovery_disconnect_seconds",
+    "recoveryInitialDelayMinutes": "recovery_initial_delay_minutes",
+    "recoveryFollowupHours": "recovery_followup_hours", "recoveryMaxFollowups": "recovery_max_followups",
+    "recoveryAutoReply": "recovery_auto_reply", "recoveryAutoCallback": "recovery_auto_callback",
+    "recoveryBusinessHoursOnly": "recovery_business_hours_only",
+    "recoveryRequireApproval": "recovery_require_approval",
+    "recoveryMentionSource": "recovery_mention_source",
 }
 
 
@@ -126,6 +155,13 @@ async def create_campaign(body: CampaignIn, request: Request, current: CurrentUs
         respect_lead_timezone=body.respectLeadTimezone, default_timezone=body.defaultTimezone,
         max_attempts=body.maxAttempts, retry_interval_minutes=body.retryIntervalMinutes,
         voicemail_enabled=body.voicemailEnabled, voicemail_message=body.voicemailMessage, recurrence=body.recurrence,
+        recovery_enabled=body.recoveryEnabled, recovery_disconnect_seconds=body.recoveryDisconnectSeconds,
+        recovery_initial_delay_minutes=body.recoveryInitialDelayMinutes,
+        recovery_followup_hours=body.recoveryFollowupHours, recovery_max_followups=body.recoveryMaxFollowups,
+        recovery_auto_reply=body.recoveryAutoReply, recovery_auto_callback=body.recoveryAutoCallback,
+        recovery_business_hours_only=body.recoveryBusinessHoursOnly,
+        recovery_require_approval=body.recoveryRequireApproval,
+        recovery_mention_source=body.recoveryMentionSource,
         auto_enroll_min_fit=body.autoEnrollMinFit, created_by=current.id,
     )
     db.add(campaign)

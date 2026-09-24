@@ -9,10 +9,12 @@ Context for AI coding agents working in this repo. `README.md` covers the produc
 
 ## Backend conventions (FastAPI, async SQLAlchemy 2)
 - Settings: add every env var to `app/config.py` and `.env.example`.
-- Models: `app/models/db_models.py`. Use `UTCDateTime()` for datetimes (SQLite drops tzinfo otherwise). Tables come from `create_all` on startup; there are no migrations yet.
+- Models: `app/models/db_models.py`. Use `UTCDateTime()` for datetimes (SQLite drops tzinfo otherwise). Schema changes need an Alembic revision in `backend/migrations/versions/`; `app/db.py` applies them on startup. Guard each step with a fresh inspector (`inspector.info_cache.clear()`) — a database stamped at the baseline may already carry the column.
 - JSON columns: **reassign, don't mutate** (e.g. `call.transcript = [*call.transcript, entry]`). SQLAlchemy doesn't track in-place mutation.
 - Serialization: `app/core/serializers.py` (camelCase out). Side effects: `audit()`, `notify()`, `record_usage()` from `app/core/activity.py`. The caller commits.
 - Gates: `ensure_active` / `ensure_lead_gen` / `ensure_calling` (`core/entitlements.py`). AI calling also requires `BusinessProfile.validation_status == "approved"` and `telephony_status(...).ready`.
+- Outreach suppression: check **both** `DoNotCall` (phone) and `EmailSuppression` (email) before any contact leaves the system. `services/recovery.py` owns the email side.
+- Email: `services/email/` is the provider abstraction (Resend adapter today). Never call a vendor directly — queue an `EmailMessage` and let `email_outbox` send it, so a retry cannot email a prospect twice.
 - LLM calls: go through `gemini_service.generate_json/generate_object` (retry + backoff + JSON repair). Prompts live in `app/prompts/*.txt` and use `.format()`, so escape literal braces as `{{ }}`. Parse LLM output with `x.get(k) or default` and `ensure_str_list()`, because models return explicit `null`s.
 - Background work: discovery runs via `asyncio.create_task`; the campaign engine and continuous discovery via APScheduler (`services/scheduler.py`, disabled with `RUN_SCHEDULER=false` in tests).
 - Twilio webhooks (`routers/twilio_webhooks.py`) verify `X-Twilio-Signature`. Unsigned requests are accepted only when `DEBUG=true`.
