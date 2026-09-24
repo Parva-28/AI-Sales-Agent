@@ -16,9 +16,9 @@ from app.core.activity import audit
 from app.core.entitlements import ensure_calling, remaining_voice_seconds
 from app.core.fraud import check_call_velocity
 from app.core.security import CurrentUser, client_ip, get_current_user
-from app.core.serializers import call_out
+from app.core.serializers import call_out, iso
 from app.db import get_db
-from app.models.db_models import BusinessProfile, Call, DoNotCall, Lead
+from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead
 from app.services.call_analysis import analyze_call
 from app.services.campaign_engine import create_and_dial
 from app.services.languages import LANGUAGES, list_languages
@@ -64,6 +64,97 @@ async def list_calls(
     rows = (await db.execute(select(Call, Lead).outerjoin(Lead, Lead.id == Call.lead_id).where(*conds)
                              .order_by(Call.created_at.desc()).offset((page - 1) * pageSize).limit(pageSize))).all()
     return {"items": [call_out(c, lead, include_transcript=False) for c, lead in rows], "total": total}
+
+
+# ───────────────────────────── Call outcomes ─────────────────────────────
+#
+# One verdict per call, for the "Call outcomes" log: did it end in a meeting, is the
+# AI going to try again (and when), or was the prospect not a fit. Everything is
+# read from what the call and its campaign enrolment already record.
+
+MISSED_CLASSES = {"no_answer", "busy", "voicemail", "immediate_disconnect", "technical_failure"}
+MISSED_STATUSES = {"no_answer", "busy", "failed", "voicemail", "canceled"}
+LIVE_STATUSES = {"queued", "ringing", "in_progress"}
+VERDICTS = ("meeting", "interested", "callback", "missed", "not_qualified", "talked", "in_progress")
+
+
+def call_verdict(call: Call) -> str:
+    if call.status in LIVE_STATUSES:
+        return "in_progress"
+    if call.meeting_at:
+        return "meeting"
+    if call.agent_outcome in ("interested", "handoff") or call.interest_level == "hot":
+        return "interested"
+    if call.callback_requested_at:
+        return "callback"
+    if call.agent_outcome in ("not_interested", "do_not_call") or call.interest_level in ("not_interested", "cold"):
+        return "not_qualified"
+    if call.outcome_class in MISSED_CLASSES or call.status in MISSED_STATUSES:
+        return "missed"
+    return "talked"
+
+
+def _next_try(call: Call, enrolment: Optional[CampaignLead]):
+    """When the AI will call this prospect again, if it will."""
+    if enrolment and enrolment.last_call_id == call.id and enrolment.next_attempt_at \
+            and enrolment.status not in ("handed_off", "completed", "interested", "not_interested", "skipped"):
+        return enrolment.next_attempt_at
+    if not call.campaign_id and call.next_retry_at and not call.retry_cancelled:
+        return call.next_retry_at
+    return None
+
+
+@router.get("/outcomes")
+async def call_outcomes(
+    verdict: Optional[str] = None,
+    limit: int = Query(200, ge=1, le=500),
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(
+        select(Call, Lead, CampaignLead, Campaign)
+        .outerjoin(Lead, Lead.id == Call.lead_id)
+        .outerjoin(CampaignLead, CampaignLead.id == Call.campaign_lead_id)
+        .outerjoin(Campaign, Campaign.id == Call.campaign_id)
+        .where(Call.tenant_id == current.tenant_id, Call.channel == "phone")
+        .order_by(Call.created_at.desc()).limit(limit)
+    )).all()
+    items, counts = [], {v: 0 for v in VERDICTS}
+    for call, lead, enrolment, campaign in rows:
+        v = call_verdict(call)
+        counts[v] += 1
+        if verdict and v != verdict:
+            continue
+        reason = call.next_best_action_reason or ""
+        if v == "not_qualified" and call.objections:
+            reason = "; ".join(call.objections[:2]) or reason
+        items.append({
+            "callId": call.id,
+            "verdict": v,
+            "calledAt": iso(call.started_at or call.created_at),
+            "durationSeconds": call.duration_seconds,
+            "status": call.status,
+            "outcomeClass": call.outcome_class,
+            "attempt": enrolment.attempts if enrolment and enrolment.attempts else call.attempt_number,
+            "maxAttempts": campaign.max_attempts if campaign else None,
+            "campaign": {"id": campaign.id, "name": campaign.name} if campaign else None,
+            "lead": {"id": lead.id, "prospectName": lead.prospect_name, "companyName": lead.company_name,
+                     "phone": lead.phone, "email": lead.email, "requirementTitle": lead.requirement_title,
+                     "timezone": lead.timezone} if lead else None,
+            "toNumber": call.to_number,
+            "language": call.language,
+            "meetingAt": iso(call.meeting_at),
+            "callbackAt": iso(call.callback_requested_at),
+            "nextTryAt": iso(_next_try(call, enrolment)),
+            "voicemailLeft": call.voicemail_left,
+            "interestLevel": call.interest_level,
+            "interestScore": call.interest_score,
+            "summary": call.summary,
+            "nextBestAction": call.next_best_action,
+            "reason": reason,
+            "analyzed": call.analyzed,
+        })
+    return {"items": items, "counts": counts}
 
 
 @router.get("/{call_id}")

@@ -28,6 +28,7 @@ const CampaignsPage = lazy(() => import('./screens/campaigns/CampaignsPage').the
 const NewCampaignPage = lazy(() => import('./screens/campaigns/NewCampaignPage').then((m) => ({ default: m.NewCampaignPage })));
 const CampaignDetailPage = lazy(() => import('./screens/campaigns/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
 const CallsPage = lazy(() => import('./screens/calls/CallsPage').then((m) => ({ default: m.CallsPage })));
+const CallOutcomesPage = lazy(() => import('./screens/calls/CallOutcomesPage').then((m) => ({ default: m.CallOutcomesPage })));
 const CallDetailPage = lazy(() => import('./screens/calls/CallDetailPage').then((m) => ({ default: m.CallDetailPage })));
 const TestCallPage = lazy(() => import('./screens/calls/TestCallPage').then((m) => ({ default: m.TestCallPage })));
 const ProspectsPage = lazy(() => import('./screens/ProspectsPage').then((m) => ({ default: m.ProspectsPage })));
@@ -100,6 +101,7 @@ export default function App() {
                   </Route>
 
                   <Route path="/calls" element={<CallsPage />} />
+                  <Route path="/call-outcomes" element={<CallOutcomesPage />} />
                   <Route path="/calls/:callId" element={<CallDetailPage />} />
                   <Route path="/test-call" element={<TestCallPage />} />
                   <Route path="/settings" element={<SettingsPage />} />

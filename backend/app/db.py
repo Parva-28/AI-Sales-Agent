@@ -33,12 +33,24 @@ def _normalize_url(url: str) -> str:
 
 DATABASE_URL = _normalize_url(settings.database_url)
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
+# Supabase's transaction pooler (port 6543, PgBouncer) cannot keep prepared
+# statements between transactions, so asyncpg's statement cache must be off.
+TRANSACTION_POOLER = ":6543/" in DATABASE_URL
+
+
+def _connect_args() -> dict:
+    if IS_SQLITE:
+        return {"check_same_thread": False}
+    if TRANSACTION_POOLER:
+        return {"statement_cache_size": 0, "prepared_statement_cache_size": 0}
+    return {}
+
 
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
     pool_pre_ping=not IS_SQLITE,
-    connect_args={"check_same_thread": False} if IS_SQLITE else {},
+    connect_args=_connect_args(),
 )
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 

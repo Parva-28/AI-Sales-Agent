@@ -338,6 +338,9 @@ export interface Call {
   nextBestAction: string;
   nextBestActionReason: string;
   callbackRequestedAt: string | null;
+  /** A meeting the prospect agreed to on the call (UTC). */
+  meetingAt?: string | null;
+  outcomeClass?: string | null;
   attemptNumber: number;
   nextRetryAt: string | null;
   retryCancelled: boolean;
@@ -402,6 +405,37 @@ export interface Subscription {
   usage: { leads: number; voiceMinutes: number; aiRequests: number; discoveryRuns: number; apiRequests: number };
   /** stripe = card checkout; invoice = plan changes apply now and are billed outside the platform. */
   paymentProvider: 'stripe' | 'invoice' | null;
+}
+
+export type CallVerdict = 'meeting' | 'interested' | 'callback' | 'missed' | 'not_qualified' | 'talked' | 'in_progress';
+
+/** GET /calls/outcomes — one verdict per AI phone call. */
+export interface CallOutcome {
+  callId: string;
+  verdict: CallVerdict;
+  calledAt: string | null;
+  durationSeconds: number;
+  status: string;
+  outcomeClass: string | null;
+  attempt: number;
+  maxAttempts: number | null;
+  campaign: { id: string; name: string } | null;
+  lead: {
+    id: string; prospectName: string | null; companyName: string | null; phone: string | null; email: string | null;
+    requirementTitle: string | null; timezone: string | null;
+  } | null;
+  toNumber: string | null;
+  language: string;
+  meetingAt: string | null;
+  callbackAt: string | null;
+  nextTryAt: string | null;
+  voicemailLeft: boolean;
+  interestLevel: string | null;
+  interestScore: number;
+  summary: string;
+  nextBestAction: string;
+  reason: string;
+  analyzed: boolean;
 }
 
 /** POST /billing/change-plan: a Stripe checkout to follow, or (invoice billing) the updated workspace. */

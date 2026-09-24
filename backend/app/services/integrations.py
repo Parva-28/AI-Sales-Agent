@@ -80,10 +80,10 @@ async def hubspot_list_contacts(token: str, max_records: int = 1000) -> list[dic
 
 async def hubspot_push(token: str, lead: dict[str, Any], note: str) -> str:
     """Create or update the contact, then attach a note with the AI call outcome."""
-    name = (lead.get("prospectName") or "").split(" ", 1)
+    first, last = contact_name(lead)
     props = {k: v for k, v in {
-        "firstname": name[0] if name and name[0] else None,
-        "lastname": name[1] if len(name) > 1 else None,
+        "firstname": first,
+        "lastname": last,
         "email": lead.get("email"),
         "phone": lead.get("phone"),
         "company": lead.get("companyName"),
@@ -117,10 +117,41 @@ async def hubspot_push(token: str, lead: dict[str, Any], note: str) -> str:
     return contact_id
 
 
+def contact_name(lead: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+    """A readable HubSpot name. Most public posts carry no person's name; the record
+    is then named for the company, or for where the post was found, never invented."""
+    name = (lead.get("prospectName") or "").strip()
+    if name:
+        parts = name.split(" ", 1)
+        return parts[0], parts[1] if len(parts) > 1 else None
+    platform = (lead.get("sourcePlatform") or "").split(" (")[0].strip()
+    if lead.get("companyName"):
+        return lead["companyName"], f"(via {platform})" if platform else None
+    return "Prospect", f"via {platform}" if platform else None
+
+
+def lead_note(lead: dict[str, Any]) -> str:
+    """What a salesperson needs about a lead that has not been called yet."""
+    fit = lead.get("fit") or {}
+    url = lead.get("sourceUrl") or ""
+    link = f'<a href="{url}">{url}</a>' if url else ""
+    parts = [
+        f"<b>KHOJ.AI opportunity: {lead.get('requirementTitle') or 'public requirement'}</b>",
+        f"Fit {fit.get('total', 0)}/100 ({fit.get('label') or ''}). {fit.get('reasoning') or ''}",
+        "<b>Evidence:</b> " + " / ".join(f"\"{s}\"" for s in (lead.get("evidenceSnippets") or [])[:2])
+        if lead.get("evidenceSnippets") else "",
+        f"<b>Found on:</b> {lead.get('sourcePlatform') or ''} {link}",
+        "" if (lead.get("email") or lead.get("phone")) else
+        "<b>No public phone or email.</b> Reach them on the original post above, where they published the requirement.",
+    ]
+    return "<br>".join(p for p in parts if p)
+
+
 def call_note(lead: dict[str, Any], call: dict[str, Any]) -> str:
     q = call.get("qualification") or {}
     parts = [
         f"<b>AI Sales Agent — {call.get('interestLevel', 'unknown')} prospect (interest {call.get('interestScore', 0)}/100)</b>",
+        f"<b>Meeting booked:</b> {call['meetingAt']} (UTC)" if call.get("meetingAt") else "",
         call.get("summary") or "",
         f"<b>Next-best action:</b> {call.get('nextBestAction') or '—'}",
         "<b>Qualification:</b> " + "; ".join(f"{k}: {v}" for k, v in q.items()),

@@ -20,7 +20,7 @@ from app.core.serializers import call_out, lead_out
 from app.db import get_db
 from app.models.db_models import Call, Delivery, Lead, Tenant, utcnow
 from app.services.integrations import (
-    HubSpotError, call_note, deliver_webhook, hubspot_list_contacts, hubspot_push, hubspot_verify,
+    HubSpotError, call_note, deliver_webhook, hubspot_list_contacts, hubspot_push, hubspot_verify, lead_note,
 )
 from app.services.phones import normalize_phone, phone_digits
 from app.services.timezones import resolve_timezone
@@ -165,7 +165,7 @@ async def push_lead(lead_id: str, current: CurrentUser = Depends(get_current_use
     call = (await db.execute(select(Call).where(Call.lead_id == lead.id, Call.analyzed.is_(True))
                              .order_by(Call.created_at.desc()).limit(1))).scalar_one_or_none()
     lead_d = lead_out(lead)
-    note = call_note(lead_d, call_out(call)) if call else f"Lead from AI Sales Agent: {lead.requirement_title or ''} {lead.source_url or ''}"
+    note = call_note(lead_d, call_out(call)) if call else lead_note(lead_d)
     try:
         contact_id = await hubspot_push(_token(current.tenant), lead_d, note)
     except HubSpotError as e:

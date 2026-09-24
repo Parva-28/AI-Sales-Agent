@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  ArrowLeft, ExternalLink, Flame, Headphones, Lightbulb, PhoneCall, PhoneOutgoing, RefreshCw, Search, Trash2,
+  ArrowLeft, ExternalLink, Flame, Headphones, Lightbulb, PhoneCall, PhoneOutgoing, RefreshCw, Search, Send, Trash2,
   TrendingUp
 } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
@@ -220,6 +220,20 @@ export const LeadDetailPage: React.FC = () => {
               Test call in browser
             </Button>
           </Link>
+          {hubspot && (
+            <Button
+              variant="outline"
+              leftIcon={<Send className="w-4 h-4" />}
+              isLoading={busy === 'hubspot'}
+              onClick={() => act('hubspot', async () => {
+                await api.post(`/integrations/hubspot/push/${leadId}`);
+                setNotice('Sent to HubSpot with a note: the latest AI call summary, or the original post if there is no call yet.');
+                setTimeout(() => setNotice(null), 4000);
+              })}
+            >
+              Send to HubSpot
+            </Button>
+          )}
           {tenant?.callingEnabled && (
             <>
               <Button variant="outline" leftIcon={<PhoneCall className="w-4 h-4" />} onClick={() => setCampaignOpen(true)}>
@@ -454,15 +468,6 @@ export const LeadDetailPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Contact & company</h2>
               <div className="flex gap-1">
-                {hubspot && (
-                  <Button size="sm" variant="ghost" isLoading={busy === 'hubspot'} onClick={() => act('hubspot', async () => {
-                    await api.post(`/integrations/hubspot/push/${leadId}`);
-                    setNotice('Pushed to HubSpot');
-                    setTimeout(() => setNotice(null), 2500);
-                  })}>
-                    Push to HubSpot
-                  </Button>
-                )}
                 {(lead.companyWebsite || lead.companyName) && (
                   <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />} isLoading={busy === 'enrich'} onClick={() => act('enrich', async () => { const result = await api.post<QueueResult>('/enrichment', { leadIds: [leadId], retry: true }); setNotice(queueMessage(result)); setEnrichmentRefresh((v) => v + 1); })}>
                     Enrich
@@ -470,6 +475,22 @@ export const LeadDetailPage: React.FC = () => {
                 )}
               </div>
             </div>
+            {!lead.phone && !lead.email && lead.sourceUrl && (
+              // Brief, note 4: without public contact details the prospect is reached where
+              // they posted. Say so, rather than leave empty boxes that look like missing data.
+              <div className="p-3 bg-accent-tint/60 border border-border-hairline text-sm space-y-2">
+                <div className="font-semibold">No public phone or email</div>
+                <p className="text-xs text-text-secondary">
+                  This prospect published the requirement without contact details, so none are shown or invented.
+                  Reach them where they posted it. If you find a contact, add it below.
+                </p>
+                <a href={lead.sourceUrl} target="_blank" rel="noreferrer">
+                  <Button size="sm" variant="outline" rightIcon={<ExternalLink className="w-3.5 h-3.5" />}>
+                    Contact on {(lead.sourcePlatform || 'the original post').split(' (')[0]}
+                  </Button>
+                </a>
+              </div>
+            )}
             {field('prospectName', 'Name')}
             {field('title', 'Job title')}
             {field('companyName', 'Company')}

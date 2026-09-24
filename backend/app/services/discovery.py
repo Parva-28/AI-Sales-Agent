@@ -391,6 +391,21 @@ def _explicit(value: Any, text: str) -> Optional[str]:
     return v if v and v.lower() in text.lower() else None
 
 
+_FIRST_PERSON = re.compile(r"\b(i|i'm|im|me|my|we|we're|our|us|am|you|your)\b", re.I)
+
+
+def plausible_job_title(value: Optional[str]) -> Optional[str]:
+    """A job title is a short role ("CTO", "Head of IT"), not a sentence from the post.
+    The model sometimes copies a line of the post into this field ("I am done with
+    this ..."), which then shows on the lead and in the CRM as the person's title."""
+    if not value:
+        return None
+    v = value.strip()
+    if len(v) > 60 or len(v.split()) > 7 or _FIRST_PERSON.search(v) or v.endswith(("!", "?", ".")):
+        return None
+    return v
+
+
 def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict, weights: Optional[dict] = None) -> Lead:
     source_text = f"{post.title}\n{post.text}\n{post.company or ''}\n{post.location or ''}"
     intent, icp, urgency = clamp(r.get("buying_intent")), clamp(r.get("icp_match")), clamp(r.get("urgency"))
@@ -405,6 +420,8 @@ def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict, weights: Opt
             val = post.company
         if key == "location" and not val and post.location:
             val = post.location
+        if key == "title":
+            val = plausible_job_title(val)
         values[key] = val
         if val:
             field_sources[key] = "source_post"

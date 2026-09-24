@@ -25,6 +25,7 @@ const DICT: Record<string, Entry> = {
   'nav.leads': { en: 'Lead Management', hi: 'लीड प्रबंधन', gu: 'લીડ વ્યવસ્થાપન', es: 'Gestión de leads' },
   'nav.campaigns': { en: 'Campaigns', hi: 'कैंपेन', gu: 'ઝુંબેશ', es: 'Campañas' },
   'nav.calls': { en: 'Voice Agents', hi: 'वॉइस एजेंट', gu: 'વોઇસ એજન્ટ', es: 'Agentes de voz' },
+  'nav.callOutcomes': { en: 'Call Outcomes', hi: 'कॉल परिणाम', gu: 'કૉલ પરિણામ', es: 'Resultados de llamadas' },
   'nav.testCall': { en: 'Live Call Demo', hi: 'लाइव कॉल डेमो', gu: 'લાઇવ કૉલ ડેમો', es: 'Demo de llamada' },
   'nav.integrations': { en: 'CRM & Integrations', hi: 'CRM और इंटीग्रेशन', gu: 'CRM અને ઇન્ટિગ્રેશન', es: 'CRM e integraciones' },
   'nav.prospects': { en: 'Qualification Review', hi: 'योग्यता समीक्षा', gu: 'લાયકાત સમીક્ષા', es: 'Revisión de calificación' },

@@ -121,7 +121,7 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None)
     vr = VoiceResponse()
     if turn["intent"] != "continue":
-        await apply_agent_intent(db, call, turn["intent"], turn["callback_at"])
+        await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
         await _speak(vr, turn["reply"], call.language, audio_id, started)
         transfer_to = await _handoff_number(db, call) if turn["intent"] == "handoff" else None
         if transfer_to:

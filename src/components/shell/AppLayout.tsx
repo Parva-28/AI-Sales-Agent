@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { clsx } from 'clsx';
 import { AgentAvatar } from '../ui/AgentAvatar';
 import {
-  BarChart3, Bell, Briefcase, Building2, CalendarClock, Compass, CreditCard, Flame, Headphones, IdCard,
+  BarChart3, Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Compass, CreditCard, Flame, Headphones, IdCard,
   LayoutDashboard, LogOut, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText, Search, Settings,
   ShieldCheck, UserSearch, Users, X
 } from 'lucide-react';
@@ -50,6 +50,7 @@ const COMPANY_SECTIONS: NavSection[] = [
     title: 'VOICE ENGINE',
     items: [
       { key: 'nav.calls', path: '/calls', icon: PhoneForwarded },
+      { key: 'nav.callOutcomes', path: '/call-outcomes', icon: ClipboardCheck },
       { key: 'nav.testCall', path: '/test-call', icon: Headphones }
     ]
   },
@@ -94,6 +95,7 @@ const INDIVIDUAL_SECTIONS: NavSection[] = [
     title: 'VOICE ENGINE',
     items: [
       { key: 'nav.calls', path: '/calls', icon: PhoneForwarded },
+      { key: 'nav.callOutcomes', path: '/call-outcomes', icon: ClipboardCheck },
       { key: 'nav.testCall', path: '/test-call', icon: Headphones }
     ]
   },

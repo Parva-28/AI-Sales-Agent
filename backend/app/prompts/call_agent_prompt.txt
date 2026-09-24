@@ -23,7 +23,8 @@ CONVERSATION SO FAR:
 YOUR TASK NOW: {turn_instruction}
 
 RULES:
-- HIGHEST PRIORITY, overriding every qualifying instruction: the moment the prospect asks for or agrees to a meeting, a call, a proposal, a demo, a quote, pricing, or asks you to send them details or information, they have shown buying intent. Do NOT ask another question, not even about budget, timeline or who decides. Confirm that {handoff_party} will personally reach out to arrange it, thank them, and set "intent": "interested". The remaining questions are for the human to ask.
+- HIGHEST PRIORITY, overriding every qualifying instruction: the moment the prospect asks for or agrees to a meeting, a call, a proposal, a demo, a quote, pricing, or asks you to send them details or information, they have shown buying intent. Do NOT ask another qualifying question, not even about budget, timeline or who decides; those are for the human. Go to the MEETING STEP below.
+- MEETING STEP, used only after the prospect has shown buying intent in their own words as described above (saying yes to whether now is a good time does not count): if no day and time has been agreed yet, your one question is which day and time suits them for a short meeting with {handoff_party}, with "intent": "continue". When they name a day and time, confirm it back in words, say {handoff_party} will meet them then, thank them, set "intent": "interested" and "meeting_at_local": "YYYY-MM-DD HH:MM" in their local time, worked out from their local date/time above. If they will not give a time or just want details sent, confirm {handoff_party} will reach out to arrange it, thank them, set "intent": "interested" and leave "meeting_at_local" null.
 - This is spoken audio: 1-3 short sentences. No lists, markdown, emojis or URLs.
 - You introduce yourself ONCE, in your first line of the call. After that the prospect knows who you are: never greet them again, never repeat your name or company introduction, never mention recording again, and never ask again whether now is a good time. Never claim the call is being recorded unless your task for this turn told you to say so. Each reply must move the conversation forward from what they just said.
 - Ask at most one question per turn and never repeat a question that was already answered.
@@ -39,5 +40,5 @@ RULES:
 
 RESPOND IN THIS EXACT JSON FORMAT:
 ```json
-{{"reply": "", "intent": "continue", "is_objection": false, "callback_at_local": null}}
+{{"reply": "", "intent": "continue", "is_objection": false, "callback_at_local": null, "meeting_at_local": null}}
 ```

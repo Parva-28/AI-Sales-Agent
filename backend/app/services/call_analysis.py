@@ -30,12 +30,17 @@ def prospect_spoke(call: Call) -> bool:
     return any(t.get("speaker") == "prospect" and (t.get("text") or "").strip() for t in call.transcript or [])
 
 
-async def apply_agent_intent(db: AsyncSession, call: Call, intent: str, callback_at=None) -> None:
+async def apply_agent_intent(db: AsyncSession, call: Call, intent: str, callback_at=None, meeting_at=None) -> None:
     """Immediate side effects of an intent detected during the live call."""
     call.agent_outcome = intent
     lead = await db.get(Lead, call.lead_id) if call.lead_id else None
     if intent == "callback" and callback_at:
         call.callback_requested_at = callback_at
+    if intent in ("interested", "handoff") and meeting_at:
+        call.meeting_at = meeting_at
+        who = (lead.prospect_name or lead.company_name or "a prospect") if lead else "a prospect"
+        notify(db, call.tenant_id, "meeting.booked", f"Meeting booked with {who}",
+               f"Agreed on the AI call for {meeting_at.strftime('%d %b %Y, %H:%M')} UTC.", "/call-outcomes")
     if intent == "do_not_call" and lead:
         lead.status = "do_not_call"
         if lead.phone and not (await db.execute(select(DoNotCall.id).where(

@@ -358,6 +358,9 @@ class Call(Base):
     agent_outcome: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     silence_count: Mapped[int] = mapped_column(Integer, default=0)
     callback_requested_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # A meeting the prospect agreed to on the call, at the time they chose (UTC). Unlike a
+    # callback, nothing re-dials for it: the client's team runs the meeting.
+    meeting_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
     # Retrying a call placed outside a campaign. Campaign calls are retried through
     # CampaignLead instead, which already tracks attempts against the campaign's rules.
     attempt_number: Mapped[int] = mapped_column(Integer, default=1)

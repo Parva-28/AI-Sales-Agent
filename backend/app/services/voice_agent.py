@@ -154,8 +154,8 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
                     "an AI assistant for the company, {recording_disclosure}and ask how you can help."),
         "reply": ("You have already introduced yourself; do not greet them again. First decide whether the prospect "
                   "has just asked for a meeting, a call, a proposal, a quote, pricing, or for information to be sent "
-                  "to them. If they have, STOP qualifying: that is a buying signal — hand the conversation over and "
-                  "set intent to interested. Otherwise respond to what they said and ask your next question."),
+                  "to them. If they have, STOP qualifying: that is a buying signal — follow the MEETING STEP. "
+                  "Otherwise respond to what they said and ask your next question."),
         "silence": "The prospect has not said anything. Politely check whether they can hear you.",
         "wrap_up": "The call has run long. Thank the prospect, propose the next step, and close the call.",
     }
@@ -210,6 +210,7 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         "intent": intent,
         "is_objection": bool(raw.get("is_objection")),
         "callback_at": parse_callback(raw.get("callback_at_local"), ctx.timezone),
+        "meeting_at": parse_callback(raw.get("meeting_at_local"), ctx.timezone) if intent in ("interested", "handoff") else None,
     }
 
 

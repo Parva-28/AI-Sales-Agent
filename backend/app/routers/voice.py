@@ -112,7 +112,7 @@ async def session_turn(
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None)
     ended = turn["intent"] != "continue"
     if ended:
-        await apply_agent_intent(db, call, turn["intent"], turn["callback_at"])
+        await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
     await db.commit()
     return {"prospectText": prospect_text, "reply": turn["reply"], "audio": await _speak(turn["reply"], call.language),
             "intent": turn["intent"], "isObjection": turn["is_objection"], "ended": ended}
