@@ -190,13 +190,24 @@ export interface SourceInfo {
   requires: string | null;
 }
 
+/** GET /discovery/schedule — journey step 8, when discovery re-scans on its own. */
+export interface DiscoverySchedule {
+  enabled: boolean;
+  intervalHours: number;
+  pausedReason: string | null;
+  lastRunAt: string | null;
+  lastTrigger: string | null;
+  running: boolean;
+  nextRunAt: string | null;
+}
+
 export interface DiscoveryRun {
   id: string;
   trigger: 'manual' | 'scheduled';
   status: 'running' | 'completed' | 'failed';
   criteria: { keywords?: string[]; industries?: string[]; locations?: string[]; minFit?: number; queries?: string[] };
   sources: string[];
-  sourceStats: Record<string, { fetched: number; errors: string[] }>;
+  sourceStats: Record<string, { fetched: number; errors: string[]; dropped?: number }>;
   recordsScanned: number;
   relevantFound: number;
   leadsCreated: number;
@@ -242,6 +253,7 @@ export interface Campaign {
   recoveryBusinessHoursOnly: boolean;
   recoveryRequireApproval: boolean;
   recoveryMentionSource: boolean;
+  targetRegions: string[];
   createdAt: string;
   stats: Record<string, number>;
 }
@@ -267,6 +279,7 @@ export interface TelephonyStatus {
   mode: 'platform' | 'own';
   platformAvailable?: boolean;
   fromNumber?: string | null;
+  handoffNumber?: string | null;
   inboundWebhook?: string;
   statusWebhook?: string;
 }
@@ -278,7 +291,8 @@ export interface CampaignDetail extends Campaign {
 }
 
 export interface TranscriptLine {
-  /** 'system' is what the line heard from an answering machine, never the prospect. */
+  /** 'system' is never the prospect: either what an answering machine said, or, with
+   *  kind 'transfer', the moment the call was put through to a person. */
   speaker: 'agent' | 'prospect' | 'system';
   text: string;
   at: string;
@@ -365,6 +379,7 @@ export interface Plan {
   voiceMinutes: number;
   seats: number;
   continuousDiscovery: boolean;
+  discoveryIntervalHours: number;
   ownTelephony: boolean;
   features: string[];
 }

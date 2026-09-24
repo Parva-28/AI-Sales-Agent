@@ -5,8 +5,18 @@ Subscription entitlements: trial expiry, product access and monthly quotas.
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.activity import usage_this_month
 from app.models.db_models import Tenant, utcnow
+
+
+# Journey step 8: every plan discovers continuously; a bigger plan re-scans more often.
+# Growth uses the operator's DISCOVERY_INTERVAL_HOURS.
+DISCOVERY_EVERY_HOURS = {"trial": 24, "starter": 12, "enterprise": 2}
+
+
+def discovery_interval_hours(plan: str) -> int:
+    return DISCOVERY_EVERY_HOURS.get(plan, settings.discovery_interval_hours)
 
 
 def trial_expired(tenant: Tenant) -> bool:

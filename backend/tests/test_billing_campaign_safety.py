@@ -12,8 +12,12 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 _scratch = tempfile.TemporaryDirectory(prefix="khoj-regressions-")
+# The webhook tests sign requests with TWILIO_AUTH_TOKEN and the app verifies against
+# it, and valid_signature() refuses an empty token outright. Pin one here or the suite
+# is green only on a machine whose .env happens to carry a real Twilio token.
 os.environ.update(DATABASE_URL=f"sqlite+aiosqlite:///{Path(_scratch.name).as_posix()}/test.db",
-                  DEBUG="false", RUN_SCHEDULER="false", JWT_SECRET="regression-only-" + "x" * 40)
+                  DEBUG="false", RUN_SCHEDULER="false", JWT_SECRET="regression-only-" + "x" * 40,
+                  TWILIO_AUTH_TOKEN="regression-only-twilio-token")
 
 import httpx
 from sqlalchemy import select

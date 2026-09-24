@@ -4,6 +4,7 @@ test calls. Grounded in the tenant's business profile, FAQs and campaign.
 """
 
 import logging
+import asyncio
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -54,6 +55,8 @@ class AgentContext:
     # false statement to the prospect, and in many places a legal disclosure.
     recorded: bool = False
     handoff_party: str = "a member of our team"  # who follows up after the AI hands over
+    # Whether asking for a person can actually transfer the call.
+    can_transfer: bool = False
     signoff: str = "our team"
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -93,6 +96,7 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         prior_context=await _recovery_context(db, call),
         recorded=call_is_recorded(call),
         handoff_party=handoff_party(account_type, company),
+        can_transfer=bool(call.channel == "phone" and tenant and tenant.handoff_number),
         signoff=signoff(account_type, company),
     )
 
@@ -139,7 +143,8 @@ def _transcript_text(transcript: list[dict[str, Any]], ctx: AgentContext) -> str
     return "\n".join(lines) or "(the call has just connected — nothing said yet)"
 
 
-async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply") -> dict[str, Any]:
+async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply",
+                     deadline: Optional[float] = None) -> dict[str, Any]:
     """mode: opening | reply | silence | wrap_up"""
     instructions = {
         "opening": ("This is your first line of the call. Greet the prospect, say you are an AI assistant calling "
@@ -162,6 +167,9 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         agent_name=ctx.agent_name,
         company_name=ctx.company_name,
         handoff_party=ctx.handoff_party,
+        handoff_instruction=(f"tell them you are putting them through to {ctx.handoff_party} right now"
+                     if ctx.can_transfer else
+                     f"say {ctx.handoff_party} will contact them shortly"),
         company_description=ctx.company_description,
         services=ctx.services,
         value_props=ctx.value_props,
@@ -179,8 +187,12 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         transcript=_transcript_text(transcript, ctx),
         turn_instruction=instructions.get(mode, instructions["reply"]),
     )
+    generate = gemini_service.generate_object(prompt)
     try:
-        raw = await gemini_service.generate_object(prompt)
+        raw = await (asyncio.wait_for(generate, deadline) if deadline else generate)
+    except (TimeoutError, asyncio.TimeoutError):
+        logger.warning("Agent turn exceeded its %.1fs budget; falling back to a holding line", deadline)
+        raw = {}
     except Exception:
         logger.exception("Agent turn generation failed")
         raw = {}

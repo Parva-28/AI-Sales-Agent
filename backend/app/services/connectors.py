@@ -140,7 +140,12 @@ async def contracts_finder(client: httpx.AsyncClient, query: str, limit: int) ->
 
 
 async def jobicy(client: httpx.AsyncClient, query: str, limit: int) -> list[RawPost]:
-    resp = await client.get("https://jobicy.com/api/v2/remote-jobs", params={"count": limit, "tag": query.lower()})
+    # Jobicy matches one tag, so a whole phrase ("sharepoint migration") matches nothing
+    # and the source returned zero for every multi-word query. Send its longest word,
+    # which is the distinctive one far more often than not.
+    words = query.lower().split()
+    tag = max(words, key=len) if words else ""
+    resp = await client.get("https://jobicy.com/api/v2/remote-jobs", params={"count": limit, "tag": tag})
     resp.raise_for_status()
     posts = []
     for job in resp.json().get("jobs", [])[:limit]:
@@ -249,7 +254,10 @@ async def reddit(client: httpx.AsyncClient, query: str, limit: int) -> list[RawP
 async def freelancer(client: httpx.AsyncClient, query: str, limit: int) -> list[RawPost]:
     resp = await client.get(
         "https://www.freelancer.com/api/projects/0.1/projects/active/",
-        params={"query": query, "limit": limit, "full_description": "true", "job_details": "true"},
+        # Newest first. Without a sort the API returns whatever order it likes, which is
+        # why this source used to fill a run with projects posted months ago.
+        params={"query": query, "limit": limit, "full_description": "true", "job_details": "true",
+                "sort_field": "time_updated", "reverse_sort": "true"},
     )
     resp.raise_for_status()
     posts = []

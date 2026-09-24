@@ -8,13 +8,16 @@ Run from backend: .venv/Scripts/python -m unittest discover -s tests -v
 No network calls: the search response is supplied by the test.
 """
 import unittest
+from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
 
 from app.config import settings
-from app.services.connectors import (list_sources, reddit, source_available, source_name,
+from app.models.db_models import Lead, utcnow
+from app.services.connectors import (RawPost, list_sources, reddit, source_available, source_name,
                                      tavily_social, tavily_web)
+from app.services.discovery import cap_per_source, default_sources_for, drop_stale
 
 
 def search_response(*urls: str) -> httpx.Response:
@@ -158,6 +161,57 @@ class SourceAvailabilityTests(unittest.TestCase):
             self.assertFalse(source_available("reddit"))
             row = next(s for s in list_sources() if s["id"] == "reddit")
             self.assertEqual(row["requires"], "REDDIT_CLIENT_ID")
+
+
+class SourceSelectionTests(unittest.TestCase):
+    """Which sources suit which kind of seller."""
+
+    def test_a_company_is_not_sent_to_the_bidding_boards(self):
+        with patch.object(settings, "tavily_api_key", "test-key"):
+            chosen = default_sources_for("business")
+        self.assertNotIn("freelancer", chosen, "bid requests are not B2B prospects")
+        self.assertNotIn("remotive", chosen, "a company hiring staff is not buying a service")
+        self.assertIn("web", chosen)
+
+    def test_an_individual_gets_the_work_they_can_actually_win(self):
+        chosen = default_sources_for("individual")
+        self.assertIn("freelancer", chosen, "projects are exactly this persona's opportunities")
+        self.assertIn("remotive", chosen)
+
+    def test_a_company_with_no_search_key_still_has_somewhere_to_look(self):
+        """Two regional tender feeds do not fill a page; something real must stand in."""
+        with patch.object(settings, "tavily_api_key", ""), \
+             patch.object(settings, "reddit_client_id", ""):
+            chosen = default_sources_for("business")
+        self.assertIn("freelancer", chosen, "better a weaker fit than an empty result")
+
+
+class RecencyTests(unittest.TestCase):
+    def test_posts_older_than_the_window_are_dropped(self):
+        old = RawPost(platform="Freelancer.com", url="https://x.test/1", title="t", text="t",
+                      posted_at=utcnow() - timedelta(days=90), extra={"source_id": "freelancer"})
+        new = RawPost(platform="Freelancer.com", url="https://x.test/2", title="t", text="t",
+                      posted_at=utcnow() - timedelta(days=3), extra={"source_id": "freelancer"})
+        self.assertEqual([p.url for p in drop_stale([old, new])], [new.url])
+
+    def test_an_undated_post_is_dropped_unless_the_search_was_already_recent(self):
+        unknown = RawPost(platform="Freelancer.com", url="https://x.test/3", title="t", text="t",
+                          extra={"source_id": "freelancer"})
+        searched = RawPost(platform="Web (acme.test)", url="https://x.test/4", title="t", text="t",
+                           extra={"source_id": "web"})
+        kept = [p.url for p in drop_stale([unknown, searched])]
+        self.assertNotIn(unknown.url, kept, "an undated bid request must not pass as fresh")
+        self.assertIn(searched.url, kept, "the web search itself was limited to the window")
+
+
+class SourceShareTests(unittest.TestCase):
+    def test_one_source_cannot_fill_the_page(self):
+        leads = [Lead(tenant_id="t", dedupe_key=str(i), source_platform="Freelancer.com") for i in range(10)]
+        leads += [Lead(tenant_id="t", dedupe_key=f"r{i}", source_platform="Reddit r/devops") for i in range(4)]
+        kept = cap_per_source(leads, 10)
+        from_freelancer = sum(1 for l in kept if l.source_platform == "Freelancer.com")
+        self.assertLessEqual(from_freelancer, 4, "no source may take more than its share")
+        self.assertTrue(any(l.source_platform.startswith("Reddit") for l in kept), "the others must still appear")
 
 
 if __name__ == "__main__":

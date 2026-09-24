@@ -124,7 +124,7 @@ export const PlansPage: React.FC = () => {
             disabled={!sub.plan.continuousDiscovery || !t.leadGenEnabled}
             onChange={(v) => setProducts({ continuousDiscovery: v })}
             label="Continuous discovery"
-            description={sub.plan.continuousDiscovery ? 'Automatic re-scans every few hours.' : 'Available on Growth and above.'}
+            description={sub.plan.continuousDiscovery ? `Automatic re-scans every ${sub.plan.discoveryIntervalHours} hours with your last search criteria.` : 'Available on Growth and above.'}
           />
         </Card>
       </div>

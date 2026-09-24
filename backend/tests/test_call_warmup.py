@@ -24,6 +24,7 @@ from twilio.request_validator import RequestValidator
 from app.config import settings
 from app.models.db_models import Call
 from app.services import audio_cache, call_opening
+from app.services.voice_agent import build_context
 from app.services.voice_service import voice_service
 
 OPENING = {"reply": "Good morning, this is Rizzon, an AI assistant calling on behalf of Futurrizon.",
@@ -49,6 +50,15 @@ class CallFixture(unittest.IsolatedAsyncioTestCase):
         self.db.add(call)
         await self.db.commit()
         return call
+
+    async def answer(self, call: Call):
+        """The webhook Twilio calls the moment the prospect picks up."""
+        path, query = "/api/v1/twilio/voice/answer", f"call_id={call.id}"
+        form = {"CallSid": "CAtest", "CallStatus": "in-progress", "AnsweredBy": "human"}
+        url = f"{settings.public_base_url.rstrip('/')}{path}?{query}"
+        signature = RequestValidator(settings.twilio_auth_token).compute_signature(url, form)
+        return await self.client.post(f"/twilio/voice/answer?{query}", data=form,
+                                      headers={"X-Twilio-Signature": signature})
 
 
 class PreparedOpeningTests(CallFixture):
@@ -114,15 +124,6 @@ class SynthesisDeadlineTests(unittest.IsolatedAsyncioTestCase):
 class AnswerWebhookTests(CallFixture):
     """The webhook Twilio calls when the prospect picks up."""
 
-    async def answer(self, call: Call):
-        path = "/api/v1/twilio/voice/answer"
-        query = f"call_id={call.id}"
-        form = {"CallSid": "CAtest", "CallStatus": "in-progress", "AnsweredBy": "human"}
-        url = f"{settings.public_base_url.rstrip('/')}{path}?{query}"
-        signature = RequestValidator(settings.twilio_auth_token).compute_signature(url, form)
-        return await self.client.post(f"/twilio/voice/answer?{query}", data=form,
-                                      headers={"X-Twilio-Signature": signature})
-
     async def test_a_prepared_greeting_is_played_without_asking_the_model_again(self):
         call = await self.a_call()
         call_opening._prepared[call.id] = (time.monotonic() + 60, {"turn": OPENING, "audio_id": "audio-42"})
@@ -160,6 +161,78 @@ class AnswerWebhookTests(CallFixture):
             elapsed = time.monotonic() - started
         self.assertIn("<Say", response.text, "the prospect hears the provider's voice rather than silence")
         self.assertLess(elapsed, 2.5, "Twilio hangs up on a slow answer, so the wait is bounded")
+
+    async def test_a_model_that_never_answers_costs_the_reply_not_the_call(self):
+        """A rate-limited provider retries with growing waits. The call cannot wait with it."""
+        call = await self.a_call(language="en")
+
+        async def never_answers(_prompt):
+            await asyncio.sleep(30)
+
+        with patch.object(settings, "voice_reply_budget_seconds", 1.5), \
+             patch("app.services.voice_agent.gemini_service.generate_object", new=never_answers):
+            started = time.monotonic()
+            response = await self.answer(call)
+            elapsed = time.monotonic() - started
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLess(elapsed, 5, "Twilio gives up at about five seconds")
+        self.assertIn("<Say", response.text, "the prospect hears a holding line rather than silence")
+        await self.db.refresh(call)
+        self.assertTrue(call.transcript, "whatever was said is still on the record")
+
+    async def test_the_model_is_given_the_budget_that_speech_will_not_need(self):
+        call = await self.a_call(language="en")
+        with patch.object(settings, "voice_reply_budget_seconds", 4.0), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock(return_value=OPENING)) as model:
+            await self.answer(call)
+        self.assertAlmostEqual(model.await_args.kwargs["deadline"], 3.0, delta=0.01,
+                               msg="the model gets the webhook budget less the reserve speech needs")
+
+
+class HandoffTests(CallFixture):
+    """Asking for a person. Either the call is transferred, or nobody claims it was."""
+
+    async def handoff(self, call: Call):
+        turn = {**OPENING, "intent": "handoff"}
+        with patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock(return_value=turn)):
+            return await self.answer(call)
+
+    async def test_a_prospect_asking_for_a_person_is_put_through(self):
+        call = await self.a_call(language="en")
+        call.from_number = "+15550001111"
+        self.tenant.handoff_number = "+919876543210"
+        await self.db.commit()
+        response = await self.handoff(call)
+        self.assertIn("<Dial", response.text, "the prospect asked for a human and must reach one")
+        self.assertIn("+919876543210", response.text)
+        await self.db.refresh(call)
+        self.assertTrue(any(t.get("kind") == "transfer" for t in call.transcript),
+                        "the transfer belongs on the record")
+
+    async def test_with_nowhere_to_transfer_the_call_simply_ends(self):
+        call = await self.a_call(language="en")
+        self.tenant.handoff_number = None
+        await self.db.commit()
+        response = await self.handoff(call)
+        self.assertNotIn("<Dial", response.text, "there is no number to put them through to")
+        self.assertIn("<Hangup", response.text)
+
+    async def test_the_agent_is_told_it_can_transfer_only_when_it_can(self):
+        """The agent may not offer to put someone through with nowhere to send them."""
+        call = await self.a_call(language="en")
+        self.assertFalse((await build_context(self.db, call)).can_transfer)
+        self.tenant.handoff_number = "+919876543210"
+        await self.db.commit()
+        self.assertTrue((await build_context(self.db, call)).can_transfer)
+
+    async def test_a_browser_call_is_never_transferred(self):
+        call = await self.a_call(language="en")
+        call.channel = "web"
+        self.tenant.handoff_number = "+919876543210"
+        await self.db.commit()
+        self.assertFalse((await build_context(self.db, call)).can_transfer,
+                         "a browser test call has no line to transfer")
 
 
 class TimeBudgetTests(unittest.TestCase):

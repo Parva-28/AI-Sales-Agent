@@ -11,6 +11,9 @@ interface Preview {
   headers: string[];
   sampleRows: string[][];
   totalRows: number;
+  importableRows: number;
+  skippedBeyondLimit: number;
+  rowLimit: number;
   suggestedMapping: Record<string, string>;
   fields: string[];
 }
@@ -21,6 +24,8 @@ interface ImportResult {
   duplicates: number;
   invalid: { row: number; reason: string }[];
   invalidCount: number;
+  skippedBeyondLimit: number;
+  rowLimit: number;
 }
 
 const TEMPLATE = 'Name,Title,Company,Website,Phone,Email,Country,Requirement,Notes\n';
@@ -115,7 +120,14 @@ export const ImportLeadsPage: React.FC = () => {
       {preview && !result && (
         <Card className="space-y-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Map columns · {preview.totalRows} rows</h2>
+            <h2 className="text-sm font-semibold">
+              Map columns · {preview.totalRows} rows
+              {preview.skippedBeyondLimit > 0 && (
+                <span className="font-normal text-warning">
+                  {' '}· only the first {preview.rowLimit.toLocaleString()} will be imported
+                </span>
+              )}
+            </h2>
             <div className="w-40">
               <Label hint="for numbers without one">Default country code</Label>
               <Input value={countryCode} onChange={(e) => setCountryCode(e.target.value)} />
@@ -169,7 +181,7 @@ export const ImportLeadsPage: React.FC = () => {
           )}
           <div className="flex justify-end">
             <Button size="lg" isLoading={busy} disabled={!mappedFields.includes('phone') && !mappedFields.includes('email')} onClick={runImport}>
-              Import {preview.totalRows} rows
+              Import {preview.importableRows} rows
             </Button>
           </div>
         </Card>

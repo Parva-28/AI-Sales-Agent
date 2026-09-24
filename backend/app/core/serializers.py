@@ -176,6 +176,7 @@ def campaign_out(c: Campaign, stats: Optional[dict[str, int]] = None) -> dict[st
         "recoveryBusinessHoursOnly": c.recovery_business_hours_only,
         "recoveryRequireApproval": c.recovery_require_approval,
         "recoveryMentionSource": c.recovery_mention_source,
+        "targetRegions": c.target_regions or [],
         "createdAt": iso(c.created_at),
         "stats": stats or {},
     }

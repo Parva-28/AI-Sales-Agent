@@ -26,7 +26,9 @@
     letter-spacing: -0.02em;
   }
 
-  /* Devanagari and Gujarati need more leading so diacritics never clip in dense cells. */
+  /* Devanagari and Gujarati sit taller than Latin, so they need more leading to stay
+     readable, and so diacritics never clip in dense cells. The faces themselves come
+     from the font stack in tailwind.config.js. */
   :lang(hi), :lang(gu), .script-indic {
     line-height: 1.6;
   }

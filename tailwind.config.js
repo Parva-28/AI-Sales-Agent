@@ -19,36 +19,43 @@ export default {
         'text-secondary': '#4B4842',
         'text-muted': '#4B4842',
         // Execution and success: bright fills, dark readable text on light surfaces.
+        // Each tint is a pale wash of its own hue. They were all one beige, so every
+        // banner tone looked the same and an objection in a transcript could not be told
+        // from an agent line. All stay light enough that dark text on them reads easily.
         brand: '#37C978',
         'brand-hover': '#2DB96B',
-        'brand-tint': '#EDE5D5',
+        'brand-tint': '#DFF5E8',
         'brand-text': '#171717',
         success: '#17653B',
-        'success-tint': '#EDE5D5',
+        'success-tint': '#DCEFE2',
         // AI and information. Large content panels retain a neutral ground.
         accent: '#2455F5',
         'accent-hover': '#1945D8',
-        'accent-tint': '#EDE5D5',
+        'accent-tint': '#E1E8FE',
         // Urgent fills and readable error text are deliberately separate.
         coral: '#EF4B46',
         'coral-hover': '#DF403B',
-        'coral-tint': '#EDE5D5',
+        'coral-tint': '#FDE3E2',
         danger: '#B42318',
-        'danger-tint': '#EDE5D5',
+        'danger-tint': '#FBE0DD',
         priority: '#FFD600',
         'priority-hover': '#ECC500',
         'priority-text': '#695200',
         schedule: '#FF922E',
         'schedule-hover': '#F18320',
         warning: '#8A3B00',
-        'warning-tint': '#EDE5D5',
+        'warning-tint': '#FCE9D6',
         evidence: '#171717',
         'evidence-hover': '#4B4842',
-        'evidence-tint': '#EDE5D5',
+        'evidence-tint': '#E7E3DA',
       },
+      // Noto comes after the Latin faces, never before. A browser picks a font per
+      // character, so Latin keeps Inter and only Devanagari or Gujarati falls through
+      // to Noto. Without them those scripts render as empty boxes — including a
+      // prospect's own name on an otherwise English screen, and the logo itself.
       fontFamily: {
-        display: ['Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Space Grotesk', 'Inter', 'Noto Sans Devanagari', 'Noto Sans Gujarati', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'Noto Sans Devanagari', 'Noto Sans Gujarati', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'IBM Plex Mono', 'SFMono-Regular', 'Consolas', 'monospace'],
       },
       // Sharp architecture: nothing is rounded except pill badges and avatars.

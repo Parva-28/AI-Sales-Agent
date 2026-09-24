@@ -13,12 +13,12 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import delete, or_, select
 
 from app.config import settings
-from app.core.entitlements import trial_expired
+from app.core.entitlements import discovery_interval_hours, trial_expired
 from app.core.locks import job_lock
 from app.db import SessionLocal
 from app.models.db_models import AuthSession, BusinessProfile, DiscoveryRun, Tenant, utcnow
 from app.services import campaign_engine, delivery, email_outbox, enrichment, recovery_runner
-from app.services.discovery import DEFAULT_SOURCES, execute_run
+from app.services.discovery import DEFAULT_SOURCES, default_sources_for, execute_run
 
 logger = logging.getLogger(__name__)
 scheduler = AsyncIOScheduler(timezone="UTC")
@@ -46,7 +46,6 @@ async def enrichment_tick() -> None:
 
 async def scheduled_discovery() -> None:
     """Continuous discovery: re-scan public sources for tenants that opted in."""
-    cutoff = utcnow() - timedelta(hours=settings.discovery_interval_hours)
     run_ids: list[str] = []
     async with SessionLocal() as db:
         tenants = (await db.execute(select(Tenant).where(
@@ -59,12 +58,13 @@ async def scheduled_discovery() -> None:
                 continue
             last = (await db.execute(select(DiscoveryRun).where(DiscoveryRun.tenant_id == tenant.id)
                                      .order_by(DiscoveryRun.started_at.desc()).limit(1))).scalar_one_or_none()
+            cutoff = utcnow() - timedelta(hours=discovery_interval_hours(tenant.plan))
             if last and (last.status == "running" or last.started_at > cutoff):
                 continue
             criteria = dict(last.criteria) if last else {"minFit": 50}
             criteria.pop("queries", None)
             run = DiscoveryRun(tenant_id=tenant.id, trigger="scheduled", status="running", criteria=criteria,
-                               sources=(last.sources if last else DEFAULT_SOURCES))
+                               sources=(last.sources if last else default_sources_for(tenant.account_type)))
             db.add(run)
             await db.flush()
             run_ids.append(run.id)

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { clsx } from 'clsx';
 import { X } from 'lucide-react';
+import { useI18n } from '../../lib/i18n';
 
 // Sharp rectangular enclosure; focus casts a hard offset block instead of a blurred ring.
 const inputBase =
@@ -71,6 +72,7 @@ export const ChipsInput: React.FC<{
   onChange: (v: string[]) => void;
   placeholder?: string;
 }> = ({ value, onChange, placeholder }) => {
+  const { t } = useI18n();
   const [draft, setDraft] = useState('');
   const add = () => {
     const parts = draft
@@ -91,7 +93,7 @@ export const ChipsInput: React.FC<{
           {chip}
           <button
             type="button"
-            aria-label={`Remove ${chip}`}
+            aria-label={t('Remove {item}', { item: chip })}
             onClick={() => onChange(value.filter((c) => c !== chip))}
             className="p-0.5 hover:bg-white/70 rounded-full"
           >

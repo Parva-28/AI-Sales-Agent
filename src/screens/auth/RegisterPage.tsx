@@ -34,13 +34,13 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <AuthShell title={t('auth.register')} subtitle="14 days free. No credit card required.">
+    <AuthShell title={t('auth.register')} subtitle={t('14 days free. No credit card required.')}>
       <form onSubmit={submit} className="space-y-4">
         <ErrorBanner message={error} />
         <div className="grid grid-cols-2 gap-2">
           {[
-            { id: 'business', label: 'Company', icon: Building2, hint: 'Find leads and hire people' },
-            { id: 'individual', label: 'Individual', icon: User, hint: 'Find work with your CV' }
+            { id: 'business', label: t('Company'), icon: Building2, hint: t('Find leads and hire people') },
+            { id: 'individual', label: t('Individual'), icon: User, hint: t('Find work with your CV') }
           ].map((opt) => (
             <button
               key={opt.id}
@@ -58,33 +58,33 @@ export const RegisterPage: React.FC = () => {
           ))}
         </div>
         <div>
-          <Label htmlFor="name">Your name</Label>
+          <Label htmlFor="name">{t('Your name')}</Label>
           <Input id="name" required autoComplete="name" value={form.name} onChange={set('name')} />
         </div>
         <div>
-          <Label htmlFor="company" hint={form.accountType === 'business' ? undefined : 'optional — defaults to your name'}>
-            {form.accountType === 'business' ? 'Company name' : 'Brand name'}
+          <Label htmlFor="company" hint={form.accountType === 'business' ? undefined : t('optional — defaults to your name')}>
+            {form.accountType === 'business' ? t('Company name') : t('Brand name')}
           </Label>
           <Input id="company" required={form.accountType === 'business'} value={form.companyName} onChange={set('companyName')} />
         </div>
         <div>
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">{t('Email')}</Label>
           <Input id="email" type="email" required autoComplete="email" value={form.email} onChange={set('email')} />
         </div>
         <div>
-          <Label htmlFor="password" hint="at least 8 characters">Password</Label>
+          <Label htmlFor="password" hint={t('at least 8 characters')}>{t('Password')}</Label>
           <Input id="password" type="password" required minLength={8} autoComplete="new-password" value={form.password} onChange={set('password')} />
         </div>
         <Button type="submit" size="lg" className="w-full" isLoading={loading}>
           {t('auth.register')}
         </Button>
         <p className="text-xs text-text-muted text-center">
-          By continuing you agree to contact people lawfully and honour do-not-call requests, and to how we handle your
-          data in the <Link to="/privacy" className="underline">privacy notice</Link>.
+          {t('By continuing you agree to contact people lawfully and honour do-not-call requests, and to how we handle your data in the')}{' '}
+          <Link to="/privacy" className="underline">{t('privacy notice')}</Link>.
         </p>
       </form>
       <p className="text-sm text-text-secondary text-center">
-        Already have an account?{' '}
+        {t('Already have an account?')}{' '}
         <Link to="/login" className="text-accent font-semibold hover:underline">
           {t('auth.signIn')}
         </Link>

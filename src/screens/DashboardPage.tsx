@@ -43,17 +43,17 @@ export const DashboardPage: React.FC = () => {
   const k = overview.kpis;
 
   const checklist = [
-    { done: true, label: 'Business profile analyzed', link: '/settings?tab=business' },
-    { done: validationStatus === 'approved', label: 'Offering approved for AI selling', link: '/settings?tab=business' },
+    { done: true, label: t('Business profile analyzed'), link: '/settings?tab=business' },
+    { done: validationStatus === 'approved', label: t('Offering approved for AI selling'), link: '/settings?tab=business' },
     {
       done: leadCount > 0,
-      label: tenant?.leadGenEnabled ? 'Discover your first leads' : 'Import your lead list',
+      label: tenant?.leadGenEnabled ? t('Discover your first leads') : t('Import your lead list'),
       link: tenant?.leadGenEnabled ? '/discover' : '/leads/import'
     },
     ...(tenant?.callingEnabled
       ? [
-          { done: telephony.ready, label: 'Calling infrastructure ready', link: '/settings?tab=calling' },
-          { done: campaigns.some((c) => c.status !== 'draft'), label: 'Launch your first AI calling campaign', link: '/campaigns/new' }
+          { done: telephony.ready, label: t('Calling infrastructure ready'), link: '/settings?tab=calling' },
+          { done: campaigns.some((c) => c.status !== 'draft'), label: t('Launch your first AI calling campaign'), link: '/campaigns/new' }
         ]
       : [])
   ];
@@ -68,18 +68,18 @@ export const DashboardPage: React.FC = () => {
           <>
             {tenant?.leadGenEnabled && (
               <Link to="/discover">
-                <Button leftIcon={<Compass className="w-4 h-4" />}>Discover leads</Button>
+                <Button leftIcon={<Compass className="w-4 h-4" />}>{t('Discover leads')}</Button>
               </Link>
             )}
             <Link to="/leads/import">
               <Button variant="outline" leftIcon={<Upload className="w-4 h-4" />}>
-                Import leads
+                {t('Import leads')}
               </Button>
             </Link>
             {tenant?.callingEnabled && (
               <Link to="/campaigns/new">
                 <Button variant="secondary" leftIcon={<PhoneCall className="w-4 h-4" />}>
-                  New campaign
+                  {t('New campaign')}
                 </Button>
               </Link>
             )}
@@ -92,10 +92,10 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2.5">
               <AgentAvatar className="w-8 h-8" />
-              <h2 className="text-sm font-semibold">Get set up</h2>
+              <h2 className="text-sm font-semibold">{t('Get set up')}</h2>
             </div>
             <span className="text-xs text-text-muted">
-              {checklist.length - remaining}/{checklist.length} done
+              {t('{done}/{total} done', { done: checklist.length - remaining, total: checklist.length })}
             </span>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -114,21 +114,21 @@ export const DashboardPage: React.FC = () => {
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <Stat label="Leads (30d)" value={k.leads} hint={`${k.highIntent} high-intent`} />
-        <Stat label="AI calls" value={k.calls} hint={k.phoneCalls ? `${k.connectRate}% connect rate` : 'browser tests only'} />
-        <Stat label="Conversations" value={k.conversations} hint={`avg ${k.avgCallSeconds}s`} />
-        <Stat label="Interested" value={k.interested} tone="text-success" hint="handed to your team" />
-        <Stat label="Callbacks" value={k.callbacks} tone="text-warning" hint="scheduled by the AI" />
+        <Stat label={t('Leads (30d)')} value={k.leads} hint={t('{n} high-intent', { n: k.highIntent })} />
+        <Stat label={t('AI calls')} value={k.calls} hint={k.phoneCalls ? t('{n}% connect rate', { n: k.connectRate }) : t('browser tests only')} />
+        <Stat label={t('Conversations')} value={k.conversations} hint={t('avg {n}s', { n: k.avgCallSeconds })} />
+        <Stat label={t('Interested')} value={k.interested} tone="text-success" hint={t('handed to your team')} />
+        <Stat label={t('Callbacks')} value={k.callbacks} tone="text-warning" hint={t('scheduled by the AI')} />
         <Stat
-          label="Voice minutes"
+          label={t('Voice minutes')}
           value={`${overview.usage.voiceMinutesUsed}/${overview.usage.voiceMinutesQuota}`}
-          hint={`${overview.usage.leadsUsed}/${overview.usage.leadQuota} leads used`}
+          hint={t('{used}/{total} leads used', { used: overview.usage.leadsUsed, total: overview.usage.leadQuota })}
         />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
-          <h2 className="text-sm font-semibold mb-4">Activity — last 30 days</h2>
+          <h2 className="text-sm font-semibold mb-4">{t('Activity — last 30 days')}</h2>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={overview.series} margin={{ left: -20, right: 8 }}>
@@ -136,9 +136,9 @@ export const DashboardPage: React.FC = () => {
                 <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
                 <YAxis allowDecimals={false} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
                 <Tooltip contentStyle={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border-soft)', color: 'var(--color-ink)' }} />
-                <Area type="monotone" dataKey="leads" name="Leads" stroke="var(--color-accent)" fill="var(--color-accent)" fillOpacity={0.18} />
-                <Area type="monotone" dataKey="calls" name="Calls" stroke="var(--color-ink)" fill="var(--color-ink)" fillOpacity={0.12} />
-                <Area type="monotone" dataKey="interested" name="Hot" stroke="var(--color-success)" fill="var(--color-brand)" fillOpacity={0.3} />
+                <Area type="monotone" dataKey="leads" name={t('Leads')} stroke="var(--color-accent)" fill="var(--color-accent)" fillOpacity={0.18} />
+                <Area type="monotone" dataKey="calls" name={t('Calls')} stroke="var(--color-ink)" fill="var(--color-ink)" fillOpacity={0.12} />
+                <Area type="monotone" dataKey="interested" name={t('Hot')} stroke="var(--color-success)" fill="var(--color-brand)" fillOpacity={0.3} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -147,21 +147,21 @@ export const DashboardPage: React.FC = () => {
         <Card>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-danger" /> Interested prospects
+              <Flame className="w-4 h-4 text-danger" /> {t('Interested prospects')}
             </h2>
             <Link to="/prospects" className="text-xs text-accent hover:underline">
-              View all
+              {t('View all')}
             </Link>
           </div>
           {overview.hotProspects.length === 0 ? (
-            <p className="text-sm text-text-muted py-6 text-center">Interested prospects from AI calls appear here for follow-up.</p>
+            <p className="text-sm text-text-muted py-6 text-center">{t('Interested prospects from AI calls appear here for follow-up.')}</p>
           ) : (
             <ul className="divide-y divide-border-hairline">
               {overview.hotProspects.slice(0, 6).map((l) => (
                 <li key={l.id}>
                   <Link to={`/leads/${l.id}`} className="flex items-center justify-between gap-2 py-2.5 hover:bg-canvas -mx-2 px-2 rounded-xl">
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium truncate">{l.prospectName || l.companyName || 'Prospect'}</span>
+                      <span className="block text-sm font-medium truncate">{l.prospectName || l.companyName || t('Prospect')}</span>
                       <span className="block text-xs text-text-muted truncate">{l.companyName || l.requirementTitle}</span>
                     </span>
                     <span className="text-xs font-bold text-success num-mono">{l.interestScore}</span>
@@ -176,20 +176,20 @@ export const DashboardPage: React.FC = () => {
       <div className="grid lg:grid-cols-2 gap-6">
         <Card>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold">Recent discovery runs</h2>
+            <h2 className="text-sm font-semibold">{t('Recent discovery runs')}</h2>
             <Link to="/discover" className="text-xs text-accent hover:underline">
-              Discover
+              {t('Discover')}
             </Link>
           </div>
           {runs.length === 0 ? (
-            <p className="text-sm text-text-muted py-6 text-center">No discovery runs yet.</p>
+            <p className="text-sm text-text-muted py-6 text-center">{t('No discovery runs yet.')}</p>
           ) : (
             <ul className="divide-y divide-border-hairline">
               {runs.slice(0, 5).map((r) => (
                 <li key={r.id} className="flex items-center justify-between py-2.5 text-sm">
                   <span>
-                    {r.status === 'running' ? 'Running…' : `${r.leadsCreated} new leads from ${r.recordsScanned} posts`}
-                    <span className="text-xs text-text-muted ml-2">{r.trigger === 'scheduled' ? 'auto' : 'manual'}</span>
+                    {r.status === 'running' ? t('Running…') : t('{leads} new leads from {posts} posts', { leads: r.leadsCreated, posts: r.recordsScanned })}
+                    <span className="text-xs text-text-muted ml-2">{r.trigger === 'scheduled' ? t('auto') : t('manual')}</span>
                   </span>
                   <span className="text-xs text-text-muted">{timeAgo(r.startedAt)}</span>
                 </li>
@@ -199,20 +199,20 @@ export const DashboardPage: React.FC = () => {
         </Card>
         <Card>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold">Top sources</h2>
+            <h2 className="text-sm font-semibold">{t('Top sources')}</h2>
             <Link to="/analytics" className="text-xs text-accent hover:underline">
-              Analytics
+              {t('Analytics')}
             </Link>
           </div>
           {overview.sources.length === 0 ? (
-            <p className="text-sm text-text-muted py-6 text-center">Sources appear once you have leads.</p>
+            <p className="text-sm text-text-muted py-6 text-center">{t('Sources appear once you have leads.')}</p>
           ) : (
             <ul className="divide-y divide-border-hairline">
               {overview.sources.slice(0, 5).map((s) => (
                 <li key={s.source} className="flex items-center justify-between py-2.5 text-sm gap-3">
                   <span className="truncate">{s.source}</span>
                   <span className="flex items-center gap-3 shrink-0">
-                    <span className="text-xs text-text-muted">{s.leads} leads</span>
+                    <span className="text-xs text-text-muted">{t('{n} leads', { n: s.leads })}</span>
                     <FitPill score={s.avgFit} />
                   </span>
                 </li>

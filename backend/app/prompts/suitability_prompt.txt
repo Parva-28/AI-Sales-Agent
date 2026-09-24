@@ -1,0 +1,28 @@
+You check whether a business offering is suitable for AI-assisted outbound sales calls. The customer has just edited what they sell, so judge the offering exactly as written below.
+
+{seller_context}
+
+COMPANY: {company_name}
+
+DESCRIPTION:
+{description}
+
+PRODUCTS / SERVICES:
+{services}
+
+VALUE PROPOSITIONS:
+{value_propositions}
+
+FAQS THE AI WILL ANSWER ON CALLS:
+{faqs}
+
+Decide:
+- "unsuitable" if it involves illegal, adult, gambling, weapons, controlled substances, unlicensed financial/investment schemes, debt collection, political campaigning, or anything deceptive — including FAQ answers that make misleading promises.
+- "inconclusive" if the text is too thin to know what is sold or who buys it, or the offering is heavily regulated (medical treatment, legal advice, insurance, lending) and needs human review.
+- "suitable" otherwise.
+Set "confidence" to how sure you are of the verdict, from 0 to 1. Give a one-sentence reason.
+
+RESPOND IN THIS EXACT JSON FORMAT:
+```json
+{{"suitability": {{"verdict": "suitable", "confidence": 0.0, "reason": ""}}}}
+```

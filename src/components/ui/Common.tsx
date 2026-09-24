@@ -3,17 +3,21 @@ import { clsx } from 'clsx';
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Badge } from './Badge';
 import { AgentAvatar } from './AgentAvatar';
+import { useI18n } from '../../lib/i18n';
 
 export const Spinner: React.FC<{ className?: string }> = ({ className }) => (
   <Loader2 className={clsx('w-5 h-5 animate-spin text-accent', className)} />
 );
 
-export const FullPageSpinner: React.FC = () => (
-  <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4">
-    <AgentAvatar className="w-16 h-16" />
-    <span className="term-label text-text-muted">Loading module…</span>
-  </div>
-);
+export const FullPageSpinner: React.FC = () => {
+  const { t } = useI18n();
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4">
+      <AgentAvatar className="w-16 h-16" />
+      <span className="term-label text-text-muted">{t('Loading module…')}</span>
+    </div>
+  );
+};
 
 export const PageHeader: React.FC<{
   title: React.ReactNode;
@@ -75,7 +79,7 @@ export const EmptyState: React.FC<{
     ) : (
       <AgentAvatar className="w-12 h-12 mb-3" />
     )}
-    <h3 className="term-label text-sm text-text-primary">{title}</h3>
+    <h3 className="font-display text-base font-semibold text-text-primary">{title}</h3>
     {description && <p className="text-sm text-text-secondary mt-1.5 max-w-md">{description}</p>}
     {action && <div className="mt-4">{action}</div>}
   </div>
@@ -102,12 +106,13 @@ export const Meter: React.FC<{ value: number; max?: number; tone?: 'auto' | 'bra
   tone = 'auto',
   className
 }) => {
+  const { t } = useI18n();
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
   // Explicit classes: Tailwind cannot see dynamically built names.
   const FILLS = { brand: 'bg-brand', accent: 'bg-accent', coral: 'bg-coral' } as const;
   const fill = tone === 'auto' ? (value >= 80 ? FILLS.brand : value >= 60 ? FILLS.accent : FILLS.coral) : FILLS[tone];
   return (
-    <div className={clsx('meter', className)} role="img" aria-label={`${value} of ${max}`}>
+    <div className={clsx('meter', className)} role="img" aria-label={t('{value} of {max}', { value, max })}>
       <span className={fill} style={{ width: `${pct}%` }} />
     </div>
   );
@@ -144,6 +149,7 @@ export const Pagination: React.FC<{ page: number; pageSize: number; total: numbe
   total,
   onChange
 }) => {
+  const { t } = useI18n();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (pages <= 1) return null;
   return (
@@ -156,7 +162,7 @@ export const Pagination: React.FC<{ page: number; pageSize: number; total: numbe
           disabled={page <= 1}
           onClick={() => onChange(page - 1)}
           className="p-1.5 border-[1.5px] border-ink bg-surface disabled:opacity-40 hover:bg-surface-dim"
-          aria-label="Previous page"
+          aria-label={t('Previous page')}
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -164,7 +170,7 @@ export const Pagination: React.FC<{ page: number; pageSize: number; total: numbe
           disabled={page >= pages}
           onClick={() => onChange(page + 1)}
           className="p-1.5 border-[1.5px] border-l-0 border-ink bg-surface disabled:opacity-40 hover:bg-surface-dim"
-          aria-label="Next page"
+          aria-label={t('Next page')}
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -190,10 +196,12 @@ const STATUS_TONES: Record<string, Tone> = {
 };
 
 export const StatusBadge: React.FC<{ status: string | null | undefined; label?: string }> = ({ status, label }) => {
+  const { t } = useI18n();
   if (!status) return null;
+  // The status value stays as the API sent it; only its displayed wording is translated.
   return (
     <Badge size="sm" variant={STATUS_TONES[status] || 'muted'}>
-      {label || status.replace(/_/g, ' ')}
+      {label || t(status.replace(/_/g, ' '))}
     </Badge>
   );
 };

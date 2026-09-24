@@ -7,6 +7,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, errorText } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ErrorBanner, InfoBanner } from '../ui/Common';
@@ -42,14 +43,30 @@ function when(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function describe(row: DeliveryRow): string {
-  if (row.status === 'delivered') return `Delivered ${when(row.deliveredAt)}`;
-  if (row.status === 'failed') return `Gave up after ${row.attempts} attempts — ${row.lastError || 'no reason recorded'}`;
-  if (row.attempts === 0) return 'Waiting to be sent';
-  return `Attempt ${row.attempts} failed (${row.lastError || 'no reason recorded'}) — next try ${when(row.nextAttemptAt)}`;
+type Translate = ReturnType<typeof useI18n>['t'];
+
+function describe(row: DeliveryRow, t: Translate): string {
+  const reason = row.lastError || t('no reason recorded');
+  if (row.status === 'delivered') return t('Delivered {when}', { when: when(row.deliveredAt) });
+  if (row.status === 'failed') return t('Gave up after {n} attempts — {reason}', { n: row.attempts, reason });
+  if (row.attempts === 0) return t('Waiting to be sent');
+  return t('Attempt {n} failed ({reason}) — next try {when}', { n: row.attempts, reason, when: when(row.nextAttemptAt) });
+}
+
+/** Puts a React node where `{name}` sits in a translated sentence, so markup never splits the sentence. */
+function withNode(text: string, name: string, node: React.ReactNode): React.ReactNode {
+  const [before, after = ''] = text.split(`{${name}}`);
+  return (
+    <>
+      {before}
+      {node}
+      {after}
+    </>
+  );
 }
 
 export const DeliveryHistory: React.FC = () => {
+  const { t } = useI18n();
   const [data, setData] = useState<DeliveryList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -87,24 +104,29 @@ export const DeliveryHistory: React.FC = () => {
     <Card className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold">Delivery history</h3>
+          <h3 className="text-sm font-semibold">{t('Delivery history')}</h3>
           <p className="text-xs text-text-secondary mt-1">
-            {counts.delivered} delivered · {counts.pending} waiting · {counts.failed} gave up. Events are kept until
-            they are delivered, so a receiver that was briefly down still gets them.
+            {t(
+              '{delivered} delivered · {pending} waiting · {failed} gave up. Events are kept until they are delivered, so a receiver that was briefly down still gets them.',
+              { delivered: counts.delivered, pending: counts.pending, failed: counts.failed }
+            )}
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>
+        <Button size="sm" variant="ghost" onClick={load}>{t('Refresh')}</Button>
       </div>
       <ErrorBanner message={error} />
       {!data.schedulerRunning && (
         <InfoBanner tone="warning">
-          Background sending is turned off on this server (<code>RUN_SCHEDULER=false</code>), so queued events wait.
+          {withNode(
+            t('Background sending is turned off on this server ({setting}), so queued events wait.'),
+            'setting',
+            <code>RUN_SCHEDULER=false</code>
+          )}
         </InfoBanner>
       )}
       {data.deliveries.length === 0 ? (
         <p className="text-xs text-text-muted">
-          No events yet. Interested prospects, analysed calls and completed discovery runs appear here once a webhook
-          or HubSpot is connected.
+          {t('No events yet. Interested prospects, analysed calls and completed discovery runs appear here once a webhook or HubSpot is connected.')}
         </p>
       ) : (
         <ul className="divide-y divide-border-hairline">
@@ -115,11 +137,11 @@ export const DeliveryHistory: React.FC = () => {
                   <span className="font-medium">{row.event}</span>
                   <span className="text-text-muted"> → {row.target === 'hubspot' ? 'HubSpot' : row.endpoint}</span>
                 </p>
-                <p className={`text-xs mt-0.5 ${STATUS_TONE[row.status] || 'text-text-muted'}`}>{describe(row)}</p>
+                <p className={`text-xs mt-0.5 ${STATUS_TONE[row.status] || 'text-text-muted'}`}>{describe(row, t)}</p>
               </div>
               {row.status !== 'delivered' && (
                 <Button size="sm" variant="outline" isLoading={busy === row.id} onClick={() => retry(row)}>
-                  Retry now
+                  {t('Retry now')}
                 </Button>
               )}
             </li>

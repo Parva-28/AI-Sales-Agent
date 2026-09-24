@@ -36,10 +36,24 @@ def freshness_score(posted_at: Optional[datetime]) -> int:
     return 15
 
 
-def weighted_total(intent: int, icp: int, urgency: int, freshness: int) -> int:
-    return clamp(
-        intent * WEIGHTS["intent"] + icp * WEIGHTS["icp"] + urgency * WEIGHTS["urgency"] + freshness * WEIGHTS["freshness"]
-    )
+def normalize_weights(raw: Optional[dict]) -> dict[str, float]:
+    """A workspace's own weighting of the four factors, scaled so they sum to 1.
+
+    Unset, negative or all-zero weights fall back to the defaults: a total must always
+    mean something, and a weighting of nothing would make every lead score zero.
+    """
+    if not raw:
+        return dict(WEIGHTS)
+    values = {factor: float(raw.get(factor) or 0) for factor in WEIGHTS}
+    if any(v < 0 for v in values.values()) or sum(values.values()) <= 0:
+        return dict(WEIGHTS)
+    total = sum(values.values())
+    return {factor: value / total for factor, value in values.items()}
+
+
+def weighted_total(intent: int, icp: int, urgency: int, freshness: int, weights: Optional[dict] = None) -> int:
+    w = normalize_weights(weights)
+    return clamp(intent * w["intent"] + icp * w["icp"] + urgency * w["urgency"] + freshness * w["freshness"])
 
 
 def fit_label(total: int) -> str:

@@ -71,6 +71,12 @@ class Tenant(Base):
     twilio_account_sid_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     twilio_auth_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     twilio_from_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Where a prospect who asks for a person is transferred to, live, mid-call.
+    # Empty means the agent promises a follow-up instead of putting them through.
+    handoff_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # How this workspace weighs intent, fit, urgency and freshness in a lead's score.
+    # Empty means the platform defaults in services/scoring.py.
+    scoring_weights: Mapped[Optional[dict[str, float]]] = mapped_column(JSON, nullable=True)
     # Integrations: outbound signed webhooks, HubSpot CRM, inbound API key
     webhook_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     webhook_secret_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -280,6 +286,9 @@ class Campaign(Base):
     recovery_business_hours_only: Mapped[bool] = mapped_column(Boolean, default=True)
     recovery_require_approval: Mapped[bool] = mapped_column(Boolean, default=False)
     recovery_mention_source: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Regions this campaign calls into, e.g. ["Gujarat", "Maharashtra"]. Empty means
+    # anywhere. A lead known to be elsewhere is not enrolled; an unknown one is.
+    target_regions: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_by: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)

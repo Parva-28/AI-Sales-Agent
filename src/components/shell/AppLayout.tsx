@@ -198,7 +198,7 @@ const NotificationBell: React.FC = () => {
       <button
         onClick={() => setOpen((o) => !o)}
         className="relative w-9 h-9 flex items-center justify-center border border-ink bg-surface hover:bg-surface-dim focus-ring"
-        aria-label={`${t('nav.notifications')} (${data.unread} unread)`}
+        aria-label={`${t('nav.notifications')} (${t('{n} unread', { n: data.unread })})`}
       >
         <Bell className="w-4 h-4 text-text-secondary" />
         {data.unread > 0 && (
@@ -213,12 +213,12 @@ const NotificationBell: React.FC = () => {
             <span className="term-label">{t('nav.notifications')}</span>
             {data.unread > 0 && (
               <button className="term-label text-accent hover:underline" onClick={() => api.post('/notifications/read-all').then(load)}>
-                Mark all read
+                {t('Mark all read')}
               </button>
             )}
           </div>
           <div className="max-h-96 overflow-y-auto divide-y divide-ink/15">
-            {data.items.length === 0 && <p className="p-6 text-center text-sm text-text-muted">You're all caught up.</p>}
+            {data.items.length === 0 && <p className="p-6 text-center text-sm text-text-muted">{t("You're all caught up.")}</p>}
             {data.items.map((n) => (
               <button
                 key={n.id}
@@ -297,7 +297,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
             KHOJ.AI <span className="text-white script-indic">खोज.AI</span>
           </span>
           <span className="block term-label text-surface-dim mt-1 leading-relaxed">
-            {admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON'}
+            {t(admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON')}
           </span>
         </span>
       </Link>
@@ -306,14 +306,14 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         {sections.map((section) => (
           <div key={section.code} className="space-y-1">
             <p className="term-label text-text-secondary px-2.5 pb-1">
-              ▪ {section.code} // {section.title}
+              ▪ {section.code} // {t(section.title)}
             </p>
             {section.items.map(navLink)}
           </div>
         ))}
         {!admin && user?.role === 'platform_admin' && (
           <div className="space-y-1">
-            <p className="term-label text-text-secondary px-2.5 pb-1">▪ 99 // PLATFORM</p>
+            <p className="term-label text-text-secondary px-2.5 pb-1">▪ 99 // {t('PLATFORM')}</p>
             {navLink({ key: 'nav.admin', path: '/admin', icon: ShieldCheck })}
           </div>
         )}
@@ -323,7 +323,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
           Upgrade button here are meaningless — and read as a bug. */}
       <div className={clsx('m-2.5 border border-ink/20 bg-ink/5 p-3', admin && 'hidden')}>
         <p className="term-label text-success flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 bg-brand" aria-hidden /> {trialDays !== null ? 'TRIAL ACTIVE' : 'WORKSPACE'}
+          <span className="w-1.5 h-1.5 bg-brand" aria-hidden /> {t(trialDays !== null ? 'TRIAL ACTIVE' : 'WORKSPACE')}
         </p>
         <p className="text-[11px] text-text-secondary mt-1.5 leading-snug">
           {trialDays !== null ? (
@@ -331,7 +331,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
               <strong className="num-mono text-ink">{trialDays}</strong> {t('common.trialLeft')}
             </>
           ) : (
-            <span className="uppercase font-mono text-[10px] tracking-term text-ink">{tenant?.plan} plan</span>
+            <span className="uppercase font-mono text-[10px] tracking-term text-ink">{t('{plan} plan', { plan: tenant?.plan ?? '' })}</span>
           )}
         </p>
         {trialDays !== null && (
@@ -346,7 +346,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
     </div>
   );
 
-  const section = SECTION_TITLES.find((s) => location.pathname.startsWith(s.match))?.label || 'TERMINAL';
+  const section = t(SECTION_TITLES.find((s) => location.pathname.startsWith(s.match))?.label || 'TERMINAL');
 
   return (
     <div className="min-h-screen flex bg-canvas">
@@ -356,14 +356,14 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-ink/60" onClick={() => setMobileOpen(false)} />
           <aside className="absolute left-0 top-0 bottom-0 w-64 bg-surface border-r-[1.5px] border-ink flex flex-col">
-            <button onClick={() => setMobileOpen(false)} className="absolute top-2.5 right-3 p-1.5 text-surface-dim focus-visible:outline-priority z-10" aria-label="Close menu">
+            <button onClick={() => setMobileOpen(false)} className="absolute top-2.5 right-3 p-1.5 text-surface-dim focus-visible:outline-priority z-10" aria-label={t('Close menu')}>
               <X className="w-5 h-5" />
             </button>
             <div className="flex-1 min-h-0 overflow-y-auto">{sidebar}</div>
             <div
               className="flex shrink-0 border-t-[1.5px] border-ink bg-surface pb-[env(safe-area-inset-bottom)]"
               role="group"
-              aria-label="Interface language"
+              aria-label={t('Interface language')}
             >
               {UI_LANGUAGES.map((l) => (
                 <button
@@ -386,7 +386,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 bg-surface border-b-[1.5px] border-ink px-3 sm:px-4 py-2 flex items-center gap-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
-          <button onClick={() => setMobileOpen(true)} className="lg:hidden p-2 -ml-1 border border-ink" aria-label="Open menu">
+          <button onClick={() => setMobileOpen(true)} className="lg:hidden p-2 -ml-1 border border-ink" aria-label={t('Open menu')}>
             <Menu className="w-4 h-4" />
           </button>
 
@@ -411,7 +411,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
             />
           </form>
 
-          <div className="hidden lg:flex border border-ink" role="group" aria-label="Interface language">
+          <div className="hidden lg:flex border border-ink" role="group" aria-label={t('Interface language')}>
             {UI_LANGUAGES.map((l) => (
               <button
                 key={l.code}
@@ -454,14 +454,14 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         {validationStatus === 'needs_review' && (
           <div className="bg-warning-tint text-ink text-xs sm:text-sm px-4 py-2 text-center border-b-[1.5px] border-ink">
             <Building2 className="w-3.5 h-3.5 inline mr-1.5 -mt-0.5" />
-            Your offering is being reviewed by our team. Lead discovery works now; AI calling unlocks after approval.
+            {t('Your offering is being reviewed by our team. Lead discovery works now; AI calling unlocks after approval.')}
           </div>
         )}
         {validationStatus === 'rejected' && (
           <div className="bg-coral-tint text-ink text-xs sm:text-sm px-4 py-2 text-center border-b-[1.5px] border-ink">
-            Your offering was not approved for AI selling.{' '}
+            {t('Your offering was not approved for AI selling.')}{' '}
             <Link to="/settings?tab=business" className="underline font-semibold">
-              Review details
+              {t('Review details')}
             </Link>
           </div>
         )}

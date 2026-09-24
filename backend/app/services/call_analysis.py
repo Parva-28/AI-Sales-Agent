@@ -136,6 +136,11 @@ async def _update_enrolment(db: AsyncSession, call: Call, lead: Optional[Lead], 
             cl.callback_at = cl.next_attempt_at = call.callback_requested_at
         else:
             cl.status, cl.outcome, cl.next_attempt_at = "completed", level, None
+    elif call.callback_requested_at and not call.retry_cancelled:
+        # A "Call now" has no enrolment to carry the callback, so the call holds it. The
+        # prospect named this time, so it stands even outside normal calling hours —
+        # promising a call and never placing it is worse than calling late.
+        call.next_retry_at = call.callback_requested_at
 
     if lead and lead.status == "interested" and not already_interested:
         who = lead.prospect_name or lead.company_name or "A prospect"

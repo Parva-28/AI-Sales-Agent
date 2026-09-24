@@ -16,16 +16,33 @@ import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
 import type { BusinessProfile, TelephonyStatus, Tenant, User } from '../lib/types';
 import { fmtDate } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 
-const Saved: React.FC<{ show: boolean }> = ({ show }) =>
-  show ? (
+const Saved: React.FC<{ show: boolean }> = ({ show }) => {
+  const { t } = useI18n();
+  return show ? (
     <span className="text-xs text-success inline-flex items-center gap-1">
-      <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+      <CheckCircle2 className="w-3.5 h-3.5" /> {t('Saved')}
     </span>
   ) : null;
+};
+
+/** Puts a React node where `{name}` sits in a translated sentence, so markup never splits the sentence. */
+function withNode(text: string, name: string, node: React.ReactNode): React.ReactNode {
+  const [before, after = ''] = text.split(`{${name}}`);
+  return (
+    <>
+      {before}
+      {node}
+      {after}
+    </>
+  );
+}
 
 const BusinessTab: React.FC = () => {
   const { individual } = usePersona();
+  const { t } = useI18n();
+  const { refresh } = useAuth();
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +59,10 @@ const BusinessTab: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      setProfile(await api.put<BusinessProfile>('/business/profile', draft));
+      const updated = await api.put<BusinessProfile>('/business/profile', draft);
+      setProfile(updated);
+      // Editing what you sell re-runs the AI-selling check; the shell banner and calling lock follow it.
+      if (updated.validationStatus !== profile.validationStatus) await refresh();
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (e) {
@@ -58,15 +78,16 @@ const BusinessTab: React.FC = () => {
       <div className="flex justify-end">
         <Link to="/onboarding">
           <Button variant="outline" leftIcon={<Sparkles className="w-4 h-4" />}>
-            Re-analyze website & documents
+            {t('Re-analyze website & documents')}
           </Button>
         </Link>
       </div>
       <ProfileEditor value={draft} onChange={setDraft} individual={individual} />
       <div className="flex justify-end items-center gap-3 sticky bottom-0 py-3 bg-canvas/95">
+        <span className="text-xs text-ink mr-auto">{t('Changing what you sell re-checks it for AI calling.')}</span>
         <Saved show={saved} />
         <Button size="lg" isLoading={busy} onClick={save}>
-          Save profile
+          {t('Save profile')}
         </Button>
       </div>
     </div>
@@ -75,15 +96,18 @@ const BusinessTab: React.FC = () => {
 
 const CallingTab: React.FC = () => {
   const { tenant, setTenant } = useAuth();
+  const { t } = useI18n();
   const [status, setStatus] = useState<TelephonyStatus | null>(null);
   const [mode, setMode] = useState<'platform' | 'own'>('platform');
   const [creds, setCreds] = useState({ accountSid: '', authToken: '', fromNumber: '' });
+  const [handoffNumber, setHandoffNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const load = () => api.get<TelephonyStatus>('/workspace/telephony').then((s) => {
     setStatus(s);
     setMode(s.mode);
+    setHandoffNumber(s.handoffNumber || '');
   });
   useEffect(() => {
     load().catch((e) => setError(errorText(e)));
@@ -92,7 +116,7 @@ const CallingTab: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.put<Tenant & { telephony: TelephonyStatus }>('/workspace/telephony', { mode, ...(mode === 'own' ? creds : {}) });
+      const res = await api.put<Tenant & { telephony: TelephonyStatus }>('/workspace/telephony', { mode, handoffNumber, ...(mode === 'own' ? creds : {}) });
       setTenant(res);
       await load();
       setSaved(true);
@@ -109,7 +133,9 @@ const CallingTab: React.FC = () => {
     <div className="space-y-5 max-w-3xl">
       {status.ready ? (
         <InfoBanner tone="success" icon={<CheckCircle2 className="w-4 h-4" />}>
-          Calling is ready{status.fromNumber ? ` — calls go out from ${status.fromNumber}` : ''}.
+          {status.fromNumber
+            ? t('Calling is ready — calls go out from {number}.', { number: status.fromNumber })
+            : t('Calling is ready.')}
         </InfoBanner>
       ) : (
         <InfoBanner tone="warning">{status.reason}</InfoBanner>
@@ -117,8 +143,12 @@ const CallingTab: React.FC = () => {
       <ErrorBanner message={error} />
       <div className="grid sm:grid-cols-2 gap-3">
         {[
-          { id: 'platform' as const, title: 'Built-in calling', body: 'Use the platform\'s phone numbers. Minutes come from your plan.' },
-          { id: 'own' as const, title: 'Bring your own Twilio', body: ownAllowed ? 'Use your own Twilio account and numbers.' : 'Available on Growth and above.' }
+          { id: 'platform' as const, title: t('Built-in calling'), body: t("Use the platform's phone numbers. Minutes come from your plan.") },
+          {
+            id: 'own' as const,
+            title: t('Bring your own Twilio'),
+            body: ownAllowed ? t('Use your own Twilio account and numbers.') : t('Available on Growth and above.')
+          }
         ].map((o) => (
           <button
             key={o.id}
@@ -134,29 +164,29 @@ const CallingTab: React.FC = () => {
       </div>
       {mode === 'own' && (
         <Card className="space-y-3">
-          <p className="text-xs text-text-secondary">Credentials are verified with Twilio and stored encrypted. Tenant-owned numbers must belong to the account.</p>
+          <p className="text-xs text-text-secondary">{t('Credentials are verified with Twilio and stored encrypted. Tenant-owned numbers must belong to the account.')}</p>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <Label>Account SID</Label>
+              <Label>{t('Account SID')}</Label>
               <Input value={creds.accountSid} onChange={(e) => setCreds({ ...creds, accountSid: e.target.value })} placeholder="AC…" />
             </div>
             <div>
-              <Label>Auth token</Label>
+              <Label>{t('Auth token')}</Label>
               <Input type="password" value={creds.authToken} onChange={(e) => setCreds({ ...creds, authToken: e.target.value })} />
             </div>
             <div>
-              <Label>Twilio phone number</Label>
+              <Label>{t('Twilio phone number')}</Label>
               <Input value={creds.fromNumber} onChange={(e) => setCreds({ ...creds, fromNumber: e.target.value })} placeholder="+1…" />
             </div>
           </div>
           {status.inboundWebhook && (
             <div className="text-xs text-text-secondary space-y-1">
-              <p>For inbound calls (prospects calling back), set these on your Twilio number:</p>
+              <p>{t('For inbound calls (prospects calling back), set these on your Twilio number:')}</p>
               {[['Voice webhook (POST)', status.inboundWebhook], ['Status callback (POST)', status.statusWebhook || '']].map(([label, url]) => (
                 <div key={label} className="flex items-center gap-2">
-                  <span className="w-40 shrink-0">{label}</span>
+                  <span className="w-40 shrink-0">{t(label)}</span>
                   <code className="flex-1 truncate bg-canvas px-2 py-1 rounded">{url}</code>
-                  <button onClick={() => navigator.clipboard.writeText(url)} aria-label={`Copy ${label}`}>
+                  <button onClick={() => navigator.clipboard.writeText(url)} aria-label={t('Copy {label}', { label: t(label) })}>
                     <Copy className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -165,10 +195,22 @@ const CallingTab: React.FC = () => {
           )}
         </Card>
       )}
+      <Card className="space-y-3">
+        <h3 className="text-sm font-semibold">{t('Transfer to a person')}</h3>
+        <p className="text-xs text-text-secondary">
+          {t(
+            'When a prospect asks to speak to someone, the AI puts the call through to this number while they are still on the line. Leave it empty and the agent says a colleague will call them back instead — it only offers a transfer when there is somewhere to transfer to.'
+          )}
+        </p>
+        <div className="sm:w-64">
+          <Label htmlFor="handoff" hint={t('optional')}>{t('Handoff number')}</Label>
+          <Input id="handoff" value={handoffNumber} onChange={(e) => setHandoffNumber(e.target.value)} placeholder="+919876543210" />
+        </div>
+      </Card>
       <div className="flex justify-end items-center gap-3">
         <Saved show={saved} />
         <Button isLoading={busy} onClick={save}>
-          Save calling settings
+          {t('Save calling settings')}
         </Button>
       </div>
     </div>
@@ -177,6 +219,7 @@ const CallingTab: React.FC = () => {
 
 const TeamTab: React.FC = () => {
   const { user } = useAuth();
+  const { t } = useI18n();
   const [members, setMembers] = useState<User[]>([]);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState<string | null>(null);
@@ -209,14 +252,14 @@ const TeamTab: React.FC = () => {
             <li key={m.id} className="flex items-center justify-between px-5 py-3">
               <span>
                 <span className="block text-sm font-medium">
-                  {m.name} {!m.isActive && <span className="text-xs text-text-muted">(removed)</span>}
+                  {m.name} {!m.isActive && <span className="text-xs text-text-muted">{t('(removed)')}</span>}
                 </span>
                 <span className="block text-xs text-text-muted">
-                  {m.email} · {m.role} · joined {fmtDate(m.createdAt)}
+                  {m.email} · {t(m.role.replace(/_/g, ' '))} · {t('joined {date}', { date: fmtDate(m.createdAt) })}
                 </span>
               </span>
               {isOwner && m.id !== user?.id && m.isActive && (
-                <button className="p-1.5 text-text-muted hover:text-danger" aria-label={`Remove ${m.name}`} onClick={() => api.del(`/workspace/members/${m.id}`).then(load)}>
+                <button className="p-1.5 text-text-muted hover:text-danger" aria-label={t('Remove {item}', { item: m.name })} onClick={() => api.del(`/workspace/members/${m.id}`).then(load)}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               )}
@@ -228,19 +271,19 @@ const TeamTab: React.FC = () => {
         <Card>
           <form onSubmit={add} className="grid sm:grid-cols-4 gap-3 items-end">
             <div>
-              <Label>Name</Label>
+              <Label>{t('Name')}</Label>
               <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div>
-              <Label>Email</Label>
+              <Label>{t('Email')}</Label>
               <Input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
             <div>
-              <Label>Temporary password</Label>
+              <Label>{t('Temporary password')}</Label>
               <Input required minLength={8} type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </div>
             <Button type="submit" isLoading={busy}>
-              Add member
+              {t('Add member')}
             </Button>
           </form>
         </Card>
@@ -250,6 +293,7 @@ const TeamTab: React.FC = () => {
 };
 
 const DncTab: React.FC = () => {
+  const { t } = useI18n();
   const [rows, setRows] = useState<{ id: string; phone: string; reason: string; createdAt: string }[]>([]);
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -271,16 +315,16 @@ const DncTab: React.FC = () => {
   return (
     <div className="space-y-5 max-w-3xl">
       <p className="text-sm text-text-secondary">
-        Numbers here are never called. Prospects who ask the AI not to call again are added automatically.
+        {t('Numbers here are never called. Prospects who ask the AI not to call again are added automatically.')}
       </p>
       <ErrorBanner message={error} />
       <form onSubmit={add} className="flex gap-2">
         <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98450 12345" />
-        <Button type="submit">Add number</Button>
+        <Button type="submit">{t('Add number')}</Button>
       </form>
       <Card padding="none">
         {rows.length === 0 ? (
-          <p className="p-6 text-center text-sm text-text-muted">No numbers on the list.</p>
+          <p className="p-6 text-center text-sm text-text-muted">{t('No numbers on the list.')}</p>
         ) : (
           <ul className="divide-y divide-border-hairline">
             {rows.map((r) => (
@@ -288,7 +332,7 @@ const DncTab: React.FC = () => {
                 <span>
                   <span className="num-mono">{r.phone}</span> <span className="text-xs text-text-muted">· {r.reason} · {fmtDate(r.createdAt)}</span>
                 </span>
-                <button className="p-1.5 text-text-muted hover:text-danger" aria-label="Remove" onClick={() => api.del(`/workspace/dnc/${r.id}`).then(load)}>
+                <button className="p-1.5 text-text-muted hover:text-danger" aria-label={t('Remove')} onClick={() => api.del(`/workspace/dnc/${r.id}`).then(load)}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </li>
@@ -302,6 +346,7 @@ const DncTab: React.FC = () => {
 
 const AccountTab: React.FC = () => {
   const { user, refresh } = useAuth();
+  const { t } = useI18n();
   const [name, setName] = useState(user?.name || '');
   const [lang, setLang] = useState(user?.preferredLanguage || 'en');
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
@@ -326,30 +371,30 @@ const AccountTab: React.FC = () => {
       <form onSubmit={save} className="space-y-4">
         <ErrorBanner message={error} />
         <div>
-          <Label>Name</Label>
+          <Label>{t('Name')}</Label>
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div>
-          <Label>Email</Label>
+          <Label>{t('Email')}</Label>
           <Input value={user?.email || ''} disabled />
         </div>
         <div>
-          <Label>Preferred language</Label>
+          <Label>{t('Preferred language')}</Label>
           <LanguageSelect value={lang} onChange={setLang} />
         </div>
         <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-border-hairline">
           <div>
-            <Label>Current password</Label>
+            <Label>{t('Current password')}</Label>
             <Input type="password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
           </div>
           <div>
-            <Label>New password</Label>
+            <Label>{t('New password')}</Label>
             <Input type="password" minLength={8} value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
           </div>
         </div>
         <div className="flex justify-end items-center gap-3">
           <Saved show={saved} />
-          <Button type="submit">Save</Button>
+          <Button type="submit">{t('common.save')}</Button>
         </div>
       </form>
     </Card>
@@ -361,6 +406,7 @@ const AccountTab: React.FC = () => {
 
 const DeleteAccountCard: React.FC = () => {
   const { user, logout } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -386,33 +432,33 @@ const DeleteAccountCard: React.FC = () => {
 
   return (
     <Card className="max-w-xl space-y-3 border-danger">
-      <h3 className="text-sm font-semibold text-danger">Delete account</h3>
+      <h3 className="text-sm font-semibold text-danger">{t('Delete account')}</h3>
       <p className="text-xs text-text-secondary">
         {owner
-          ? 'Permanently deletes your login and everything in this workspace: your CV or business details, profile, leads, calls, matches and meetings. It cannot be undone.'
-          : 'Permanently deletes your login. The workspace and its data stay with the owner.'}{' '}
-        <Link to="/privacy" className="underline">What we store</Link>
+          ? t('Permanently deletes your login and everything in this workspace: your CV or business details, profile, leads, calls, matches and meetings. It cannot be undone.')
+          : t('Permanently deletes your login. The workspace and its data stay with the owner.')}{' '}
+        <Link to="/privacy" className="underline">{t('What we store')}</Link>
       </p>
       {!open ? (
         <Button variant="danger" size="sm" onClick={() => setOpen(true)}>
-          <Trash2 className="w-4 h-4" /> Delete my account
+          <Trash2 className="w-4 h-4" /> {t('Delete my account')}
         </Button>
       ) : (
         <form onSubmit={erase} className="space-y-3">
           <ErrorBanner message={error} />
           <div>
-            <Label htmlFor="del-pw">Password</Label>
+            <Label htmlFor="del-pw">{t('Password')}</Label>
             <Input id="del-pw" type="password" required autoComplete="current-password" value={password}
               onChange={(e) => setPassword(e.target.value)} />
           </div>
           <div>
-            <Label htmlFor="del-confirm">Type DELETE to confirm</Label>
+            <Label htmlFor="del-confirm">{t('Type {word} to confirm', { word: 'DELETE' })}</Label>
             <Input id="del-confirm" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </div>
           <div className="flex gap-2 justify-end">
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
             <Button type="submit" variant="danger" isLoading={busy} disabled={confirm.trim().toUpperCase() !== 'DELETE' || !password}>
-              Delete permanently
+              {t('Delete permanently')}
             </Button>
           </div>
         </form>
@@ -431,6 +477,7 @@ interface IntegrationStatus {
 }
 
 const IntegrationsTab: React.FC = () => {
+  const { t } = useI18n();
   const [s, setS] = useState<IntegrationStatus | null>(null);
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
@@ -467,27 +514,34 @@ const IntegrationsTab: React.FC = () => {
       <ErrorBanner message={error} />
       {msg && <InfoBanner tone="success">{msg}</InfoBanner>}
       {reveal && (
-        <InfoBanner tone="warning" action={<Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(reveal.value)}>Copy</Button>}>
-          <strong>{reveal.label}</strong> — shown only once: <code className="break-all">{reveal.value}</code>
+        <InfoBanner tone="warning" action={<Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(reveal.value)}>{t('Copy')}</Button>}>
+          <strong>{reveal.label}</strong> — {t('shown only once:')} <code className="break-all">{reveal.value}</code>
         </InfoBanner>
       )}
 
       <Card className="space-y-3">
         <h3 className="text-sm font-semibold">HubSpot CRM</h3>
         <p className="text-xs text-text-secondary">
-          Import your HubSpot contacts as leads, and interested prospects are pushed back automatically with the AI call summary as a note.
-          Use a private-app token with CRM contacts read/write scopes.
+          {t(
+            'Import your HubSpot contacts as leads, and interested prospects are pushed back automatically with the AI call summary as a note. Use a private-app token with CRM contacts read/write scopes.'
+          )}
         </p>
         {s.hubspotConnected ? (
           <div className="flex flex-wrap gap-2">
             <Button isLoading={busy === 'import'} onClick={() => run('import', async () => {
               const r = await api.post<{ fetched: number; created: number; duplicates: number }>('/integrations/hubspot/import');
-              setMsg(`Imported ${r.created} of ${r.fetched} HubSpot contacts (${r.duplicates} already here).`);
+              setMsg(
+                t('Imported {created} of {fetched} HubSpot contacts ({duplicates} already here).', {
+                  created: r.created,
+                  fetched: r.fetched,
+                  duplicates: r.duplicates
+                })
+              );
             })}>
-              Import contacts
+              {t('Import contacts')}
             </Button>
             <Button variant="ghost" onClick={() => run('disc', async () => setS(await api.del<IntegrationStatus>('/integrations/hubspot')))}>
-              Disconnect
+              {t('Disconnect')}
             </Button>
           </div>
         ) : (
@@ -496,35 +550,42 @@ const IntegrationsTab: React.FC = () => {
             <Button isLoading={busy === 'hs'} disabled={!token} onClick={() => run('hs', async () => {
               setS(await api.put<IntegrationStatus>('/integrations/hubspot', { token }));
               setToken('');
-              setMsg('HubSpot connected.');
+              setMsg(t('HubSpot connected.'));
             })}>
-              Connect
+              {t('Connect')}
             </Button>
           </div>
         )}
       </Card>
 
       <Card className="space-y-3">
-        <h3 className="text-sm font-semibold">Webhooks (Zapier, Salesforce, any CRM)</h3>
+        <h3 className="text-sm font-semibold">{t('Outbound webhooks')}</h3>
         <p className="text-xs text-text-secondary">
-          We POST signed JSON for: {s.events.join(', ')}. Verify <code>X-ASA-Signature</code> = HMAC-SHA256 of the raw body with your signing secret.
+          {withNode(
+            t(
+              'Signed JSON to any HTTPS endpoint you control — Zapier, Make, or your own service. We POST for: {events}. Verify {header} = HMAC-SHA256 of the raw body with your signing secret.',
+              { events: s.events.join(', ') }
+            ),
+            'header',
+            <code>X-ASA-Signature</code>
+          )}
         </p>
         <div className="flex gap-2">
           <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hooks.zapier.com/…" />
           <Button isLoading={busy === 'wh'} onClick={() => run('wh', async () => {
             const r = await api.put<IntegrationStatus>('/integrations/webhook', { url: url || null });
             setS(r);
-            if (r.secret) setReveal({ label: 'Webhook signing secret', value: r.secret });
+            if (r.secret) setReveal({ label: t('Webhook signing secret'), value: r.secret });
           })}>
-            Save
+            {t('common.save')}
           </Button>
           {s.webhookUrl && (
             <Button variant="outline" isLoading={busy === 'test'} onClick={() => run('test', async () => {
               const r = await api.post<{ delivered: boolean; detail: string }>('/integrations/webhook/test');
-              if (r.delivered) setMsg(`Test event delivered (${r.detail}).`);
-              else setError(`Test delivery failed (${r.detail}).`);
+              if (r.delivered) setMsg(t('Test event delivered ({detail}).', { detail: r.detail }));
+              else setError(t('Test delivery failed ({detail}).', { detail: r.detail }));
             })}>
-              Test
+              {t('Test')}
             </Button>
           )}
         </div>
@@ -533,16 +594,17 @@ const IntegrationsTab: React.FC = () => {
       <DeliveryHistory />
 
       <Card className="space-y-3">
-        <h3 className="text-sm font-semibold">API access</h3>
+        <h3 className="text-sm font-semibold">{t('API access')}</h3>
         <p className="text-xs text-text-secondary">
-          Push leads from your CRM, website forms or Zapier, and pull interested prospects back. {s.apiKeyPrefix ? `Current key: ${s.apiKeyPrefix}…` : 'No key yet.'}
+          {t('Push leads from your CRM, website forms or Zapier, and pull interested prospects back.')}{' '}
+          {s.apiKeyPrefix ? t('Current key: {prefix}…', { prefix: s.apiKeyPrefix }) : t('No key yet.')}
         </p>
         <Button variant="outline" isLoading={busy === 'key'} onClick={() => run('key', async () => {
           const r = await api.post<IntegrationStatus>('/integrations/api-key');
           setS(r);
-          if (r.apiKey) setReveal({ label: 'API key', value: r.apiKey });
+          if (r.apiKey) setReveal({ label: t('API key'), value: r.apiKey });
         })}>
-          {s.apiKeyPrefix ? 'Rotate API key' : 'Generate API key'}
+          {s.apiKeyPrefix ? t('Rotate API key') : t('Generate API key')}
         </Button>
         <pre className="text-[11px] bg-canvas p-3 rounded-xl overflow-x-auto">{`curl -X POST ${base}/public/leads \\
   -H "X-API-Key: <your key>" -H "Content-Type: application/json" \\
@@ -556,19 +618,20 @@ curl "${base}/public/leads?status=interested" -H "X-API-Key: <your key>"`}</pre>
 
 export const SettingsPage: React.FC = () => {
   const { individual } = usePersona();
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'business';
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" />
+      <PageHeader title={t('page.settings.title')} />
       <Tabs
         tabs={[
-          { id: 'business', label: individual ? 'Profile' : 'Business profile' },
-          { id: 'calling', label: 'Calling' },
-          { id: 'integrations', label: 'CRM & integrations' },
-          ...(individual ? [] : [{ id: 'team', label: 'Team' }]),
-          { id: 'dnc', label: 'Do-Not-Call' },
-          { id: 'account', label: 'Account' }
+          { id: 'business', label: individual ? t('Profile') : t('Business profile') },
+          { id: 'calling', label: t('Calling') },
+          { id: 'integrations', label: t('CRM & integrations') },
+          ...(individual ? [] : [{ id: 'team', label: t('Team') }]),
+          { id: 'dnc', label: t('Do-Not-Call') },
+          { id: 'account', label: t('Account') }
         ]}
         active={tab}
         onChange={(id) => setParams({ tab: id })}

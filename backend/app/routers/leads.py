@@ -7,7 +7,8 @@ import csv
 import io
 import json
 import logging
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -27,6 +28,8 @@ from app.models.db_models import BusinessProfile, Call, DoNotCall, EnrichmentJob
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
+from app.services.languages import resolve_language
+from app.services.targeting import places_for
 from app.services import market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import normalize_phone, phone_digits
@@ -40,6 +43,10 @@ LEAD_STATUSES = {"new", "reviewed", "in_campaign", "contacted", "callback", "int
                  "handed_off", "do_not_call"}
 IMPORT_FIELDS = {
     "prospect_name": ["name", "full name", "contact", "contact name", "prospect", "prospect name", "person"],
+    # CRM exports usually split the name in two. They are mapped separately and joined,
+    # because the column picker lets each field be chosen once.
+    "first_name": ["first name", "firstname", "given name", "forename", "first"],
+    "last_name": ["last name", "lastname", "surname", "family name", "last"],
     "title": ["title", "job title", "designation", "role", "position"],
     "company_name": ["company", "company name", "organization", "organisation", "account", "business"],
     "company_website": ["website", "company website", "url", "domain", "site"],
@@ -55,6 +62,9 @@ IMPORT_FIELDS = {
     "notes": ["notes", "note", "comments", "remarks"],
 }
 MAX_IMPORT_ROWS = 5000
+# The two halves of a name are joined into prospect_name rather than stored themselves.
+NAME_PARTS = ("first_name", "last_name")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lead:
@@ -64,8 +74,18 @@ async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lea
     return lead
 
 
-def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id, opp_type=None):
+def _apply_filters(stmt, tenant_id: str, q, status, origin, min_fit, source, hot, has_phone, run_id, opp_type=None,
+                   location=None, industry=None, within_days=None):
     conds = [Lead.tenant_id == tenant_id]
+    if location:
+        # The same place knowledge discovery uses, so "Gujarat" finds a lead in Surat.
+        places = places_for(location)
+        conds.append(or_(*(or_(func.lower(func.coalesce(Lead.location, "")).like(f"%{p}%"),
+                               func.lower(func.coalesce(Lead.country, "")).like(f"%{p}%")) for p in places)))
+    if industry:
+        conds.append(func.lower(func.coalesce(Lead.company_industry, "")).like(f"%{industry.lower().strip()}%"))
+    if within_days:
+        conds.append(Lead.source_posted_at >= utcnow() - timedelta(days=int(within_days)))
     if q:
         like = f"%{q.lower()}%"
         conds.append(or_(
@@ -118,6 +138,9 @@ async def list_leads(
     hasPhone: bool = False,
     runId: Optional[str] = None,
     oppType: Optional[str] = None,
+    location: Optional[str] = None,
+    industry: Optional[str] = None,
+    withinDays: Optional[int] = Query(None, ge=1, le=365),
     sort: str = "fit",
     page: int = Query(1, ge=1),
     pageSize: int = Query(50, ge=1, le=200),
@@ -125,15 +148,68 @@ async def list_leads(
     db: AsyncSession = Depends(get_db),
 ):
     base = _apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot, hasPhone, runId,
-                          oppType)
+                          oppType, location, industry, withinDays)
     total = (await db.execute(_apply_filters(select(func.count(Lead.id)), current.tenant_id, q, status, origin,
-                                             minFit, source, hot, hasPhone, runId, oppType))).scalar_one()
+                                             minFit, source, hot, hasPhone, runId, oppType,
+                                             location, industry, withinDays))).scalar_one()
     rows = (await db.execute(base.order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc())
                              .offset((page - 1) * pageSize).limit(pageSize))).scalars().all()
     platforms = (await db.execute(select(Lead.source_platform).where(Lead.tenant_id == current.tenant_id)
                                   .distinct())).scalars().all()
     return {"items": [lead_out(l) for l in rows], "total": total, "page": page, "pageSize": pageSize,
             "platforms": sorted(p for p in platforms if p)}
+
+
+class SmartSearch(BaseModel):
+    query: str
+
+
+def _clean_search_filters(raw: dict[str, Any]) -> dict[str, Any]:
+    """Keep only filters the lead list understands, with values it accepts.
+
+    The model's job is to translate a sentence into these, not to invent new ones,
+    so anything unknown or out of range is dropped rather than trusted.
+    """
+    out: dict[str, Any] = {}
+    for key in ("q", "location", "industry"):
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            out[key] = value.strip()[:100]
+    for key, lo, hi in (("withinDays", 1, 365), ("minFit", 1, 100)):
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and lo <= value <= hi:
+            out[key] = int(value)
+    for key in ("hot", "hasPhone"):
+        if raw.get(key) is True:
+            out[key] = True
+    if raw.get("status") in LEAD_STATUSES:
+        out["status"] = raw["status"]
+    if raw.get("oppType") in OPPORTUNITY_TYPES:
+        out["oppType"] = raw["oppType"]
+    if raw.get("sort") in SORTS:
+        out["sort"] = raw["sort"]
+    return out
+
+
+@router.post("/smart-search")
+async def smart_search(body: SmartSearch, current: CurrentUser = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)):
+    """A plain-language request, in any language, turned into the lead list's filters."""
+    query = body.query.strip()[:500]
+    if not query:
+        raise HTTPException(400, "Type what you are looking for.")
+    if not gemini_service.is_configured():
+        return {"filters": {"q": query}, "usedAI": False}
+    try:
+        prompt = gemini_service.load_prompt("smart_search_prompt.txt").format(
+            query=query, today=utcnow().strftime("%A %d %B %Y"))
+        filters = _clean_search_filters(await gemini_service.generate_object(prompt) or {})
+    except Exception:
+        logger.exception("Smart search could not be interpreted")
+        return {"filters": {"q": query}, "usedAI": False}
+    record_usage(db, current.tenant_id, "ai_request", 1)
+    await db.commit()
+    return {"filters": filters or {"q": query}, "usedAI": bool(filters)}
 
 
 @router.get("/export.{format}")
@@ -149,11 +225,14 @@ async def export_leads(
     runId: Optional[str] = None,
     sort: str = "fit",
     oppType: Optional[str] = None,
+    location: Optional[str] = None,
+    industry: Optional[str] = None,
+    withinDays: Optional[int] = Query(None, ge=1, le=365),
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     rows = (await db.execute(_apply_filters(select(Lead), current.tenant_id, q, status, origin, minFit, source, hot,
-                                            hasPhone, runId, oppType).order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc()))).scalars().all()
+                                            hasPhone, runId, oppType, location, industry, withinDays).order_by(SORTS.get(sort, SORTS["fit"]), Lead.created_at.desc()))).scalars().all()
     header = ["id", "status", "fit_total", "fit_label", "interest_score", "hot", "prospect_name", "title", "company_name",
               "company_website", "company_industry", "company_size", "email", "phone", "linkedin_url", "location",
               "country", "timezone", "source_platform", "source_url", "source_posted_at", "requirement_title",
@@ -197,7 +276,12 @@ async def export_leads(
 
 # ───────────────────────────── Import ─────────────────────────────
 
-def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]:
+def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]], int]:
+    """Headers, the rows that will be imported, and how many data rows the file held.
+
+    The third value lets the caller say how many rows were left behind, rather than
+    dropping everything past the limit without a word.
+    """
     name = (filename or "").lower()
     if name.endswith(".xlsx"):
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
@@ -205,20 +289,28 @@ def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]]]
         rows = [["" if c is None else str(c).strip() for c in r] for r in ws.iter_rows(values_only=True)]
     elif name.endswith((".csv", ".txt")):
         text = data.decode("utf-8-sig", errors="ignore")
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t") if text.strip() else csv.excel
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t") if text.strip() else csv.excel
+        except csv.Error:
+            # One column has no delimiter to find — a bare list of phone numbers is the
+            # likeliest file anyone uploads, and it must not fail the whole upload.
+            dialect = csv.excel
         rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), dialect)]
     else:
         raise HTTPException(400, "Upload a .csv or .xlsx file.")
     rows = [r for r in rows if any(c for c in r)]
     if not rows:
         raise HTTPException(400, "The file is empty.")
-    return rows[0], rows[1:MAX_IMPORT_ROWS + 1]
+    body = rows[1:]
+    return rows[0], body[:MAX_IMPORT_ROWS], len(body)
 
 
 def _suggest_mapping(headers: list[str]) -> dict[str, str]:
     mapping: dict[str, str] = {}
     for h in headers:
-        key = h.strip().lower()
+        # Underscores become spaces so this file's own export headers (prospect_name,
+        # company_website) match the same names the synonyms are written in.
+        key = h.strip().lower().replace("_", " ")
         for field, synonyms in IMPORT_FIELDS.items():
             if field not in mapping.values() and (key == field.replace("_", " ") or key in synonyms):
                 mapping[h] = field
@@ -228,8 +320,9 @@ def _suggest_mapping(headers: list[str]) -> dict[str, str]:
 
 @router.post("/import/preview")
 async def import_preview(file: UploadFile = File(...), current: CurrentUser = Depends(get_current_user)):
-    headers, rows = _read_table(file.filename or "", await file.read())
-    return {"headers": headers, "sampleRows": rows[:5], "totalRows": len(rows),
+    headers, rows, total = _read_table(file.filename or "", await file.read())
+    return {"headers": headers, "sampleRows": rows[:5], "totalRows": total, "importableRows": len(rows),
+            "skippedBeyondLimit": max(0, total - len(rows)), "rowLimit": MAX_IMPORT_ROWS,
             "suggestedMapping": _suggest_mapping(headers), "fields": list(IMPORT_FIELDS.keys())}
 
 
@@ -243,7 +336,7 @@ async def import_leads(
     db: AsyncSession = Depends(get_db),
 ):
     ensure_active(current.tenant)
-    headers, rows = _read_table(file.filename or "", await file.read())
+    headers, rows, total = _read_table(file.filename or "", await file.read())
     try:
         col_map: dict[str, str] = json.loads(mapping) or _suggest_mapping(headers)
     except json.JSONDecodeError:
@@ -266,6 +359,9 @@ async def import_leads(
         if cell("phone") and not phone:
             invalid.append({"row": row_no, "reason": f"Invalid phone number '{cell('phone')}'"})
             continue
+        if email and not EMAIL_RE.match(email):
+            invalid.append({"row": row_no, "reason": f"Invalid email '{cell('email')}'"})
+            continue
         if not phone and not email:
             invalid.append({"row": row_no, "reason": "Missing phone and email"})
             continue
@@ -278,12 +374,17 @@ async def import_leads(
             continue
         existing_keys.add(key)
         values = {f: cell(f) or None for f in IMPORT_FIELDS if f not in ("phone", "email")}
+        name = values.get("prospect_name") or " ".join(
+            part for part in (values.get("first_name"), values.get("last_name")) if part) or None
+        sources = {f: "customer_import" for f in IMPORT_FIELDS if f not in NAME_PARTS and cell(f)}
+        if name:
+            sources["prospect_name"] = "customer_import"
         tz = resolve_timezone(values.get("timezone"), values.get("country"), values.get("location"), phone)
         lead = Lead(
             tenant_id=current.tenant_id,
             origin="imported",
             dedupe_key=key,
-            prospect_name=values.get("prospect_name"),
+            prospect_name=name,
             title=values.get("title"),
             company_name=values.get("company_name"),
             company_website=values.get("company_website"),
@@ -293,12 +394,13 @@ async def import_leads(
             country=values.get("country"),
             timezone=tz,
             company_industry=values.get("company_industry"),
-            preferred_language=(values.get("preferred_language") or "")[:10] or None,
+            preferred_language=((values.get("preferred_language") or "")[:10] or
+                                resolve_language(values.get("country"), values.get("location"), phone)),
             requirement_text=values.get("requirement_text") or "",
             source_platform=f"Customer import ({file.filename})",
             source_url=values.get("source_url"),
             notes=values.get("notes") or "",
-            field_sources={f: "customer_import" for f in IMPORT_FIELDS if cell(f)},
+            field_sources=sources,
             data_confidence="high",
         )
         db.add(lead)
@@ -309,8 +411,9 @@ async def import_leads(
           detail={"file": file.filename, "created": created, "duplicates": duplicates, "invalid": len(invalid)},
           ip=client_ip(request))
     await db.commit()
-    return {"totalRows": len(rows), "created": created, "duplicates": duplicates, "invalid": invalid[:100],
-            "invalidCount": len(invalid)}
+    return {"totalRows": total, "created": created, "duplicates": duplicates, "invalid": invalid[:100],
+            "invalidCount": len(invalid), "skippedBeyondLimit": max(0, total - len(rows)),
+            "rowLimit": MAX_IMPORT_ROWS}
 
 
 # ───────────────────────────── Single lead ─────────────────────────────
@@ -480,7 +583,8 @@ async def rescore(lead_id: str, current: CurrentUser = Depends(get_current_user)
         if snippets:
             lead.evidence_snippets = snippets[:3]
     lead.fit_freshness = freshness_score(lead.source_posted_at)
-    lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness)
+    lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness,
+                                    current.tenant.scoring_weights)
     lead.fit_label = fit_label(lead.fit_total)
     await db.commit()
     return lead_out(lead)

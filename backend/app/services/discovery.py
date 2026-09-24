@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import re
+from datetime import timedelta
 from typing import Any, Optional
 
 import httpx
@@ -25,16 +26,48 @@ from app.services.connectors import SOURCES, RawPost, source_available
 from app.services.persona import qualify_intro, qualify_signals
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
+from app.services.languages import resolve_language
+from app.services.targeting import lead_on_target
 from app.services.timezones import resolve_timezone
 from app.services.web_fetch import FetchError, crawl_site, extract_contacts, normalize_url
 
 logger = logging.getLogger(__name__)
 
 POSTS_PER_QUERY = 10
-MAX_KEYWORD_QUERIES = 4
-MAX_PHRASE_QUERIES = 3
+MAX_KEYWORD_QUERIES = 6
+MAX_PHRASE_QUERIES = 5
 LLM_BATCH_SIZE = 8
-DEFAULT_SOURCES = ["ted", "ukcf", "freelancer", "remotive", "jobicy", "hackernews", "reddit", "social", "web"]
+
+# How old a post may be and still count as an opportunity. Freshness used to be only
+# a scoring factor, and an unknown date scored half marks, so stale posts reached the
+# list anyway. Somebody who asked for this last year is not a lead.
+MAX_POST_AGE_DAYS = 30
+# No single source may fill the page. Whichever source returns most volume otherwise
+# becomes the whole result set regardless of how good the others are.
+MAX_SHARE_PER_SOURCE = 0.4
+
+# Which sources suit which kind of seller. A company selling a service wants
+# organisations describing a need; an independent professional wants projects and
+# contracts they can personally win, which is exactly what the freelance marketplaces
+# and job boards carry (see services/persona.py). One shared list served neither well:
+# it buried companies under bid requests and was the reason nearly every run came back
+# as Freelancer.com.
+BUSINESS_SOURCES = ["ted", "ukcf", "hackernews", "reddit", "social", "web"]
+INDIVIDUAL_SOURCES = ["freelancer", "remotive", "jobicy", "hackernews", "reddit", "social", "web"]
+# Without a web-search key a company is left with two regional tender feeds, which is
+# not enough to fill a page. The marketplaces then stand in: a weaker fit for a
+# company, but real posted requirements, and better than showing nothing.
+BUSINESS_WITHOUT_SEARCH = BUSINESS_SOURCES + ["freelancer", "remotive"]
+DEFAULT_SOURCES = BUSINESS_SOURCES
+
+
+def default_sources_for(account_type: Optional[str]) -> list[str]:
+    from app.services.persona import is_individual
+
+    if is_individual(account_type):
+        return list(INDIVIDUAL_SOURCES)
+    searchable = any(source_available(s) for s in ("social", "web", "reddit"))
+    return list(BUSINESS_SOURCES if searchable else BUSINESS_WITHOUT_SEARCH)
 
 # Words that match almost any post — useless as search terms or relevance evidence on their own.
 GENERIC_TERMS = {
@@ -100,6 +133,8 @@ async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str
             async with sem:
                 try:
                     posts = await SOURCES[source]["fn"](client, query, POSTS_PER_QUERY)
+                    for post in posts:
+                        post.extra = {**post.extra, "source_id": source}
                     stats[source]["fetched"] += len(posts)
                     return posts
                 except Exception as e:  # one failing source must never kill the run
@@ -131,6 +166,46 @@ def relevance_terms(profile: BusinessProfile, criteria: dict[str, Any], keywords
     # A post that says "React" is evidence for "React developer": also match the skill without the role word.
     terms.extend(" ".join(w for w in t.split() if w.lower() not in ROLE_WORDS) for t in list(terms))
     return sorted({t.lower() for t in _distinctive(terms)})
+
+
+# Sources that limit recency in the request itself. Tavily is asked for the last 30
+# days but often reports no published date, so an absent date from these means the
+# provider did not give one, not that the post is old.
+RECENT_BY_QUERY = {"social", "web", "reddit"}
+
+
+def drop_stale(posts: list[RawPost], max_age_days: int = MAX_POST_AGE_DAYS) -> list[RawPost]:
+    """Keep only posts that are recent, or that came from a search already limited to
+    the same window. A requirement posted two years ago is not an opportunity, and a
+    post that will not say when it was written must not be presented as fresh."""
+    cutoff = utcnow() - timedelta(days=max_age_days)
+    kept = []
+    for post in posts:
+        if post.posted_at:
+            if post.posted_at >= cutoff:
+                kept.append(post)
+        elif post.extra.get("source_id") in RECENT_BY_QUERY:
+            kept.append(post)
+    return kept
+
+
+def cap_per_source(leads: list[Lead], target: int) -> list[Lead]:
+    """Stop one source filling the page.
+
+    Leads arrive best-first, so taking them in order and skipping a source once it has
+    had its share keeps the strongest few of each rather than the strongest overall —
+    which is what made every run look like one website.
+    """
+    cap = max(2, round(max(target, 1) * MAX_SHARE_PER_SOURCE))
+    counts: dict[str, int] = {}
+    kept = []
+    for lead in leads:
+        key = lead.source_platform or "unknown"
+        if counts.get(key, 0) >= cap:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        kept.append(lead)
+    return kept
 
 
 def keyword_prefilter(posts: list[RawPost], terms: list[str]) -> list[RawPost]:
@@ -207,11 +282,11 @@ def _explicit(value: Any, text: str) -> Optional[str]:
     return v if v and v.lower() in text.lower() else None
 
 
-def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
+def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict, weights: Optional[dict] = None) -> Lead:
     source_text = f"{post.title}\n{post.text}\n{post.company or ''}\n{post.location or ''}"
     intent, icp, urgency = clamp(r.get("buying_intent")), clamp(r.get("icp_match")), clamp(r.get("urgency"))
     freshness = freshness_score(post.posted_at)
-    total = weighted_total(intent, icp, urgency, freshness)
+    total = weighted_total(intent, icp, urgency, freshness, weights)
 
     field_sources: dict[str, str] = {}
     values: dict[str, Optional[str]] = {}
@@ -229,6 +304,9 @@ def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
     tz = resolve_timezone(r.get("timezone"), values["country"], values["location"], values["phone"])
     if tz:
         field_sources["timezone"] = "inferred_from_location"
+    lang = resolve_language(values["country"], values["location"], values["phone"])
+    if lang:
+        field_sources["preferred_language"] = "inferred_from_location"
 
     return Lead(
         tenant_id=tenant_id,
@@ -244,6 +322,7 @@ def build_lead(tenant_id: str, run_id: str, post: RawPost, r: dict) -> Lead:
         location=values["location"],
         country=values["country"],
         timezone=tz,
+        preferred_language=lang,
         email=values["email"],
         phone=values["phone"],
         source_platform=post.platform,
@@ -346,7 +425,7 @@ async def execute_run(run_id: str) -> None:
 
 async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile: BusinessProfile) -> None:
     criteria = run.criteria or {}
-    sources = [s for s in (run.sources or DEFAULT_SOURCES) if source_available(s)]
+    sources = [s for s in (run.sources or default_sources_for(tenant.account_type)) if source_available(s)]
     keywords, phrases = build_queries(profile, criteria)
     if not keywords and not phrases:
         raise ValueError(
@@ -358,23 +437,32 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
 
     posts, stats = await fetch_posts(sources, keywords, phrases)
     run.records_scanned = len(posts)
+    recent = drop_stale(posts, clamp(criteria.get("maxAgeDays", MAX_POST_AGE_DAYS), 1, 365))
 
     existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == tenant.id))).scalars().all())
-    fresh_posts = [p for p in posts if dedupe_key_for_url(p.url) not in existing]
-    run.duplicates_skipped = len(posts) - len(fresh_posts)
+    fresh_posts = [p for p in recent if dedupe_key_for_url(p.url) not in existing]
+    run.duplicates_skipped = len(recent) - len(fresh_posts)
     fresh_posts = keyword_prefilter(fresh_posts, relevance_terms(profile, criteria, keywords))
-    run.source_stats = {**stats, "_prefilter": {"fetched": len(fresh_posts), "errors": []}}
+    run.source_stats = {**stats,
+                        "_recency": {"fetched": len(recent), "dropped": len(posts) - len(recent), "errors": []},
+                        "_prefilter": {"fetched": len(fresh_posts), "errors": []}}
     await db.commit()
 
     qualified = await qualify_posts(profile, criteria, fresh_posts, tenant.account_type) if fresh_posts else []
     record_usage(db, tenant.id, "ai_request", max(1, (len(fresh_posts) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
 
     min_fit = clamp(criteria.get("minFit", 50))
-    candidates = sorted((build_lead(tenant.id, run.id, p, r) for p, r in qualified), key=lambda l: l.fit_total, reverse=True)
+    built = [build_lead(tenant.id, run.id, p, r, tenant.scoring_weights) for p, r in qualified]
+    targeted = [lead for lead in built if lead_on_target(
+        lead, ensure_str_list(criteria.get("industries")), ensure_str_list(criteria.get("locations")))]
+    run.source_stats = {**(run.source_stats or {}),
+                        "_targeting": {"fetched": len(targeted), "dropped": len(built) - len(targeted), "errors": []}}
+    candidates = sorted(targeted, key=lambda l: l.fit_total, reverse=True)
     candidates = [l for l in candidates if l.fit_total >= min_fit]
     run.relevant_found = len(qualified)
 
     quota = await remaining_lead_quota(db, tenant)
+    candidates = cap_per_source(candidates, min(len(candidates), quota))
     to_create = candidates[:quota]
 
     for lead in to_create:

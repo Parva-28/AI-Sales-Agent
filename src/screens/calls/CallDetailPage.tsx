@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { ArrowLeft, CalendarClock, Copy, Loader2, Mail, PhoneMissed, Play, RefreshCw, Sparkles, Voicemail } from 'lucide-react';
@@ -27,12 +27,23 @@ export const CallDetailPage: React.FC = () => {
     load();
   }, [load]);
 
-  const waiting = !!call && (LIVE.includes(call.status) || (call.status === 'completed' && !call.analyzed));
+  const live = !!call && LIVE.includes(call.status);
+  const waiting = live || (!!call && call.status === 'completed' && !call.analyzed);
   useEffect(() => {
     if (!waiting) return;
-    const id = setInterval(load, 4000);
+    // During a live call a new turn lands every few seconds and how fast it shows up is
+    // what people watch; once the call ends only the analysis is still to come.
+    const id = setInterval(load, live ? 1000 : 3000);
     return () => clearInterval(id);
-  }, [waiting, load]);
+  }, [waiting, live, load]);
+
+  const lastTurn = useRef<HTMLDivElement>(null);
+  const turnCount = call?.transcript?.length ?? 0;
+  useEffect(() => {
+    // Follow the conversation while it is happening. 'nearest' leaves the page alone
+    // when the newest line is already on screen, so reading earlier lines isn't yanked.
+    if (live && turnCount) lastTurn.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [live, turnCount]);
 
   useEffect(() => () => {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -212,8 +223,16 @@ export const CallDetailPage: React.FC = () => {
               <p className="text-sm text-text-muted">No conversation was recorded for this call.</p>
             ) : (
               <div className="space-y-3">
-                {call.transcript.map((t, i) => (
-                  <div key={i} className={clsx('flex', t.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
+                {call.transcript.map((t, i) => t.kind === 'transfer' ? (
+                  <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
+                       className="flex items-center gap-3 text-xs font-semibold text-success">
+                    <span className="h-px flex-1 bg-border-soft" />
+                    Call transferred to a person · {t.text.replace(/^Transferred to /, '')}
+                    <span className="h-px flex-1 bg-border-soft" />
+                  </div>
+                ) : (
+                  <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
+                       className={clsx('flex', t.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
                     <div
                       className={clsx(
                         'max-w-[85%] px-4 py-2.5 rounded-2xl text-sm',

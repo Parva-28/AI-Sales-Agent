@@ -3,6 +3,7 @@ Discovery router — start discovery runs over public sources and track them.
 """
 
 import asyncio
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -10,13 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import audit
-from app.core.entitlements import ensure_lead_gen, remaining_lead_quota
+from app.core.entitlements import discovery_interval_hours, ensure_lead_gen, remaining_lead_quota, trial_expired
 from app.core.security import CurrentUser, client_ip, get_current_user
-from app.core.serializers import run_out
+from app.core.serializers import iso, run_out
 from app.db import get_db
-from app.models.db_models import BusinessProfile, DiscoveryRun
+from app.models.db_models import BusinessProfile, DiscoveryRun, utcnow
 from app.services.connectors import SOURCES, list_sources, source_available
-from app.services.discovery import DEFAULT_SOURCES, execute_run
+from app.services.discovery import default_sources_for, execute_run
 from app.services.gemini_service import gemini_service
 
 router = APIRouter(prefix="/discovery", tags=["Discovery"])
@@ -65,7 +66,7 @@ async def run_discovery(
     if running:
         raise HTTPException(409, "A discovery run is already in progress.")
 
-    requested = [s for s in body.sources if s in SOURCES] or DEFAULT_SOURCES
+    requested = [s for s in body.sources if s in SOURCES] or default_sources_for(current.tenant.account_type)
     chosen = [s for s in requested if source_available(s)]
     if not chosen:
         raise HTTPException(400, "None of the selected sources are available.")
@@ -85,6 +86,39 @@ async def run_discovery(
     await db.commit()
     start_background_run(run.id)
     return run_out(run)
+
+
+@router.get("/schedule")
+async def schedule(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Journey step 8, made visible: whether discovery re-scans on its own, and when next.
+
+    Mirrors the scheduler's own rules (scheduler.scheduled_discovery), which checks
+    every 30 minutes, so the next time is approximate. `pausedReason` says why a
+    workspace that asked for continuous discovery is not getting it.
+    """
+    tenant = current.tenant
+    hours = discovery_interval_hours(tenant.plan)
+    profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == tenant.id))).scalar_one_or_none()
+    last = (await db.execute(select(DiscoveryRun).where(DiscoveryRun.tenant_id == tenant.id)
+                             .order_by(DiscoveryRun.started_at.desc()).limit(1))).scalar_one_or_none()
+    paused = None
+    if not tenant.lead_gen_enabled:
+        paused = "Lead Generation is not part of your subscription."
+    elif tenant.status != "active":
+        paused = "This workspace is suspended."
+    elif trial_expired(tenant):
+        paused = "Your free trial has ended."
+    elif not profile or not profile.analyzed_at:
+        paused = "Finish your business profile first."
+    elif profile.validation_status == "rejected":
+        paused = "Your offering was not approved."
+    enabled = bool(tenant.continuous_discovery)
+    next_at = None
+    if enabled and not paused:
+        next_at = max(utcnow(), last.started_at + timedelta(hours=hours)) if last else utcnow()
+    return {"enabled": enabled, "intervalHours": hours, "pausedReason": paused if enabled else None,
+            "lastRunAt": iso(last.started_at) if last else None, "lastTrigger": last.trigger if last else None,
+            "running": bool(last and last.status == "running"), "nextRunAt": iso(next_at)}
 
 
 @router.get("/runs")

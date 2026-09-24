@@ -11,6 +11,7 @@ import { ValidationCard } from '../components/shared/ValidationCard';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
+import { useI18n } from '../lib/i18n';
 import type { BusinessProfile, Tenant } from '../lib/types';
 
 const ANALYZE_STEPS = [
@@ -29,10 +30,23 @@ const INDIVIDUAL_STEPS = [
   'Preparing FAQs and validating your offering…'
 ];
 
+/** Puts a JSX element where a translated sentence has its single {placeholder}. */
+const withSlot = (text: string, slot: React.ReactNode) => {
+  const [before, after = ''] = text.split(/\{\w+\}/);
+  return (
+    <>
+      {before}
+      {slot}
+      {after}
+    </>
+  );
+};
+
 export const OnboardingPage: React.FC = () => {
   const navigate = useNavigate();
   const { tenant, refresh, setTenant, logout } = useAuth();
   const { individual } = usePersona();
+  const { t } = useI18n();
   const steps = individual ? INDIVIDUAL_STEPS : ANALYZE_STEPS;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
@@ -44,7 +58,7 @@ export const OnboardingPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [products, setProducts] = useState({ leadGen: true, calling: true, continuous: false });
+  const [products, setProducts] = useState({ leadGen: true, calling: true, continuous: true });
   // Individuals decide here whether companies may find them — never a hidden step later.
   const [visible, setVisible] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -83,11 +97,31 @@ export const OnboardingPage: React.FC = () => {
       setProfile(p);
       setDraft(toDraft(p));
       setStep(2);
-      if (p.fetchErrors?.length) setError(`Some pages couldn't be read: ${p.fetchErrors.slice(0, 2).join('; ')}`);
+      if (p.fetchErrors?.length) setError(t("Some pages couldn't be read: {pages}", { pages: p.fetchErrors.slice(0, 2).join('; ') }));
     } catch (err) {
       setError(errorText(err));
     } finally {
       clearInterval(timer);
+      setBusy(false);
+    }
+  };
+
+  // AI Calling Only: someone bringing their own list needs no website crawl, and on a
+  // server with no AI key /analyze cannot run at all. Their own words go in as written.
+  const manualSetup = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const p = await api.post<BusinessProfile>('/business/manual', {
+        companyName: tenant?.name || '',
+        description
+      });
+      setProfile(p);
+      setDraft(toDraft(p));
+      setStep(2);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
       setBusy(false);
     }
   };
@@ -97,7 +131,9 @@ export const OnboardingPage: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      setProfile(await api.put<BusinessProfile>('/business/profile', draft));
+      const updated = await api.put<BusinessProfile>('/business/profile', draft);
+      if (updated.validationStatus !== profile?.validationStatus) await refresh();
+      setProfile(updated);
       setStep(3);
     } catch (err) {
       setError(errorText(err));
@@ -110,12 +146,12 @@ export const OnboardingPage: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const t = await api.put<Tenant>('/business/products', {
+      const updated = await api.put<Tenant>('/business/products', {
         leadGenEnabled: products.leadGen,
         callingEnabled: products.calling,
         continuousDiscovery: products.continuous
       });
-      setTenant(t);
+      setTenant(updated);
       if (individual) {
         // Publishing needs a headline and at least one skill; if the AI could not fill
         // them the person still lands in the app and can publish from My profile.
@@ -130,8 +166,6 @@ export const OnboardingPage: React.FC = () => {
   };
 
   if (loading) return <FullPageSpinner />;
-  const continuousAllowed = tenant?.plan === 'growth' || tenant?.plan === 'enterprise';
-
   return (
     <div className="min-h-screen bg-canvas pt-[env(safe-area-inset-top)]">
       <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-border-hairline bg-surface">
@@ -140,7 +174,7 @@ export const OnboardingPage: React.FC = () => {
         </span>
         <div className="flex items-center gap-4">
           <ol className="hidden sm:flex items-center gap-2 text-xs">
-            {[individual ? 'Your profile' : 'Your business', 'Review', 'Products'].map((label, i) => (
+            {[individual ? t('Your profile') : t('Your business'), t('Review'), t('Products')].map((label, i) => (
               <li
                 key={label}
                 className={clsx(
@@ -153,7 +187,7 @@ export const OnboardingPage: React.FC = () => {
             ))}
           </ol>
           <button onClick={logout} className="text-xs text-text-muted hover:text-text-primary">
-            Sign out
+            {t('common.signOut')}
           </button>
         </div>
       </header>
@@ -164,24 +198,24 @@ export const OnboardingPage: React.FC = () => {
         {step === 1 && (
           <form onSubmit={analyze} className="space-y-6">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">{individual ? 'Teach the AI about your work' : 'Teach the AI about your business'}</h1>
+              <h1 className="text-2xl font-bold tracking-tight">{individual ? t('Teach the AI about your work') : t('Teach the AI about your business')}</h1>
               <p className="text-sm text-text-secondary mt-1">
                 {individual
-                  ? 'Share your portfolio or personal website, a short description of what you do, or your CV. The AI works out your skills, who hires people like you, and where clients post projects, contracts and roles.'
-                  : 'Share your website, a short description, or documents (brochures, service decks, price lists). The AI works out what you sell, who buys it and where they post their requirements.'}
+                  ? t('Share your portfolio or personal website, a short description of what you do, or your CV. The AI works out your skills, who hires people like you, and where clients post projects, contracts and roles.')
+                  : t('Share your website, a short description, or documents (brochures, service decks, price lists). The AI works out what you sell, who buys it and where they post their requirements.')}
               </p>
             </div>
             <Card className="space-y-5">
               <div>
                 <Label htmlFor="website">
                   <Globe className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
-                  {individual ? 'Portfolio or personal website' : 'Company website'}
+                  {individual ? t('Portfolio or personal website') : t('Company website')}
                 </Label>
                 <Input id="website" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={individual ? 'https://yourportfolio.com' : 'https://yourcompany.com'} />
               </div>
               <div>
-                <Label htmlFor="desc" hint="optional if you give a website">
-                  {individual ? 'Describe your skills and services' : 'Describe your products / services'}
+                <Label htmlFor="desc" hint={t('optional if you give a website')}>
+                  {individual ? t('Describe your skills and services') : t('Describe your products / services')}
                 </Label>
                 <Textarea
                   id="desc"
@@ -190,13 +224,13 @@ export const OnboardingPage: React.FC = () => {
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={
                     individual
-                      ? "e.g. Freelance Power BI and SQL developer with 6 years' experience. I build dashboards and data models for startups and SMEs, remote, 20 hours a week. You can paste your LinkedIn About and Experience sections here."
-                      : 'e.g. We are an IT company specialising in Microsoft 365 and SharePoint: migrations, intranets, Power Automate workflows, for mid-size companies in India and the UK.'
+                      ? t("e.g. Freelance Power BI and SQL developer with 6 years' experience. I build dashboards and data models for startups and SMEs, remote, 20 hours a week. You can paste your LinkedIn About and Experience sections here.")
+                      : t('e.g. We are an IT company specialising in Microsoft 365 and SharePoint: migrations, intranets, Power Automate workflows, for mid-size companies in India and the UK.')
                   }
                 />
               </div>
               <div>
-                <Label hint="PDF, DOCX, TXT, CSV, XLSX · up to 5 files, 10 MB each">{individual ? 'CV, portfolio or service sheet' : 'Business documents'}</Label>
+                <Label hint={t('PDF, DOCX, TXT, CSV, XLSX · up to 5 files, 10 MB each')}>{individual ? t('CV, portfolio or service sheet') : t('Business documents')}</Label>
                 <input
                   ref={fileRef}
                   type="file"
@@ -211,7 +245,7 @@ export const OnboardingPage: React.FC = () => {
                   className="w-full flex flex-col items-center gap-1.5 p-5 border-2 border-dashed border-border-hairline rounded-2xl hover:bg-canvas text-sm text-text-secondary"
                 >
                   <Upload className="w-5 h-5 text-accent" />
-                  Choose files
+                  {t('Choose files')}
                 </button>
                 {files.length > 0 && (
                   <ul className="mt-3 space-y-1.5">
@@ -221,7 +255,7 @@ export const OnboardingPage: React.FC = () => {
                           <FileText className="w-4 h-4 text-text-muted shrink-0" />
                           {f.name}
                         </span>
-                        <button type="button" onClick={() => setFiles(files.filter((_, idx) => idx !== i))} aria-label={`Remove ${f.name}`}>
+                        <button type="button" onClick={() => setFiles(files.filter((_, idx) => idx !== i))} aria-label={t('Remove {name}', { name: f.name })}>
                           <X className="w-4 h-4 text-text-muted" />
                         </button>
                       </li>
@@ -232,40 +266,51 @@ export const OnboardingPage: React.FC = () => {
             </Card>
             {busy && (
               <InfoBanner icon={<Sparkles className="w-4 h-4 animate-pulse" />}>
-                <strong>{steps[progress]}</strong> This usually takes 20–40 seconds.
+                <strong>{t(steps[progress])}</strong> {t('This usually takes 20–40 seconds.')}
               </InfoBanner>
             )}
-            <div className="flex justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               {profile?.analyzedAt ? (
                 <Button type="button" variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
-                  Back to review
+                  {t('Back to review')}
                 </Button>
               ) : (
                 <span />
               )}
-              <Button
-                type="submit"
-                size="lg"
-                isLoading={busy}
-                disabled={!website.trim() && !description.trim() && files.length === 0}
-                leftIcon={<Sparkles className="w-4 h-4" />}
-              >
-                {individual ? 'Analyze my profile' : 'Analyze my business'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" variant="outline" isLoading={busy} disabled={!description.trim()} onClick={manualSetup}>
+                  {t('Continue without AI')}
+                </Button>
+                <Button
+                  type="submit"
+                  size="lg"
+                  isLoading={busy}
+                  disabled={!website.trim() && !description.trim() && files.length === 0}
+                  leftIcon={<Sparkles className="w-4 h-4" />}
+                >
+                  {individual ? t('Analyze my profile') : t('Analyze my business')}
+                </Button>
+              </div>
             </div>
+            <p className="text-xs text-text-secondary">
+              {withSlot(
+                t('Bringing your own list for AI calling? Write what you sell above and choose {button}. Your description is saved as you wrote it, and an administrator reviews the offering before calling is enabled.'),
+                <strong>{t('Continue without AI')}</strong>
+              )}
+            </p>
           </form>
         )}
 
         {step === 2 && draft && profile && (
           <div className="space-y-6">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">Here's what the AI understood</h1>
-              <p className="text-sm text-text-secondary mt-1">Correct anything that's off — this drives lead discovery, scoring and every AI call.</p>
+              <h1 className="text-2xl font-bold tracking-tight">{t("Here's what the AI understood")}</h1>
+              <p className="text-sm text-text-secondary mt-1">{t("Correct anything that's off — this drives lead discovery, scoring and every AI call.")}</p>
             </div>
             <ValidationCard profile={profile} onChange={setProfile} />
             {profile.sourceDocuments.length > 0 && (
               <p className="text-xs text-text-muted">
-                Read from:{' '}
+                {t('Read from:')}{' '}
                 {profile.sourceDocuments
                   .map((d) => d.title || d.filename || d.url)
                   .filter(Boolean)
@@ -276,10 +321,10 @@ export const OnboardingPage: React.FC = () => {
             <ProfileEditor value={draft} onChange={setDraft} individual={individual} />
             <div className="flex justify-between sticky bottom-0 py-4 bg-canvas/95 backdrop-blur">
               <Button variant="ghost" onClick={() => setStep(1)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
-                Re-analyze
+                {t('Re-analyze')}
               </Button>
               <Button size="lg" isLoading={busy} onClick={saveProfile} rightIcon={<ArrowRight className="w-4 h-4" />}>
-                Save & continue
+                {t('Save & continue')}
               </Button>
             </div>
           </div>
@@ -288,26 +333,26 @@ export const OnboardingPage: React.FC = () => {
         {step === 3 && (
           <div className="space-y-6">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">What do you want the AI to do?</h1>
-              <p className="text-sm text-text-secondary mt-1">You can change this any time in Plans.</p>
+              <h1 className="text-2xl font-bold tracking-tight">{t('What do you want the AI to do?')}</h1>
+              <p className="text-sm text-text-secondary mt-1">{t('You can change this any time in Plans.')}</p>
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               {[
                 {
                   key: 'leadGen' as const,
                   icon: Compass,
-                  title: 'Lead Generation',
+                  title: t('Lead Generation'),
                   body: individual
-                    ? 'Find freelance projects, contract and remote roles, tenders and requests that match your skills, each with its source link.'
-                    : 'Continuously discover public requirements, enrich and qualify prospects with source links.'
+                    ? t('Find freelance projects, contract and remote roles, tenders and requests that match your skills, each with its source link.')
+                    : t('Continuously discover public requirements, enrich and qualify prospects with source links.')
                 },
                 {
                   key: 'calling' as const,
                   icon: PhoneCall,
-                  title: 'AI Calling',
+                  title: t('AI Calling'),
                   body: individual
-                    ? 'A multilingual AI voice agent calls your own client list, qualifies interest and books calls for you.'
-                    : 'Multilingual AI voice agent calls your leads (or your uploaded list), qualifies them and books follow-ups.'
+                    ? t('A multilingual AI voice agent calls your own client list, qualifies interest and books calls for you.')
+                    : t('Multilingual AI voice agent calls your leads (or your uploaded list), qualifies them and books follow-ups.')
                 }
               ].map((p) => (
                 <button
@@ -323,31 +368,26 @@ export const OnboardingPage: React.FC = () => {
                   <p.icon className="w-5 h-5 text-accent" />
                   <div className="text-base font-semibold mt-2">{p.title}</div>
                   <p className="text-sm text-text-secondary mt-1">{p.body}</p>
-                  <div className="text-xs font-semibold mt-3 text-accent">{products[p.key] ? '✓ Included' : 'Not included'}</div>
+                  <div className="text-xs font-semibold mt-3 text-accent">{products[p.key] ? t('✓ Included') : t('Not included')}</div>
                 </button>
               ))}
             </div>
             <p className="text-sm text-text-secondary">
               {products.leadGen && products.calling
-                ? 'Leads + Calling: the AI discovers leads and calls the best ones automatically.'
+                ? t('Leads + Calling: the AI discovers leads and calls the best ones automatically.')
                 : products.calling
-                ? 'Calling only: upload your own leads (CSV/Excel) and let the AI call them.'
+                ? t('Calling only: upload your own leads (CSV/Excel) and let the AI call them.')
                 : products.leadGen
-                ? 'Lead generation only: discover, qualify and export leads.'
-                : 'Choose at least one product.'}
+                ? t('Lead generation only: discover, qualify and export leads.')
+                : t('Choose at least one product.')}
             </p>
             {products.leadGen && (
               <Card padding="sm">
                 <Toggle
                   checked={products.continuous}
                   onChange={(v) => setProducts({ ...products, continuous: v })}
-                  disabled={!continuousAllowed}
-                  label="Continuous discovery"
-                  description={
-                    continuousAllowed
-                      ? 'Re-scan public sources every few hours and notify you about new opportunities.'
-                      : 'Available on the Growth plan and above.'
-                  }
+                  label={t('Continuous discovery')}
+                  description={t('Re-scan public sources automatically — daily on the free trial, more often on larger plans — and notify you about new opportunities.')}
                 />
               </Card>
             )}
@@ -356,23 +396,23 @@ export const OnboardingPage: React.FC = () => {
                 <Toggle
                   checked={visible}
                   onChange={setVisible}
-                  label="Let companies find me"
-                  description="Companies searching for your skills can reach your AI agent. Your email and phone are never shown — you decide whether to meet. You can switch this off any time."
+                  label={t('Let companies find me')}
+                  description={t('Companies searching for your skills can reach your AI agent. Your email and phone are never shown — you decide whether to meet. You can switch this off any time.')}
                 />
                 {visible && (
                   <p className="text-xs text-text-secondary mt-2 flex items-start gap-1.5">
                     <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0 text-accent" />
-                    Your name, headline, skills and availability become visible to companies on this platform.
+                    {t('Your name, headline, skills and availability become visible to companies on this platform.')}
                   </p>
                 )}
               </Card>
             )}
             <div className="flex justify-between">
               <Button variant="ghost" onClick={() => setStep(2)} leftIcon={<ArrowLeft className="w-4 h-4" />}>
-                Back
+                {t('Back')}
               </Button>
               <Button size="lg" isLoading={busy} disabled={!products.leadGen && !products.calling} onClick={finish} rightIcon={<ArrowRight className="w-4 h-4" />}>
-                Go to my workspace
+                {t('Go to my workspace')}
               </Button>
             </div>
           </div>

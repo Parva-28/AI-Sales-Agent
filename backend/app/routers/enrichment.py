@@ -27,7 +27,8 @@ async def enqueue(body: EnqueueIn, current: CurrentUser = Depends(get_current_us
     ensure_active(current.tenant)
     f = body.filters
     query = _apply_filters(select(Lead), current.tenant_id, f.q, f.status, f.origin, f.minFit, f.source,
-                           f.hot, f.hasPhone, f.runId, f.oppType)
+                           f.hot, f.hasPhone, f.runId, f.oppType,
+                           f.location or None, f.industry or None, f.withinDays or None)
     if body.leadIds is not None:
         query = query.where(Lead.id.in_(body.leadIds))
     leads = (await db.execute(query)).scalars().all()

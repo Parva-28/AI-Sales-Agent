@@ -59,7 +59,8 @@ export const NewCampaignPage: React.FC = () => {
     recoveryAutoCallback: true,
     recoveryBusinessHoursOnly: true,
     recoveryRequireApproval: false,
-    recoveryMentionSource: true
+    recoveryMentionSource: true,
+    regionsText: ''
   });
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [selected, setSelected] = useState<string[]>(preselected);
@@ -90,6 +91,7 @@ export const NewCampaignPage: React.FC = () => {
     try {
       const campaign = await api.post<Campaign & { enrollment: { added: number; skipped: { reason: string }[] } }>('/campaigns', {
         ...form,
+        targetRegions: form.regionsText.split(',').map((r) => r.trim()).filter(Boolean),
         leadIds: selected,
         startAt: form.scheduleType === 'later' ? fromLocalInput(form.startAt) : null,
         launch: false
@@ -156,6 +158,18 @@ export const NewCampaignPage: React.FC = () => {
           <div>
             <Label hint="leads with their own language override this">Call language</Label>
             <LanguageSelect value={form.language} onChange={(v) => set('language', v)} />
+          </div>
+          <div className="sm:col-span-2">
+            <Label hint="optional · leave empty to call anywhere">Target regions</Label>
+            <Input
+              value={form.regionsText}
+              onChange={(e) => set('regionsText', e.target.value)}
+              placeholder="e.g. Gujarat, Maharashtra, United Kingdom"
+            />
+            <p className="text-xs text-text-secondary mt-1">
+              Leads known to be elsewhere are not enrolled. A city counts toward its state — Surat is in Gujarat.
+              Leads with no location are kept, since nothing shows they are outside.
+            </p>
           </div>
         </div>
         <div>

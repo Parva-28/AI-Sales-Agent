@@ -16,7 +16,7 @@ from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import profile_out, tenant_out
 from app.db import get_db
 from app.models.db_models import BusinessProfile, User, utcnow
-from app.services.business_analyzer import analyze_business
+from app.services.business_analyzer import analyze_business, recheck_offering
 from app.services.documents import SUPPORTED_EXTENSIONS, extract_text
 from app.services.gemini_service import gemini_service
 
@@ -135,6 +135,51 @@ async def analyze(
     return {**profile_out(profile), "fetchErrors": result["fetch_errors"]}
 
 
+class ManualSetup(BaseModel):
+    companyName: str
+    description: str
+
+
+@router.post("/manual")
+async def manual_setup(
+    body: ManualSetup,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Journey step 2 without the AI, for customers who only want AI calling.
+
+    Someone who uploads their own list has no reason to have their website crawled,
+    and on a server with no AI key `/analyze` cannot run at all. Nothing here is
+    invented: the customer's own words are stored as written. Because no check was
+    made of whether the offering suits AI selling, it goes to an administrator —
+    the same queue an inconclusive AI verdict uses.
+    """
+    name, description = body.companyName.strip(), body.description.strip()
+    if not name or not description:
+        raise HTTPException(400, "Give your company name and describe what you sell.")
+
+    profile = await get_profile(db, current.tenant_id)
+    profile.company_name = name
+    profile.description = description
+    profile.validation_status = "needs_review"
+    profile.validation_reason = "Entered by the customer without AI analysis, so the offering has not been checked for AI selling."
+    profile.validation_confidence = 0.0
+    profile.reviewed_by = None
+    profile.reviewed_at = None
+    profile.analyzed_at = utcnow()
+
+    notify(db, current.tenant_id, "validation.pending", "Your offering is under review",
+           "You set your profile up yourself, so an administrator checks it before AI calling is enabled.",
+           "/onboarding")
+    await notify_platform_admins(db, f"Review required: {name}", profile.validation_reason, "/admin?tab=approvals")
+    audit(db, "business.manual_setup", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="business_profile", target_id=profile.id,
+          ip=client_ip(request))
+    await db.commit()
+    return profile_out(profile)
+
+
 class ProfileUpdate(BaseModel):
     companyName: Optional[str] = None
     website: Optional[str] = None
@@ -164,14 +209,60 @@ async def update_profile(
     changed = []
     for field, column in mapping.items():
         value = getattr(body, field)
-        if value is not None:
+        if value is not None and value != getattr(profile, column):
             setattr(profile, column, value)
             changed.append(field)
+    revalidated = None
+    if profile.analyzed_at and profile.validation_status != "needs_review" and OFFERING_FIELDS & set(changed):
+        revalidated = await revalidate(db, profile, current)
     audit(db, "business.updated", tenant_id=current.tenant_id, actor_user_id=current.id,
           actor_email=current.user.email, target_type="business_profile", target_id=profile.id,
-          detail={"fields": changed}, ip=client_ip(request))
+          detail={"fields": changed, "revalidation": revalidated}, ip=client_ip(request))
     await db.commit()
     return profile_out(profile)
+
+
+# What the voice agent sells and says. Editing any of these after a verdict re-runs
+# journey step 6; the ICP, search phrases and contact fields do not change the offering.
+OFFERING_FIELDS = {"companyName", "description", "services", "valuePropositions", "faqs"}
+
+
+async def revalidate(db: AsyncSession, profile: BusinessProfile, current: CurrentUser) -> str:
+    """Judge an edited offering again, so an approval never outlives what was approved.
+
+    Without an AI provider, or if the check fails, the edit goes to an administrator
+    — the same queue an inconclusive verdict uses. An administrator's rejection is
+    never overturned by the AI alone: an approving verdict on a rejected profile
+    goes to review instead.
+    """
+    previous, admin_decided = profile.validation_status, profile.reviewed_by not in (None, "AI")
+    status, reason, confidence = "needs_review", "The offering was edited and has not been re-checked for AI selling.", 0.0
+    if gemini_service.is_configured():
+        try:
+            status, reason, confidence = await recheck_offering(profile, current.tenant.account_type)
+            record_usage(db, current.tenant_id, "ai_request", 1, profile.id)
+        except Exception:
+            logger.exception("Re-validating the edited offering for tenant %s failed", current.tenant_id)
+    if status == "approved" and previous == "rejected" and admin_decided:
+        status, reason = "needs_review", "Edited after an administrator declined it: " + (reason or "the AI found no issue.")
+
+    profile.validation_status, profile.validation_reason, profile.validation_confidence = status, reason, confidence
+    profile.reviewed_by = "AI" if status != "needs_review" else None
+    profile.reviewed_at = utcnow() if status != "needs_review" else None
+    if status == previous:
+        return status
+    if status == "needs_review":
+        notify(db, current.tenant_id, "validation.pending", "Your edited offering is under review",
+               "You changed what you sell, so AI calling pauses until it is checked again. Discovery keeps running.",
+               "/settings?tab=business")
+        await notify_platform_admins(db, f"Review required: {profile.company_name}", reason, "/admin?tab=approvals")
+    elif status == "rejected":
+        notify(db, current.tenant_id, "validation.rejected", "Edited offering not eligible for AI calling", reason,
+               "/settings?tab=business")
+    else:
+        notify(db, current.tenant_id, "validation.approved", "Edited offering approved for AI selling",
+               reason or "AI calling is available.", "/campaigns")
+    return status
 
 
 @router.post("/request-review")

@@ -18,9 +18,10 @@ from app.core.security import (
 )
 from app.core.serializers import iso, tenant_out, user_out
 from app.db import get_db
-from app.models.db_models import DoNotCall, User
+from app.models.db_models import DoNotCall, Lead, User
 from app.routers.billing import PLANS
 from app.services.phones import normalize_phone
+from app.services.scoring import WEIGHTS, fit_label, normalize_weights, weighted_total
 from app.services.telephony import TelephonyError, telephony_status, verify_credentials
 
 router = APIRouter(prefix="/workspace", tags=["Workspace"])
@@ -32,6 +33,7 @@ router = APIRouter(prefix="/workspace", tags=["Workspace"])
 async def get_telephony(current: CurrentUser = Depends(get_current_user)):
     return {**telephony_status(current.tenant), "platformAvailable": settings.twilio_configured,
             "fromNumber": current.tenant.twilio_from_number if current.tenant.telephony_mode == "own" else settings.twilio_phone_number,
+            "handoffNumber": current.tenant.handoff_number,
             "inboundWebhook": f"{settings.public_base_url.rstrip('/')}/api/v1/twilio/voice/inbound",
             "statusWebhook": f"{settings.public_base_url.rstrip('/')}/api/v1/twilio/voice/status"}
 
@@ -41,6 +43,9 @@ class TelephonyConfig(BaseModel):
     accountSid: Optional[str] = None
     authToken: Optional[str] = None
     fromNumber: Optional[str] = None
+    # Where to transfer a prospect who asks for a person. "" clears it, and the agent
+    # goes back to promising a follow-up rather than putting anyone through.
+    handoffNumber: Optional[str] = None
 
 
 @router.put("/telephony")
@@ -62,10 +67,76 @@ async def set_telephony(body: TelephonyConfig, request: Request, current: Curren
         tenant.twilio_auth_token_enc = encrypt_secret(body.authToken.strip())
         tenant.twilio_from_number = number
     tenant.telephony_mode = body.mode
+    if body.handoffNumber is not None:
+        if body.handoffNumber.strip():
+            handoff = normalize_phone(body.handoffNumber)
+            if not handoff:
+                raise HTTPException(400, "The handoff number must be a valid phone number, e.g. +919876543210.")
+            tenant.handoff_number = handoff
+        else:
+            tenant.handoff_number = None
     audit(db, "telephony.configured", tenant_id=tenant.id, actor_user_id=current.id, actor_email=current.user.email,
-          target_type="tenant", target_id=tenant.id, detail={"mode": body.mode}, ip=client_ip(request))
+          target_type="tenant", target_id=tenant.id,
+          detail={"mode": body.mode, "handoff": bool(tenant.handoff_number)}, ip=client_ip(request))
     await db.commit()
     return {**tenant_out(tenant), "telephony": telephony_status(tenant)}
+
+
+# ───────────────────────────── Lead scoring ─────────────────────────────
+
+def _scoring_out(tenant) -> dict:
+    return {"weights": normalize_weights(tenant.scoring_weights), "custom": bool(tenant.scoring_weights),
+            "defaults": dict(WEIGHTS)}
+
+
+@router.get("/scoring")
+async def get_scoring(current: CurrentUser = Depends(get_current_user)):
+    return _scoring_out(current.tenant)
+
+
+class ScoringWeights(BaseModel):
+    intent: float = Field(ge=0, le=100)
+    icp: float = Field(ge=0, le=100)
+    urgency: float = Field(ge=0, le=100)
+    freshness: float = Field(ge=0, le=100)
+
+
+async def _rescore_all(db: AsyncSession, tenant_id: str, weights: Optional[dict]) -> int:
+    # Every lead keeps its four factor scores, so a new weighting is arithmetic on what
+    # is stored: no model call, and the whole list is consistent at once.
+    leads = (await db.execute(select(Lead).where(Lead.tenant_id == tenant_id))).scalars().all()
+    for lead in leads:
+        lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness, weights)
+        lead.fit_label = fit_label(lead.fit_total)
+    return len(leads)
+
+
+@router.put("/scoring")
+async def set_scoring(body: ScoringWeights, request: Request, current: CurrentUser = Depends(require_owner),
+                      db: AsyncSession = Depends(get_db)):
+    raw = body.model_dump()
+    if sum(raw.values()) <= 0:
+        raise HTTPException(400, "At least one factor needs a weight above zero.")
+    tenant = current.tenant
+    tenant.scoring_weights = normalize_weights(raw)
+    rescored = await _rescore_all(db, tenant.id, tenant.scoring_weights)
+    audit(db, "scoring.weights_changed", tenant_id=tenant.id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="tenant", target_id=tenant.id, detail={"weights": tenant.scoring_weights, "rescored": rescored},
+          ip=client_ip(request))
+    await db.commit()
+    return {**_scoring_out(tenant), "rescored": rescored}
+
+
+@router.delete("/scoring")
+async def reset_scoring(request: Request, current: CurrentUser = Depends(require_owner),
+                        db: AsyncSession = Depends(get_db)):
+    tenant = current.tenant
+    tenant.scoring_weights = None
+    rescored = await _rescore_all(db, tenant.id, None)
+    audit(db, "scoring.weights_reset", tenant_id=tenant.id, actor_user_id=current.id, actor_email=current.user.email,
+          target_type="tenant", target_id=tenant.id, detail={"rescored": rescored}, ip=client_ip(request))
+    await db.commit()
+    return {**_scoring_out(tenant), "rescored": rescored}
 
 
 # ───────────────────────────── Team ─────────────────────────────
