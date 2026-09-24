@@ -290,7 +290,7 @@ class DiscoveryChunkingTests(fixtures.DatabaseTests):
         run = await self.make_run()
         calls: list[list[str]] = []
 
-        async def fake_fetch(sources, keywords, phrases):
+        async def fake_fetch(sources, keywords, phrases, sites=None):
             calls.append(list(sources))
             return [], {s: {"fetched": 0, "errors": []} for s in sources}
 
@@ -317,7 +317,7 @@ class DiscoveryChunkingTests(fixtures.DatabaseTests):
         run = await self.make_run()
         fetched: list[list[str]] = []
 
-        async def fake_fetch(sources, keywords, phrases):
+        async def fake_fetch(sources, keywords, phrases, sites=None):
             fetched.append(list(sources))
             return [], {s: {"fetched": 0, "errors": []} for s in sources}
 
