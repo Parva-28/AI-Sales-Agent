@@ -1,0 +1,66 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "installCommand": "npm install",
+  "framework": "vite",
+  "functions": {
+    "api/index.py": {
+      "runtime": "python3.12",
+      "memory": 1024,
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/docs",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/v1/cron/campaign",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/v1/cron/delivery",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/v1/cron/email-outbox",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/v1/cron/jobs",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/v1/cron/enrichment",
+      "schedule": "*/2 * * * *"
+    },
+    {
+      "path": "/api/v1/cron/recovery",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/v1/cron/discovery",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/v1/cron/session-cleanup",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

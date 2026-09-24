@@ -151,6 +151,19 @@ class DiscoveryRun(Base):
     started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
 
+    # A run is executed in bounded chunks so it survives a host that stops a
+    # process at a fixed deadline. `phase` says what the next chunk should do,
+    # `cursor` how far that phase has got, and `staged` carries the work in
+    # progress between chunks — fetched posts, then qualified ones.
+    # fetching | qualifying | finalising  (only while status == "running")
+    phase: Mapped[str] = mapped_column(String(20), default="fetching")
+    cursor: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    staged: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Claimed the same way a delivery is: an expired lease means the worker died
+    # and the run may be picked up again rather than sitting in "running" forever.
+    lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+
 
 class Lead(Base):
     __tablename__ = "leads"
@@ -567,6 +580,63 @@ class Delivery(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
+class BackgroundJob(Base):
+    """One unit of deferred work, kept until it is done.
+
+    `asyncio.create_task` is fine on a host that keeps its process: the task
+    outlives the response. On a host that stops the process when the response is
+    sent, the work simply vanishes — and losing a call analysis strands a lead
+    that a person is waiting on. So the intent is written down first and a worker
+    claims it, exactly as `deliveries` and the email outbox already do.
+
+    `key` makes enqueueing idempotent: the same work requested twice is one row,
+    which is what makes it safe to enqueue from a provider webhook that retries.
+    """
+
+    __tablename__ = "background_jobs"
+    __table_args__ = (UniqueConstraint("kind", "key", name="uq_background_job_kind_key"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("job"))
+    tenant_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    # Whatever identifies the subject — a call id, a run id. Unique per kind.
+    key: Mapped[str] = mapped_column(String(120))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # pending | done | failed (failed = every attempt used up)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class RateCounter(Base):
+    """One counter, shared by every instance, for one caller and one window.
+
+    The in-process limiter counts what one instance saw, so with several
+    instances the real limit is whatever it was multiplied by however many are
+    warm. That is tolerable for a throttle and not tolerable for a control that
+    exists to cap spend or slow down credential stuffing, so those count here
+    instead.
+
+    Rows are disposable: the window is part of the key, so an old one is simply
+    never read again and is swept up by the session-cleanup job.
+    """
+
+    __tablename__ = "rate_counters"
+    __table_args__ = (UniqueConstraint("bucket", "window_start", name="uq_rate_counter_window"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("rc"))
+    # "<rule>|<caller>", where caller is an IP or a tenant id.
+    bucket: Mapped[str] = mapped_column(String(200), index=True)
+    window_start: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+
 # ───────────────────── Call-drop recovery (email re-engagement) ─────────────────────
 
 
@@ -585,8 +655,9 @@ class RecoveryWorkflow(Base):
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
     campaign_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
     call_id: Mapped[str] = mapped_column(String(40), index=True)
-    # pending_email | email_sent | waiting_reply | replied | callback_scheduled
-    # | needs_human | no_response | bounced | opted_out | completed | cancelled
+    # pending_email | awaiting_approval | email_sent | waiting_reply | replied
+    # | callback_scheduled | needs_human | no_response | bounced | opted_out
+    # | completed | cancelled
     status: Mapped[str] = mapped_column(String(30), default="pending_email", index=True)
     trigger_reason: Mapped[str] = mapped_column(String(40), default="immediate_disconnect")
     disconnect_seconds: Mapped[int] = mapped_column(Integer, default=0)
@@ -630,7 +701,8 @@ class EmailMessage(Base):
     workflow_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
 
     direction: Mapped[str] = mapped_column(String(10), default="outbound")  # outbound | inbound
-    # recovery_initial | recovery_followup | recovery_reply | manual | prospect_reply
+    # recovery_initial | recovery_followup | recovery_reply | recovery_faq_answer
+    # | manual | prospect_reply
     message_type: Mapped[str] = mapped_column(String(30), default="recovery_initial")
     followup_number: Mapped[int] = mapped_column(Integer, default=0)
     authored_by: Mapped[str] = mapped_column(String(10), default="ai")  # ai | user | prospect
@@ -655,6 +727,18 @@ class EmailMessage(Base):
     next_attempt_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
     lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     last_error: Mapped[str] = mapped_column(String(300), default="")
+
+    # Human review. `not_required` is the default because most recovery mail is
+    # sent by the automation; a campaign asking for approval parks its drafts at
+    # `pending`, and the outbox only ever picks up not_required or approved.
+    # not_required | pending | approved | rejected
+    approval_status: Mapped[str] = mapped_column(String(20), default="not_required", index=True)
+    approved_by_user_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    review_note: Mapped[str] = mapped_column(String(300), default="")
+    # What stored knowledge an AI-written answer was built from, so a reviewer can
+    # check the claim without re-running the model.
+    answer_sources: Mapped[list[str]] = mapped_column(JSON, default=list)
 
     sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     received_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)

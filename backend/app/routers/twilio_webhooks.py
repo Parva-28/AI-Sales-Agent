@@ -19,10 +19,9 @@ from app.config import settings
 from app.core.activity import audit
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache, call_opening
+from app.services import audio_cache, call_opening, jobs
 from app.services.call_analysis import apply_agent_intent, prospect_spoke
-from app.services.campaign_engine import _spawn, handle_status
-from app.services.call_analysis import analyze_call_background
+from app.services.campaign_engine import handle_status
 from app.services.languages import get_language
 from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
@@ -256,7 +255,11 @@ async def status(request: Request, call_id: Optional[str] = None, db: AsyncSessi
         duration = 0
     await handle_status(db, call, form.get("CallStatus", ""), duration, form.get("AnsweredBy"))
     if call.direction == "inbound" and call.ended_at and not call.analyzed:
-        _spawn(analyze_call_background(call.id))
+        # A provider webhook can be retried, and this endpoint can be served by a
+        # process that ends the moment it answers. Queueing is idempotent on
+        # (kind, key), so a retry is one analysis, not two.
+        await jobs.enqueue(db, "call_analysis", key=call.id,
+                           payload={"callId": call.id}, tenant_id=call.tenant_id)
     await db.commit()
     return Response(status_code=204)
 

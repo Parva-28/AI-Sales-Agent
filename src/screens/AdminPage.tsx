@@ -6,7 +6,8 @@ import { Button } from '../components/ui/Button';
 import { Input, Select, Textarea } from '../components/ui/Field';
 import { EmptyState, ErrorBanner, FullPageSpinner, Meter, PageHeader, StatusBadge, Tabs } from '../components/ui/Common';
 import { api, errorText } from '../lib/api';
-import type { AdminTenant, AuditEntry, BusinessProfile, FraudFlag, Tenant } from '../lib/types';
+import type { AdminRecovery, AdminTenant, AuditEntry, BusinessProfile, FraudFlag, Tenant } from '../lib/types';
+import { RecoveryFunnel } from '../components/shared/RecoveryFunnel';
 import { fmtDate, fmtDateTime } from '../lib/format';
 import { sinceText, useLiveData } from '../lib/useLiveData';
 
@@ -504,6 +505,91 @@ const AuditTab: React.FC = () => {
   );
 };
 
+/**
+ * Call-drop recovery across every workspace.
+ *
+ * Operator questions only: is email actually configured, is anybody draining
+ * the approval queue, and which tenant is seeing sends fail. The per-workspace
+ * funnel lives in each workspace's own analytics; this is the rollup.
+ */
+const RecoveryTab: React.FC = () => {
+  const [data, setData] = useState<AdminRecovery | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get<AdminRecovery>('/admin/recovery', { days: 30 })
+      .then(setData)
+      .catch((e) => setError(errorText(e)));
+  }, []);
+
+  if (error) return <ErrorBanner message={error} />;
+  if (!data) return <FullPageSpinner />;
+
+  const stale = data.oldestPendingApprovalAt;
+  return (
+    <div className="space-y-5">
+      {!data.emailConfigured && (
+        <ErrorBanner message="No email provider is configured, so no recovery email can leave the platform." />
+      )}
+      {stale && (
+        <Card>
+          <p className="text-sm text-text-primary">
+            The oldest draft has been waiting for review since{' '}
+            <span className="num-mono">{fmtDateTime(stale)}</span>. Every sequence behind it is paused
+            until somebody decides.
+          </p>
+        </Card>
+      )}
+
+      <RecoveryFunnel stats={data.totals} title={`Platform recovery · last ${data.days} days`} />
+
+      <Card padding="none">
+        <div className="px-5 py-4 border-b border-border-hairline">
+          <h2 className="text-sm font-semibold">By workspace</h2>
+        </div>
+        {data.byTenant.length === 0 ? (
+          <p className="p-6 text-sm text-text-muted">No workspace has had a dropped call in this period.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-text-muted">
+                <tr>
+                  <th className="px-5 py-2.5 font-medium">Workspace</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Drops</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Sent</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Replies</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Recovered</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Bounced</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Failed</th>
+                  <th className="px-5 py-2.5 font-medium text-right">Awaiting review</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {data.byTenant.map((r) => (
+                  <tr key={r.tenantId}>
+                    <td className="px-5 py-2.5">{r.tenantName}</td>
+                    <td className="px-3 py-2.5 text-right num-mono">{r.immediateDrops}</td>
+                    <td className="px-3 py-2.5 text-right num-mono">{r.emailsSent}</td>
+                    <td className="px-3 py-2.5 text-right num-mono">{r.replies}</td>
+                    <td className="px-3 py-2.5 text-right num-mono">
+                      {r.recoveredLeads}
+                      <span className="text-text-muted"> · {r.recoveryRate}%</span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right num-mono">{r.bounced}</td>
+                    <td className="px-3 py-2.5 text-right num-mono">{r.failedSends}</td>
+                    <td className="px-5 py-2.5 text-right num-mono">{r.pendingApprovals}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+};
+
 export const AdminPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'overview';
@@ -520,6 +606,7 @@ export const AdminPage: React.FC = () => {
           { id: 'approvals', label: 'Approvals' },
           { id: 'campaigns', label: 'Campaigns' },
           { id: 'fraud', label: 'Fraud' },
+          { id: 'recovery', label: 'Recovery' },
           { id: 'audit', label: 'Audit log' }
         ]}
         active={tab}
@@ -530,6 +617,7 @@ export const AdminPage: React.FC = () => {
       {tab === 'approvals' && <ApprovalsTab />}
       {tab === 'campaigns' && <CampaignsTab />}
       {tab === 'fraud' && <FraudTab />}
+      {tab === 'recovery' && <RecoveryTab />}
       {tab === 'audit' && <AuditTab />}
     </div>
   );

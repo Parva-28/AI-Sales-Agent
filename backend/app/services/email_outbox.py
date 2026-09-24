@@ -45,6 +45,10 @@ async def _send_one(db: AsyncSession, message: EmailMessage) -> tuple[bool, str]
     # the last gate before an address that asked not to be contacted is used.
     if await recovery.is_suppressed(db, message.tenant_id, message.to_email):
         return False, "Recipient is on the do-not-email list"
+    # Belt and braces with the claim query: a draft that still needs a person
+    # must not leave even if it were somehow claimed.
+    if message.approval_status not in ("not_required", "approved"):
+        return False, "This draft has not been approved"
 
     references: list[str] = []
     if message.thread_root_id:
@@ -147,7 +151,7 @@ async def _apply_to_workflow(db: AsyncSession, workflow: RecoveryWorkflow,
         # Wake at the same interval either way: the runner decides then whether
         # another follow-up is allowed or the sequence is finished.
         workflow.next_followup_at = message.sent_at + timedelta(hours=config.followup_hours)
-    elif message.message_type == "recovery_reply":
+    elif message.message_type in ("recovery_reply", "recovery_faq_answer"):
         # An answer to the prospect; keep waiting for their response.
         workflow.status = "waiting_reply"
         workflow.next_followup_at = message.sent_at + timedelta(hours=config.followup_hours)
@@ -162,6 +166,8 @@ async def tick() -> None:
         due = (await db.execute(select(EmailMessage).where(
             EmailMessage.direction == "outbound",
             EmailMessage.delivery_status == "queued",
+            # A draft waiting on a person, or one already rejected, is not work.
+            EmailMessage.approval_status.in_(("not_required", "approved")),
             EmailMessage.next_attempt_at.is_not(None),
             EmailMessage.next_attempt_at <= now,
             or_(EmailMessage.lease_until.is_(None), EmailMessage.lease_until <= now),
@@ -175,6 +181,7 @@ async def tick() -> None:
             result = await db.execute(update(EmailMessage).where(
                 EmailMessage.id == message.id,
                 EmailMessage.delivery_status == "queued",
+                EmailMessage.approval_status.in_(("not_required", "approved")),
                 or_(EmailMessage.lease_until.is_(None), EmailMessage.lease_until <= now),
             ).values(lease_until=now + timedelta(seconds=LEASE_SECONDS), delivery_status="sending"))
             if result.rowcount:

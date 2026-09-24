@@ -554,8 +554,9 @@ export interface Match {
 // ── Call-drop recovery ───────────────────────────────────────────────────────
 
 export type RecoveryStatus =
-  | 'pending_email' | 'email_sent' | 'waiting_reply' | 'replied' | 'callback_scheduled'
-  | 'needs_human' | 'no_response' | 'bounced' | 'opted_out' | 'completed' | 'cancelled';
+  | 'pending_email' | 'awaiting_approval' | 'email_sent' | 'waiting_reply' | 'replied'
+  | 'callback_scheduled' | 'needs_human' | 'no_response' | 'bounced' | 'opted_out'
+  | 'completed' | 'cancelled';
 
 export type HandoverReason =
   | 'negative_response' | 'no_response_after_recovery' | 'email_bounced' | 'ai_low_confidence'
@@ -640,4 +641,55 @@ export interface RecoveryStats {
   optedOut: number;
   bounced: number;
   needsHuman: number;
+  awaitingApproval: number;
+  pendingApprovals: number;
+  questionsAnswered: number;
+}
+
+/** One AI-written email held for a person to release. */
+export interface EmailDraft {
+  id: string;
+  leadId: string | null;
+  leadName: string;
+  leadCompany: string;
+  workflowId: string | null;
+  campaignId: string | null;
+  messageType: string;
+  authoredBy: 'ai' | 'user' | 'prospect';
+  toEmail: string;
+  subject: string;
+  body: string;
+  approvalStatus: 'not_required' | 'pending' | 'approved' | 'rejected';
+  approvedByUserId: string | null;
+  approvedAt: string | null;
+  reviewNote: string;
+  /** Which stored profile facts an AI answer was built from, e.g. `faq:0`. */
+  answerSources: string[];
+  deliveryStatus: string;
+  createdAt: string;
+}
+
+export interface DraftQueue {
+  drafts: EmailDraft[];
+  pendingCount: number;
+}
+
+export interface DraftDetail {
+  draft: EmailDraft;
+  thread: RecoveryMessage[];
+}
+
+/** Platform-wide recovery health, for the admin console. */
+export interface AdminRecoveryRow extends RecoveryStats {
+  tenantId: string;
+  tenantName: string;
+  failedSends: number;
+}
+
+export interface AdminRecovery {
+  days: number;
+  totals: RecoveryStats & { failedSends: number };
+  emailConfigured: boolean;
+  oldestPendingApprovalAt: string | null;
+  byTenant: AdminRecoveryRow[];
 }

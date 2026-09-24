@@ -14,7 +14,7 @@ from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.db import database_status, init_db
 from app.routers import (
     admin, analytics, auth, billing, business, calls, campaigns, discovery, enrichment, integrations, lead_segments, leads, notifications,
-    recovery, talent, email_webhooks, twilio_webhooks, voice, workspace,
+    cron, recovery, talent, email_webhooks, twilio_webhooks, voice, workspace,
 )
 from app.services import scheduler
 
@@ -24,6 +24,8 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
+API = "/api/v1"
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -31,9 +33,21 @@ async def lifespan(_app: FastAPI):
         if not settings.debug:
             raise RuntimeError("JWT_SECRET must be set in production (DEBUG=false).")
         logger.warning("Using the default JWT secret — set JWT_SECRET before deploying.")
-    await init_db()
+    # Migrating here suits a host that starts one process and keeps it. A
+    # serverless host starts a process per cold start, so several would race the
+    # same upgrade and every one would pay for it; there the migration is a
+    # deploy step (backend/scripts/migrate.py) and this is switched off.
+    if settings.run_migrations_on_startup:
+        await init_db()
+    else:
+        logger.info("Skipping startup migration — run scripts/migrate.py as a deploy step")
     if settings.run_scheduler:
         scheduler.start()
+    elif settings.cron_secret:
+        logger.info("In-process scheduler disabled; jobs must be driven by %s/cron/*", API)
+    else:
+        logger.warning("No scheduler and no CRON_SECRET: no background job will run. "
+                       "Calls, recovery email and follow-ups will not be sent.")
     yield
     scheduler.shutdown()
 
@@ -64,9 +78,8 @@ async def unhandled_exception(request: Request, _exc: Exception):
     return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=500)
 
 
-API = "/api/v1"
 for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
-               billing, admin, integrations, talent, twilio_webhooks, email_webhooks, recovery):
+               billing, admin, integrations, talent, twilio_webhooks, email_webhooks, recovery, cron):
     app.include_router(module.router, prefix=API)
 app.include_router(enrichment.router, prefix=API)
 app.include_router(lead_segments.router, prefix=API)

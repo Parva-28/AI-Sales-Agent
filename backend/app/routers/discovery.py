@@ -14,7 +14,9 @@ from app.core.activity import audit
 from app.core.entitlements import discovery_interval_hours, ensure_lead_gen, remaining_lead_quota, trial_expired
 from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import iso, run_out
+from app.config import settings
 from app.db import get_db
+from app.services import jobs
 from app.models.db_models import BusinessProfile, DiscoveryRun, utcnow
 from app.services.connectors import SOURCES, list_sources, source_available
 from app.services.discovery import default_sources_for, execute_run
@@ -34,6 +36,14 @@ class RunRequest(BaseModel):
 
 
 def start_background_run(run_id: str) -> None:
+    """Begin a run that has already been queued as a background job.
+
+    The job row is what guarantees the run happens; this only starts on it
+    straight away rather than waiting for the next worker tick, which is what
+    keeps the screen responsive on a host that can hold a task. Both paths claim
+    the same lease, so starting here and the worker starting later cannot
+    advance the run twice.
+    """
     task = asyncio.create_task(execute_run(run_id))
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
@@ -83,8 +93,13 @@ async def run_discovery(
     await db.flush()
     audit(db, "discovery.started", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
           target_type="discovery_run", target_id=run.id, detail={"sources": chosen}, ip=client_ip(request))
+    # Queue it first: the row is what survives this process ending, and it is
+    # what a worker on any instance picks the run up from.
+    await jobs.enqueue(db, "discovery_run", key=run.id,
+                       payload={"runId": run.id}, tenant_id=current.tenant_id)
     await db.commit()
-    start_background_run(run.id)
+    if settings.run_scheduler:
+        start_background_run(run.id)
     return run_out(run)
 
 

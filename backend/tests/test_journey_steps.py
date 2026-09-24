@@ -77,8 +77,10 @@ class ContinuousDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         await self.db.commit()
 
     async def scheduled_runs(self):
-        with patch.object(scheduler, "execute_run", new=AsyncMock()):
-            await scheduler.scheduled_discovery()
+        # The sweep creates the runs and queues them; a worker executes them on
+        # its own tick, so nothing needs stubbing out to keep this side-effect
+        # free any more.
+        await scheduler.scheduled_discovery()
         return (await self.db.execute(select(DiscoveryRun).where(DiscoveryRun.trigger == "scheduled"))).scalars().all()
 
     async def test_a_new_trial_workspace_discovers_continuously(self):

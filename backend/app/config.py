@@ -92,8 +92,31 @@ class Settings(BaseSettings):
     signup_alert_per_ip_per_day: int = 10
     signup_block_per_ip_per_day: int = 50
 
-    # ── Campaign engine ──
+    # ── Deployment model ──
+    # An always-on host (Docker, Render, a local uvicorn) runs the in-process
+    # APScheduler and can migrate on boot. A serverless host cannot: the process
+    # only exists during a request, so the jobs are triggered by cron hitting
+    # /cron/* instead, and migrations run as a deploy step. Set both to false
+    # there; the job bodies and their database leases are identical either way.
     run_scheduler: bool = True
+    run_migrations_on_startup: bool = True
+    # Shared secret for the cron endpoints. Empty means they are switched off,
+    # which is the right default for a host whose scheduler runs in-process.
+    cron_secret: str = ""
+    # A direct (non-pooled) URL for Alembic. Transaction-pooled connections
+    # cannot run the DDL and advisory work a migration needs. Falls back to
+    # database_url when unset.
+    direct_database_url: str = ""
+    # Serverless instances each open their own pool, so a handful of concurrent
+    # invocations can exhaust a Postgres connection limit. Keep it small there.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
+    # Set true when the database is reached through a transaction-mode pooler
+    # (pgBouncer, Neon's -pooler host, Supabase's 6543 port): asyncpg must then
+    # stop preparing statements, which such poolers cannot keep across requests.
+    db_pooled_connection: bool = False
+
+    # ── Campaign engine ──
     campaign_tick_seconds: int = 30
     # Retrying a call placed outside a campaign ("Call now"). Campaign calls follow
     # the campaign's own max_attempts / retry_interval_minutes instead.
@@ -111,6 +134,13 @@ class Settings(BaseSettings):
     recovery_followup_hours: int = 24
     recovery_max_followups: int = 3
     recovery_reply_confidence: float = 0.75
+    # Answer a prospect's question automatically when it can be answered from the
+    # tenant's approved BusinessProfile knowledge alone. Every answer still has to
+    # clear the sensitive-topic, grounding, confidence and claim filters in
+    # services/faq_answer.py; anything that does not goes to a person, which is
+    # what happened to every question before this existed. Set false to restore
+    # that behaviour for the whole platform.
+    recovery_faq_autoanswer: bool = True
     # Resend: outbound send, inbound replies and delivery events.
     resend_api_key: str = ""
     resend_from_email: str = ""

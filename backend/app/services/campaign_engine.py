@@ -27,7 +27,7 @@ from app.models.db_models import (BusinessProfile, Call, Campaign, CampaignLead,
 from app.services import call_opening
 from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
                                         schedule_retry)
-from app.services import recovery
+from app.services import jobs, recovery
 from app.services.phones import phone_digits
 from app.services.targeting import location_matches
 from app.services.telephony import TelephonyError, place_call, telephony_status
@@ -208,7 +208,16 @@ async def create_and_dial(db: AsyncSession, tenant: Tenant, lead: Lead, campaign
           detail={"lead_id": lead.id, "campaign_id": call.campaign_id})
     # Write and voice the first line while the phone rings: the answer webhook is on a
     # deadline the agent cannot meet from a standing start.
-    _spawn(call_opening.prepare(call.id))
+    #
+    # Deliberately still a spawned task, and deliberately skipped where a spawned
+    # task cannot finish. The result is held in this process's memory and read by
+    # the answer webhook, so it is only ever useful when the same process serves
+    # both — the case a long-lived server guarantees and a per-request one cannot.
+    # Where it cannot, preparing would spend a model call and a synthesis on a
+    # result nobody can read; the agent simply generates the line live instead,
+    # which is the existing fallback.
+    if settings.run_scheduler:
+        _spawn(call_opening.prepare(call.id))
     return call
 
 
@@ -466,7 +475,11 @@ async def handle_status(db: AsyncSession, call: Call, twilio_status: str, durati
         recovered = False
 
     if call.status == "completed" and any(t.get("speaker") == "prospect" for t in call.transcript or []):
-        _spawn(analyze_call_background(call.id))  # analysis resolves the enrolment
+        # Queued rather than spawned: analysis resolves the enrolment, so losing
+        # it to a process that ended would strand the lead. The row is claimed
+        # by the jobs worker and survives a restart either way.
+        await jobs.enqueue(db, "call_analysis", key=call.id,
+                           payload={"callId": call.id}, tenant_id=call.tenant_id)
     elif cl and cl.status == "calling":
         if recovered:
             # Redialling immediately is exactly what made them hang up, so the

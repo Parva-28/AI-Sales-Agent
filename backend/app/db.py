@@ -33,13 +33,39 @@ def _normalize_url(url: str) -> str:
 
 DATABASE_URL = _normalize_url(settings.database_url)
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
+# Alembic needs a direct connection: a transaction-mode pooler cannot hold the
+# session state a migration runs in.
+MIGRATION_URL = _normalize_url(settings.direct_database_url or settings.database_url)
 
-engine = create_async_engine(
-    DATABASE_URL,
-    echo=False,
-    pool_pre_ping=not IS_SQLITE,
-    connect_args={"check_same_thread": False} if IS_SQLITE else {},
-)
+
+def _engine_kwargs() -> dict[str, Any]:
+    """Pool settings for the host this process is running on.
+
+    An always-on server wants a warm pool. A serverless instance wants the
+    smallest pool it can get: every concurrent invocation is its own process
+    holding its own connections, and a Postgres connection limit is reached far
+    sooner that way than by traffic.
+    """
+    if IS_SQLITE:
+        return {"connect_args": {"check_same_thread": False}}
+
+    kwargs: dict[str, Any] = {
+        "pool_pre_ping": True,
+        "pool_size": max(1, settings.db_pool_size),
+        "max_overflow": max(0, settings.db_max_overflow),
+        # Recycle well inside the idle timeout a managed Postgres applies.
+        "pool_recycle": 300,
+    }
+    if settings.db_pooled_connection:
+        # pgBouncer in transaction mode hands each transaction a different
+        # backend, so a prepared statement cached by asyncpg may not exist on
+        # the next one. Turning the cache off is the documented fix.
+        kwargs["connect_args"] = {"statement_cache_size": 0,
+                                  "prepared_statement_cache_size": 0}
+    return kwargs
+
+
+engine = create_async_engine(DATABASE_URL, echo=False, **_engine_kwargs())
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 

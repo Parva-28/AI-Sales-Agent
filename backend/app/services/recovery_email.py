@@ -202,11 +202,17 @@ async def queue_message(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead
                         subject: str, body: str, message_type: str, followup_number: int = 0,
                         authored_by: str = "ai", in_reply_to: Optional[str] = None,
                         thread_root_id: Optional[str] = None,
-                        send_at: Optional[datetime] = None) -> Optional[EmailMessage]:
+                        send_at: Optional[datetime] = None,
+                        requires_approval: bool = False,
+                        answer_sources: Optional[list[str]] = None) -> Optional[EmailMessage]:
     """Write one outbound email into the queue. The caller commits.
 
     The idempotency key is derived from the workflow and the message's place in
     the sequence, so replaying a job reuses the row rather than sending again.
+
+    `requires_approval` parks the row at `pending` with no send time, which keeps
+    it out of the outbox entirely until a person releases it. The draft is a
+    queue row either way — there is no second table and no second send path.
     """
     to_email = usable_email(lead.email)
     if not to_email:
@@ -240,7 +246,11 @@ async def queue_message(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead
         thread_root_id=thread_root_id,
         delivery_status="queued",
         idempotency_key=key,
-        next_attempt_at=send_at or utcnow(),
+        # A draft awaiting review has no send time at all: even if the approval
+        # filter were removed, the outbox's own "due" test would skip it.
+        next_attempt_at=None if requires_approval else (send_at or utcnow()),
+        approval_status="pending" if requires_approval else "not_required",
+        answer_sources=list(answer_sources or []),
         meta={"replyTo": reply_to, "fromName": from_name},
     )
     # The first message in a workflow is its own thread root.

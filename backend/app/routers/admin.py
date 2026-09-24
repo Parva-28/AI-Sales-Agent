@@ -16,8 +16,8 @@ from app.core.activity import audit, notify
 from app.core.security import CurrentUser, client_ip, require_platform_admin, revoke_user_sessions
 from app.core.serializers import audit_out, fraud_out, profile_out, tenant_out, user_out
 from app.db import get_db
-from app.models.db_models import (AuditLog, BusinessProfile, Call, Campaign, CampaignLead, FraudFlag, Lead, Tenant,
-                                  UsageRecord, User, utcnow)
+from app.models.db_models import (AuditLog, BusinessProfile, Call, Campaign, CampaignLead, EmailMessage,
+                                  FraudFlag, Lead, RecoveryWorkflow, Tenant, UsageRecord, User, utcnow)
 from app.routers.billing import PLANS, apply_plan
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -393,4 +393,73 @@ async def platform_settings(_: CurrentUser = Depends(require_platform_admin)):
             "webSearch": bool(settings.tavily_api_key),
             "reddit": bool(settings.reddit_client_id and settings.reddit_client_secret),
         },
+    }
+
+
+@router.get("/recovery")
+async def recovery_monitoring(days: int = Query(30, ge=1, le=365),
+                              _: CurrentUser = Depends(require_platform_admin),
+                              db: AsyncSession = Depends(get_db)):
+    """Call-drop recovery across every workspace.
+
+    Platform monitoring rather than a second analytics product: the same counts
+    the workspace sees on its own funnel, rolled up, plus the two numbers that
+    only matter to an operator — drafts nobody has reviewed, and mail the
+    provider never accepted.
+    """
+    since = utcnow() - timedelta(days=days)
+    workflows = (await db.execute(select(RecoveryWorkflow)
+                                  .where(RecoveryWorkflow.created_at >= since))).scalars().all()
+    messages = (await db.execute(select(EmailMessage)
+                                 .where(EmailMessage.created_at >= since))).scalars().all()
+    names = {t.id: t.name for t in (await db.execute(select(Tenant))).scalars().all()}
+
+    def counts(rows: list, outbound: list) -> dict:
+        positive = [w for w in rows if w.reply_intent in
+                    ("POSITIVE", "CALLBACK_TIME_PROVIDED", "INTERESTED_BUT_NO_TIME")]
+        recovered = len({w.lead_id for w in rows if w.callback_at or w.reply_intent in
+                         ("POSITIVE", "CALLBACK_TIME_PROVIDED")})
+        return {
+            "immediateDrops": len(rows),
+            "emailsSent": len([m for m in outbound if m.direction == "outbound"
+                               and m.delivery_status in ("sent", "delivered")]),
+            "replies": len([m for m in outbound if m.direction == "inbound"]),
+            "positiveReplies": len(positive),
+            "callbacksScheduled": len([w for w in rows if w.callback_at is not None]),
+            "recoveredLeads": recovered,
+            "recoveryRate": round(recovered / len(rows) * 100, 1) if rows else 0.0,
+            "noResponse": len([w for w in rows if w.status == "no_response"]),
+            "optedOut": len([w for w in rows if w.status == "opted_out"]),
+            "bounced": len([w for w in rows if w.status == "bounced"]),
+            "needsHuman": len([w for w in rows if w.status == "needs_human"]),
+            "awaitingApproval": len([w for w in rows if w.status == "awaiting_approval"]),
+            "pendingApprovals": len([m for m in outbound if m.direction == "outbound"
+                                     and m.approval_status == "pending"]),
+            "questionsAnswered": len([m for m in outbound
+                                      if m.message_type == "recovery_faq_answer"
+                                      and m.delivery_status in ("sent", "delivered")]),
+            "failedSends": len([m for m in outbound if m.direction == "outbound"
+                                and m.delivery_status == "failed"]),
+        }
+
+    by_tenant = []
+    for tenant_id in {w.tenant_id for w in workflows} | {m.tenant_id for m in messages}:
+        rows = [w for w in workflows if w.tenant_id == tenant_id]
+        outbound = [m for m in messages if m.tenant_id == tenant_id]
+        if not rows and not outbound:
+            continue
+        by_tenant.append({"tenantId": tenant_id, "tenantName": names.get(tenant_id, "(removed)"),
+                          **counts(rows, outbound)})
+    by_tenant.sort(key=lambda r: r["immediateDrops"], reverse=True)
+
+    # The oldest unreviewed draft is the number an operator acts on: a queue that
+    # nobody is draining stalls every sequence behind it.
+    pending = [m for m in messages if m.direction == "outbound" and m.approval_status == "pending"]
+    oldest = min((m.created_at for m in pending), default=None)
+    return {
+        "days": days,
+        "totals": counts(workflows, messages),
+        "emailConfigured": settings.email_configured,
+        "oldestPendingApprovalAt": oldest,
+        "byTenant": by_tenant,
     }
