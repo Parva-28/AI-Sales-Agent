@@ -72,7 +72,7 @@ _QUALIFY_INTRO = {
 _QUALIFY_SIGNALS = {
     "business": """For EACH post decide whether its author, or the organisation they represent, has a need the seller can fulfil. Relevant signals, strongest first:
 1. Explicitly seeking a vendor, partner, consultant, agency or freelancer; issuing an RFP, tender or bid request.
-2. Asking a community for help or recommendations with a problem the seller solves.
+2. Asking a community for help or recommendations with a problem the seller solves. This includes someone running such a project for their organisation who is stuck on exactly the work the seller does (e.g. "our SharePoint migration keeps failing on permissions, any advice?"): mark it relevant with buying_intent 30-55 — they have the need even if they have not yet decided to buy. A student, hobbyist or a general how-to question with no organisation behind it is NOT relevant.
 3. Hiring for the exact skill the seller provides (a weaker signal — the company may prefer outsourcing).
 Mark NOT relevant: people looking for jobs, news, tutorials, opinions, and needs unrelated to the seller's offerings.
 Mark NOT relevant with particular care: any page or post OFFERING the service rather than seeking it. A competitor's service page, an agency advertising itself, a consultancy's "our SharePoint migration experts can help you" page, a directory listing vendors, and a tool vendor's marketing are all NOT relevant, however closely the wording matches the seller's offering. The test: the author must describe a need of THEIR OWN. If the author is selling the same kind of work as the seller, mark it not relevant.""",

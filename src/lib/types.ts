@@ -73,6 +73,8 @@ export interface BusinessProfile {
   icp: Icp;
   faqs: Faq[];
   searchQueries: string[];
+  /** Journey step 3: where the AI decided this business's buyers post. Null until planned. */
+  buyerChannels: BuyerChannels | null;
   sourceDocuments: { url?: string; title?: string; filename?: string; characters?: number }[];
   validationStatus: ValidationStatus;
   validationReason: string;
@@ -182,12 +184,21 @@ export interface Paginated<T> {
   platforms?: string[];
 }
 
+export interface BuyerChannels {
+  sources: { id: string; reason: string }[];
+  sites: { domain: string; reason: string }[];
+  plannedAt: string;
+}
+
 export interface SourceInfo {
   id: string;
   name: string;
   category: string;
   available: boolean;
   requires: string | null;
+  /** Searched by default for this business: the AI's channel plan, else the persona defaults. */
+  recommended: boolean;
+  reason: string | null;
 }
 
 /** GET /discovery/schedule — journey step 8, when discovery re-scans on its own. */
@@ -203,9 +214,9 @@ export interface DiscoverySchedule {
 
 export interface DiscoveryRun {
   id: string;
-  trigger: 'manual' | 'scheduled';
+  trigger: 'manual' | 'scheduled' | 'onboarding';
   status: 'running' | 'completed' | 'failed';
-  criteria: { keywords?: string[]; industries?: string[]; locations?: string[]; minFit?: number; queries?: string[] };
+  criteria: { keywords?: string[]; industries?: string[]; locations?: string[]; minFit?: number; queries?: string[]; autoSources?: boolean };
   sources: string[];
   sourceStats: Record<string, { fetched: number; errors: string[]; dropped?: number }>;
   recordsScanned: number;
@@ -389,7 +400,15 @@ export interface Subscription {
   plan: Plan;
   trialExpired: boolean;
   usage: { leads: number; voiceMinutes: number; aiRequests: number; discoveryRuns: number; apiRequests: number };
-  paymentProvider: string | null;
+  /** stripe = card checkout; invoice = plan changes apply now and are billed outside the platform. */
+  paymentProvider: 'stripe' | 'invoice' | null;
+}
+
+/** POST /billing/change-plan: a Stripe checkout to follow, or (invoice billing) the updated workspace. */
+export interface PlanChangeResult {
+  checkoutUrl?: string;
+  tenant?: Tenant;
+  invoiced?: boolean;
 }
 
 export interface AuditEntry {

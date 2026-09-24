@@ -33,6 +33,9 @@ class RunRequest(BaseModel):
     sources: list[str] = Field(default_factory=list)
     minFit: int = Field(default=50, ge=0, le=100)
     globalSearch: bool = False
+    # The first run, started from onboarding so the customer sees real opportunities
+    # before choosing a plan (journey step 4).
+    onboarding: bool = False
 
 
 def start_background_run(run_id: str) -> None:
@@ -50,8 +53,13 @@ def start_background_run(run_id: str) -> None:
 
 
 @router.get("/sources")
-async def sources(current: CurrentUser = Depends(get_current_user)):
-    return list_sources()
+async def sources(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Every source, marked with whether the AI recommends it for this business and why."""
+    profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == current.tenant_id))).scalar_one_or_none()
+    recommended = set(default_sources_for(current.tenant.account_type, profile))
+    reasons = {s.get("id"): s.get("reason") for s in ((profile.buyer_channels if profile else None) or {}).get("sources") or []
+               if isinstance(s, dict)}
+    return [{**s, "recommended": s["id"] in recommended, "reason": reasons.get(s["id"]) or None} for s in list_sources()]
 
 
 @router.post("/run", status_code=202)
@@ -76,17 +84,23 @@ async def run_discovery(
     if running:
         raise HTTPException(409, "A discovery run is already in progress.")
 
-    requested = [s for s in body.sources if s in SOURCES] or default_sources_for(current.tenant.account_type)
-    chosen = [s for s in requested if source_available(s)]
-    if not chosen:
-        raise HTTPException(400, "None of the selected sources are available.")
+    picked = [s for s in body.sources if s in SOURCES]
+    if picked:
+        chosen = [s for s in picked if source_available(s)]
+        if not chosen:
+            raise HTTPException(400, "None of the selected sources are available.")
+    else:
+        # Left to the AI: its channel plan for this business. Without a plan yet the run
+        # makes one before searching (services/discovery._execute), so this stays fast.
+        chosen = default_sources_for(current.tenant.account_type, profile) if profile.buyer_channels else []
 
     run = DiscoveryRun(
         tenant_id=current.tenant_id,
-        trigger="manual",
+        trigger="onboarding" if body.onboarding else "manual",
         status="running",
         criteria={"keywords": body.keywords, "industries": body.industries,
-                  "locations": [] if body.globalSearch else body.locations, "minFit": body.minFit},
+                  "locations": [] if body.globalSearch else body.locations, "minFit": body.minFit,
+                  "autoSources": not picked},
         sources=chosen,
     )
     db.add(run)

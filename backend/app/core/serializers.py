@@ -64,6 +64,7 @@ def profile_out(p: BusinessProfile) -> dict[str, Any]:
         "icp": p.icp or {},
         "faqs": p.faqs or [],
         "searchQueries": p.search_queries or [],
+        "buyerChannels": p.buyer_channels or None,
         "sourceDocuments": p.source_documents or [],
         "validationStatus": p.validation_status,
         "validationReason": p.validation_reason,

@@ -1,0 +1,11 @@
+{
+  "name": "KHOJ.AI",
+  "short_name": "KHOJ.AI",
+  "description": "Autonomous work discovery and AI voice engine",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFF8E7",
+  "theme_color": "#FFF8E7",
+  "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
+}

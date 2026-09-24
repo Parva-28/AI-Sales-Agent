@@ -20,7 +20,7 @@ from app.db import SessionLocal
 from app.models.db_models import (AuthSession, BackgroundJob, BusinessProfile, DiscoveryRun,
                                   Tenant, utcnow)
 from app.services import campaign_engine, delivery, email_outbox, enrichment, jobs, recovery_runner
-from app.services.discovery import DEFAULT_SOURCES, default_sources_for, reclaim_stuck_runs
+from app.services.discovery import reclaim_stuck_runs
 
 logger = logging.getLogger(__name__)
 scheduler = AsyncIOScheduler(timezone="UTC")
@@ -68,8 +68,12 @@ async def scheduled_discovery() -> None:
                 continue
             criteria = dict(last.criteria) if last else {"minFit": 50}
             criteria.pop("queries", None)
+            # A run left to the AI resolves its sources again from the channel plan
+            # (discovery._chunk_fetch), so a re-planned profile takes effect here too. Sources the
+            # user picked by hand, or a run from before the flag existed, are kept.
+            keep = bool(last and not criteria.get("autoSources"))
             run = DiscoveryRun(tenant_id=tenant.id, trigger="scheduled", status="running", criteria=criteria,
-                               sources=(last.sources if last else default_sources_for(tenant.account_type)))
+                               sources=list(last.sources) if keep else [])
             db.add(run)
             await db.flush()
             run_ids.append(run.id)

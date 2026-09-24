@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Installable from Safari (Share -> Add to Home Screen): opens full screen with its own icon,
+         which is how the app runs on an iPhone without a Mac to build the native iOS shell. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="KHOJ.AI" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#FFF8E7" />
     <title>KHOJ.AI खोज.AI — Autonomous Work Discovery & Voice Engine</title>
     <!-- Space Grotesk (structure) · Inter (Latin body) · JetBrains Mono (telemetry) ·
          Noto Sans Devanagari / Gujarati, because Inter carries neither script and the

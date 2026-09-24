@@ -13,6 +13,13 @@
 export const API_BASE_URL =
   ((import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000/api/v1').replace(/\/$/, '');
 
+// A free ngrok tunnel answers browser requests (the phone app's WebView included) with
+// an HTML warning page instead of the API response unless this header is present.
+// Any other host ignores it.
+const TUNNEL_HEADERS: Record<string, string> = { 'ngrok-skip-browser-warning': '1' };
+
+const NETWORK_RETRY_WAITS_MS = [1000, 2000, 4000];
+
 const TOKEN_KEY = 'asa_token';
 const REFRESH_KEY = 'asa_refresh';
 
@@ -74,7 +81,7 @@ async function renewSession(): Promise<boolean> {
       try {
         const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { ...TUNNEL_HEADERS, 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken })
         });
         if (!res.ok) return false;
@@ -121,7 +128,7 @@ function errorMessage(body: unknown, fallback: string): string {
 }
 
 async function rawRequest(method: string, path: string, body?: unknown, renewed = false): Promise<Response> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...TUNNEL_HEADERS };
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload: BodyInit | undefined;
@@ -132,11 +139,18 @@ async function rawRequest(method: string, path: string, body?: unknown, renewed 
     payload = JSON.stringify(body);
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE_URL}${path}`, { method, headers, body: payload });
-  } catch {
-    throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
+  // A tunnel that reconnects is offline for a few seconds, and its error page carries no
+  // CORS headers, so the browser reports a network failure. Reads are retried through
+  // such a blip; anything that changes data is not, so it can never happen twice.
+  const waits = method === 'GET' ? NETWORK_RETRY_WAITS_MS : [];
+  let res: Response | undefined;
+  for (let attempt = 0; !res; attempt++) {
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, { method, headers, body: payload });
+    } catch {
+      if (attempt >= waits.length) throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
+      await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+    }
   }
   if (res.status === 401 && token) {
     // Renew once, then try again. `renewed` stops a refused renewal looping.

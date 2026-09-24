@@ -155,7 +155,8 @@ export const LeadsPage: React.FC = () => {
       .get<Paginated<Lead>>('/leads', {
         q: filters.q, status: filters.status, origin: filters.origin, source: filters.source, oppType: filters.oppType, minFit: filters.minFit,
         hot: filters.hot, hasPhone: filters.hasPhone, runId: filters.runId, location: filters.location,
-        industry: filters.industry, withinDays: filters.withinDays, sort: filters.sort, page: filters.page, pageSize: PAGE_SIZE
+        // 0 means "any age"; the API accepts 1-365 or no value, and qs() does send zeros.
+        industry: filters.industry, withinDays: filters.withinDays || undefined, sort: filters.sort, page: filters.page, pageSize: PAGE_SIZE
       })
       .then(setData)
       .catch((e) => setError(errorText(e)));
@@ -181,7 +182,7 @@ export const LeadsPage: React.FC = () => {
   const exportFile = async (format: 'csv' | 'xlsx') => {
     setExporting(true);
     try {
-      await api.download(`/leads/export.${format}`, { ...filters, page: undefined }, `leads.${format}`);
+      await api.download(`/leads/export.${format}`, { ...filters, withinDays: filters.withinDays || undefined, page: undefined }, `leads.${format}`);
     } catch (e) {
       setError(errorText(e));
     } finally {

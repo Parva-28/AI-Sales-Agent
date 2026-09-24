@@ -22,8 +22,10 @@ from app.core.serializers import lead_out
 from app.db import SessionLocal
 from app.services.delivery import queue
 from app.models.db_models import BusinessProfile, DiscoveryRun, Lead, Tenant, utcnow
+from app.services.buyer_channels import planned_sites, planned_sources, refresh_channels
 from app.services.connectors import SOURCES, RawPost, source_available
 from app.services.persona import qualify_intro, qualify_signals
+from app.services.post_dates import resolve_dates
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
 from app.services.languages import resolve_language
@@ -37,6 +39,13 @@ POSTS_PER_QUERY = 10
 MAX_KEYWORD_QUERIES = 6
 MAX_PHRASE_QUERIES = 5
 LLM_BATCH_SIZE = 8
+# Posts sent to the AI per run, best-matching and newest first. Free LLM tiers allow a
+# few thousand tokens a minute; sending every post that passed the keyword filter
+# (134 in one measured run) failed most batches, and a failed batch drops its posts.
+MAX_POSTS_TO_QUALIFY = 64
+POST_CHARS_FOR_AI = 1200
+# A failed batch waits for the provider's per-minute budget to refill, then retries.
+BATCH_RETRY_WAITS = (20, 45)
 
 # How old a post may be and still count as an opportunity. Freshness used to be only
 # a scoring factor, and an unknown date scored half marks, so stale posts reached the
@@ -61,13 +70,34 @@ BUSINESS_WITHOUT_SEARCH = BUSINESS_SOURCES + ["freelancer", "remotive"]
 DEFAULT_SOURCES = BUSINESS_SOURCES
 
 
-def default_sources_for(account_type: Optional[str]) -> list[str]:
+# Fewest sources a run searches. The AI may pick only one or two for a narrow
+# seller; the persona defaults then widen it so a run is never a single feed.
+MIN_SOURCES = 3
+
+
+def persona_sources(account_type: Optional[str]) -> list[str]:
     from app.services.persona import is_individual
 
     if is_individual(account_type):
         return list(INDIVIDUAL_SOURCES)
     searchable = any(source_available(s) for s in ("social", "web", "reddit"))
     return list(BUSINESS_SOURCES if searchable else BUSINESS_WITHOUT_SEARCH)
+
+
+def default_sources_for(account_type: Optional[str], profile: Optional[BusinessProfile] = None) -> list[str]:
+    """Where to search when the user has not picked sources: the channels the AI chose
+    for this business (journey step 3), else the defaults for the seller's persona."""
+    chosen = planned_sources(profile)
+    if planned_sites(profile) and source_available("sites"):
+        chosen.append("sites")
+    if not chosen:
+        return persona_sources(account_type)
+    for sid in persona_sources(account_type):
+        if len(chosen) >= MIN_SOURCES:
+            break
+        if sid not in chosen and source_available(sid):
+            chosen.append(sid)
+    return chosen
 
 # Words that match almost any post — useless as search terms or relevance evidence on their own.
 GENERIC_TERMS = {
@@ -124,7 +154,9 @@ def build_queries(profile: BusinessProfile, criteria: dict[str, Any]) -> tuple[l
     return keywords, phrases
 
 
-async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str]) -> tuple[list[RawPost], dict[str, dict[str, Any]]]:
+async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str],
+                      sites: Optional[list[str]] = None) -> tuple[list[RawPost], dict[str, dict[str, Any]]]:
+    sources = [s for s in sources if sites or not SOURCES[s].get("needs_sites")]
     stats: dict[str, dict[str, Any]] = {s: {"fetched": 0, "errors": []} for s in sources}
     sem = asyncio.Semaphore(6)
 
@@ -132,7 +164,10 @@ async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str
         async def run(source: str, query: str) -> list[RawPost]:
             async with sem:
                 try:
-                    posts = await SOURCES[source]["fn"](client, query, POSTS_PER_QUERY)
+                    if SOURCES[source].get("needs_sites"):
+                        posts = await SOURCES[source]["fn"](client, query, POSTS_PER_QUERY, domains=sites)
+                    else:
+                        posts = await SOURCES[source]["fn"](client, query, POSTS_PER_QUERY)
                     for post in posts:
                         post.extra = {**post.extra, "source_id": source}
                     stats[source]["fetched"] += len(posts)
@@ -168,10 +203,10 @@ def relevance_terms(profile: BusinessProfile, criteria: dict[str, Any], keywords
     return sorted({t.lower() for t in _distinctive(terms)})
 
 
-# Sources that limit recency in the request itself. Tavily is asked for the last 30
-# days but often reports no published date, so an absent date from these means the
-# provider did not give one, not that the post is old.
-RECENT_BY_QUERY = {"social", "web", "reddit"}
+# Sources that limit recency in the request itself. Tavily is asked for the last
+# month (time_range) but often reports no published date, so an absent date from
+# these means the provider did not give one, not that the post is old.
+RECENT_BY_QUERY = {"social", "web", "reddit", "sites"}
 
 
 def drop_stale(posts: list[RawPost], max_age_days: int = MAX_POST_AGE_DAYS) -> list[RawPost]:
@@ -208,12 +243,78 @@ def cap_per_source(leads: list[Lead], target: int) -> list[Lead]:
     return kept
 
 
+# A post written by somebody with a need, and a page written by somebody selling.
+# Open web search for "SharePoint migration partner" returns mostly the latter:
+# vendor pages mention every keyword, so ranking on keywords alone put them first
+# and the AI's budget went on rejecting them (24 of 24 in one measured run).
+NEED_VOICE = re.compile(
+    r"\b(looking for|we need|i need|need (a|an|some|help|someone)|seeking|hiring|anyone (know|recommend|used|tried)"
+    r"|any recommendations|can (anyone|someone) recommend|request for (proposal|quotation|information)|rfp|rfq|rfi"
+    r"|tender|invitation to bid|help (me|us)|struggling|stuck|how (do|can|should) (i|we)|advice (on|for|needed))\b")
+VENDOR_VOICE = re.compile(
+    r"(our (services|team of|experts|consultants|clients|portfolio)|we offer|we provide|we specialise|we specialize"
+    r"|why choose us|contact us today|get a (free )?quote|book a (free )?(demo|consultation|call)|trusted by \d"
+    r"|years of experience in)")
+# Sources whose posts are written by the person with the need.
+AUTHORED_SOURCES = {"social", "reddit", "hackernews", "freelancer", "remotive", "jobicy", "ted", "ukcf", "samgov", "x"}
+
+
+def _intent_rank(post: RawPost, hits: int) -> tuple[int, float]:
+    text = f"{post.title} {post.text}".lower()
+    need, vendor = bool(NEED_VOICE.search(text)), len(VENDOR_VOICE.findall(text))
+    score = min(hits, 3) + (3 if need else 0) - (3 if vendor and not need else 0)
+    score += 2 if post.extra.get("source_id") in AUTHORED_SOURCES else 0
+    return score, post.posted_at.timestamp() if post.posted_at else 0.0
+
+
+def is_vendor_page(post: RawPost) -> bool:
+    text = f"{post.title} {post.text}".lower()
+    return len(VENDOR_VOICE.findall(text)) >= 2 and not NEED_VOICE.search(text)
+
+
+# Undated candidates whose date is looked up at the source before they become leads.
+MAX_DATE_LOOKUPS = 40
+
+
+async def date_undated(leads: list[Lead], max_age_days: int, weights: Optional[dict] = None) -> tuple[list[Lead], int]:
+    """Find when undated candidates were posted, drop the stale ones, and score the
+    rest on their real age. Returns (kept, dropped). A lead whose source states no
+    date is kept as undated, as before."""
+    undated = [lead for lead in leads if not lead.source_posted_at and lead.source_url][:MAX_DATE_LOOKUPS]
+    if not undated:
+        return leads, 0
+    dates = await resolve_dates([lead.source_url for lead in undated])
+    cutoff = utcnow() - timedelta(days=max_age_days)
+    kept = []
+    for lead in leads:
+        posted = None if lead.source_posted_at else dates.get(lead.source_url)
+        if posted:
+            if posted < cutoff:
+                continue
+            lead.source_posted_at = posted
+            lead.field_sources = {**(lead.field_sources or {}), "source_posted_at": "source_page"}
+            lead.fit_freshness = freshness_score(posted)
+            lead.fit_total = weighted_total(lead.fit_intent, lead.fit_icp, lead.fit_urgency, lead.fit_freshness, weights)
+            lead.fit_label = fit_label(lead.fit_total)
+        kept.append(lead)
+    return kept, len(leads) - len(kept)
+
+
 def keyword_prefilter(posts: list[RawPost], terms: list[str]) -> list[RawPost]:
-    """Cheap precision boost before the LLM: keep posts that mention at least one distinctive offering term."""
-    if not terms:
-        return posts
+    """Cheap precision boost before the LLM: keep posts that mention at least one
+    distinctive offering term and do not read as a vendor's own marketing, with
+    posts in a buyer's voice from authored sources first, then the newest."""
     patterns = [re.compile(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])") for t in terms]
-    return [p for p in posts if any(pt.search(f"{p.title} {p.text}".lower()) for pt in patterns)]
+    scored = []
+    for p in posts:
+        if is_vendor_page(p):
+            continue
+        text = f"{p.title} {p.text}".lower()
+        hits = sum(1 for pt in patterns if pt.search(text)) if patterns else 1
+        if hits:
+            scored.append((_intent_rank(p, hits), p))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [p for _, p in scored]
 
 
 def _format_posts(posts: list[RawPost]) -> str:
@@ -224,12 +325,12 @@ def _format_posts(posts: list[RawPost]) -> str:
             header += f" | company: {p.company}"
         if p.location:
             header += f" | location: {p.location}"
-        lines.append(f"{header}\nTITLE: {p.title}\nTEXT: {p.text[:1800]}")
+        lines.append(f"{header}\nTITLE: {p.title}\nTEXT: {p.text[:POST_CHARS_FOR_AI]}")
     return "\n\n".join(lines)
 
 
 async def qualify_posts(profile: BusinessProfile, criteria: dict[str, Any], posts: list[RawPost],
-                        account_type: str = "business") -> list[tuple[RawPost, dict]]:
+                        account_type: str = "business", failures: Optional[list[str]] = None) -> list[tuple[RawPost, dict]]:
     template = gemini_service.load_prompt("lead_extraction_prompt.txt")
     services = "; ".join(f"{s.get('name')}: {s.get('description', '')}" for s in profile.services or []) or profile.description
     qualified: list[tuple[RawPost, dict]] = []
@@ -247,11 +348,19 @@ async def qualify_posts(profile: BusinessProfile, criteria: dict[str, Any], post
             keywords=", ".join(ensure_str_list(criteria.get("keywords"))) or "from profile",
             posts=_format_posts(batch),
         )
-        try:
-            raw = await gemini_service.generate_json(prompt)
-        except Exception as e:
-            logger.warning("Lead qualification batch failed: %s", e)
-            return []
+        raw = None
+        for wait in (*BATCH_RETRY_WAITS, None):
+            try:
+                raw = await gemini_service.generate_json(prompt)
+                break
+            except Exception as e:
+                if wait is None:
+                    logger.warning("Lead qualification batch failed: %s", e)
+                    if failures is not None:
+                        failures.append(f"{len(batch)} posts not checked: {type(e).__name__}: {str(e)[:100]}")
+                    return []
+                logger.info("Lead qualification batch failed (%s); retrying in %ss", e, wait)
+                await asyncio.sleep(wait)
         results = raw.get("results") if isinstance(raw, dict) else raw
         out = []
         for r in results if isinstance(results, list) else []:
@@ -424,7 +533,10 @@ async def enrich_lead(lead: Lead, strict: bool = False) -> bool:
 # How much one invocation may take on. Sized so a chunk finishes well inside a
 # serverless deadline even when a source is slow or a model batch retries.
 CHUNK_SOURCES = 2
-CHUNK_QUALIFY_POSTS = 20
+# One model batch per chunk: with BATCH_RETRY_WAITS a single failing batch can
+# take over a minute, and chunks run side by side, so a larger chunk could
+# outlive its lease or the host's deadline.
+CHUNK_QUALIFY_POSTS = LLM_BATCH_SIZE
 # Long enough for a chunk, short enough that a killed worker's run is picked up
 # again quickly rather than looking alive for a quarter of an hour.
 RUN_LEASE_SECONDS = 240
@@ -564,7 +676,15 @@ async def _chunk_fetch(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
                        profile: BusinessProfile) -> bool:
     """Fetch from the next few sources. Moves on to qualifying when all are done."""
     criteria = run.criteria or {}
-    sources = [s for s in (run.sources or default_sources_for(tenant.account_type)) if source_available(s)]
+    if not run.sources:
+        # The user left source choice to the AI. A profile made before channel planning
+        # existed, or through manual setup, is planned now, once.
+        if profile.buyer_channels is None and await refresh_channels(profile, tenant.account_type):
+            record_usage(db, tenant.id, "ai_request", 1, profile.id)
+        run.sources = default_sources_for(tenant.account_type, profile)
+    sources = [s for s in run.sources if source_available(s)]
+    if not sources:
+        raise ValueError("None of the chosen sources are available on this server.")
     keywords, phrases = build_queries(profile, criteria)
     if not keywords and not phrases:
         raise ValueError(
@@ -580,7 +700,7 @@ async def _chunk_fetch(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
     batch, rest = remaining[:CHUNK_SOURCES], remaining[CHUNK_SOURCES:]
 
     if batch:
-        posts, stats = await fetch_posts(batch, keywords, phrases)
+        posts, stats = await fetch_posts(batch, keywords, phrases, planned_sites(profile))
         staged = dict(run.staged or {})
         # Reassign rather than mutate: SQLAlchemy does not track changes made
         # inside a JSON value.
@@ -610,7 +730,13 @@ async def _chunk_fetch(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
         "_recency": {"fetched": len(recent), "dropped": len(posts) - len(recent), "errors": []},
         "_prefilter": {"fetched": len(fresh_posts), "errors": []},
     }
-    run.staged = {"posts": [_post_to_json(p) for p in fresh_posts], "qualified": []}
+    # The prefilter ranks best-matching and newest first, so the cap keeps the
+    # posts most worth the model's limited budget.
+    to_check = fresh_posts[:MAX_POSTS_TO_QUALIFY]
+    run.source_stats = {**run.source_stats,
+                        "_qualify": {"fetched": len(to_check), "dropped": len(fresh_posts) - len(to_check),
+                                     "errors": []}}
+    run.staged = {"posts": [_post_to_json(p) for p in to_check], "qualified": []}
     run.cursor = {**cursor, "qualifyIndex": 0}
     run.phase = PHASE_QUALIFYING
     return True
@@ -627,7 +753,13 @@ async def _chunk_qualify(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
 
     batch = posts[index:index + CHUNK_QUALIFY_POSTS]
     if batch:
-        results = await qualify_posts(profile, criteria, batch, tenant.account_type)
+        failures: list[str] = []
+        results = await qualify_posts(profile, criteria, batch, tenant.account_type, failures)
+        if failures:
+            stats = dict(run.source_stats or {})
+            qualify = dict(stats.get("_qualify") or {"fetched": len(posts), "dropped": 0, "errors": []})
+            qualify["errors"] = [*(qualify.get("errors") or []), *failures]
+            run.source_stats = {**stats, "_qualify": qualify}
         # The post is carried with its verdict so finalising needs neither the
         # model nor the original ordering.
         staged["qualified"] = list(staged.get("qualified") or []) + [
@@ -663,7 +795,11 @@ async def _chunk_finalise(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
                         "_targeting": {"fetched": len(targeted),
                                        "dropped": len(built) - len(targeted), "errors": []}}
     candidates = sorted(targeted, key=lambda l: l.fit_total, reverse=True)
-    candidates = [l for l in candidates if l.fit_total >= min_fit]
+    candidates, stale = await date_undated(candidates, clamp(criteria.get("maxAgeDays", MAX_POST_AGE_DAYS), 1, 365),
+                                           tenant.scoring_weights)
+    run.source_stats = {**(run.source_stats or {}),
+                        "_dated": {"fetched": len(candidates), "dropped": stale, "errors": []}}
+    candidates = sorted((l for l in candidates if l.fit_total >= min_fit), key=lambda l: l.fit_total, reverse=True)
     run.relevant_found = len(qualified)
 
     quota = await remaining_lead_quota(db, tenant)

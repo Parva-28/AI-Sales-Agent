@@ -17,6 +17,7 @@ from app.core.serializers import profile_out, tenant_out
 from app.db import get_db
 from app.models.db_models import BusinessProfile, User, utcnow
 from app.services.business_analyzer import analyze_business, recheck_offering
+from app.services.buyer_channels import refresh_channels
 from app.services.documents import SUPPORTED_EXTENSIONS, extract_text
 from app.services.gemini_service import gemini_service
 
@@ -111,8 +112,12 @@ async def analyze(
     profile.reviewed_by = "AI" if result["validation_status"] != "needs_review" else None
     profile.reviewed_at = utcnow() if result["validation_status"] != "needs_review" else None
     profile.analyzed_at = utcnow()
+    # Journey step 3: where this business's buyers post. A failure leaves discovery on
+    # the persona defaults, and the first discovery run tries again.
+    profile.buyer_channels = None
+    planned = await refresh_channels(profile, current.tenant.account_type)
 
-    record_usage(db, current.tenant_id, "ai_request", 1, profile.id)
+    record_usage(db, current.tenant_id, "ai_request", 2 if planned else 1, profile.id)
     audit(db, "business.analyzed", tenant_id=current.tenant_id, actor_user_id=current.id,
           actor_email=current.user.email, target_type="business_profile", target_id=profile.id,
           detail={"validation": result["validation_status"], "pages": len(result["pages"]), "documents": len(documents)},
@@ -212,6 +217,8 @@ async def update_profile(
         if value is not None and value != getattr(profile, column):
             setattr(profile, column, value)
             changed.append(field)
+    if CHANNEL_FIELDS & set(changed):
+        profile.buyer_channels = None  # re-planned by the next discovery run that leaves sources to the AI
     revalidated = None
     if profile.analyzed_at and profile.validation_status != "needs_review" and OFFERING_FIELDS & set(changed):
         revalidated = await revalidate(db, profile, current)
@@ -225,6 +232,28 @@ async def update_profile(
 # What the voice agent sells and says. Editing any of these after a verdict re-runs
 # journey step 6; the ICP, search phrases and contact fields do not change the offering.
 OFFERING_FIELDS = {"companyName", "description", "services", "valuePropositions", "faqs"}
+# What decides where the buyers post (services/buyer_channels.py).
+CHANNEL_FIELDS = {"website", "location", "description", "services", "icp"}
+
+
+@router.post("/channels")
+async def replan_channels(request: Request, current: CurrentUser = Depends(get_current_user),
+                          db: AsyncSession = Depends(get_db)):
+    """Journey step 3 on demand: ask the AI again where this business's buyers post."""
+    if not gemini_service.is_configured():
+        raise HTTPException(503, "No AI provider is configured on the server.")
+    profile = await get_profile(db, current.tenant_id)
+    if not profile.analyzed_at:
+        raise HTTPException(409, "Complete business onboarding first so the AI knows what you sell.")
+    if not await refresh_channels(profile, current.tenant.account_type):
+        raise HTTPException(502, "The AI could not work out where your buyers post right now. Please try again.")
+    record_usage(db, current.tenant_id, "ai_request", 1, profile.id)
+    audit(db, "business.channels_planned", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="business_profile", target_id=profile.id,
+          detail={"sources": [s["id"] for s in profile.buyer_channels["sources"]],
+                  "sites": [s["domain"] for s in profile.buyer_channels["sites"]]}, ip=client_ip(request))
+    await db.commit()
+    return profile_out(profile)
 
 
 async def revalidate(db: AsyncSession, profile: BusinessProfile, current: CurrentUser) -> str:
