@@ -3,7 +3,8 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { Card } from '../components/ui/Card';
 import { ErrorBanner, FitPill, FullPageSpinner, PageHeader, Stat, Tabs } from '../components/ui/Common';
 import { api } from '../lib/api';
-import type { AnalyticsOverview } from '../lib/types';
+import type { AnalyticsOverview, RecoveryStats } from '../lib/types';
+import { RecoveryFunnel } from '../components/shared/RecoveryFunnel';
 import { titleCase } from '../lib/format';
 import { sinceText, useLiveData } from '../lib/useLiveData';
 
@@ -43,6 +44,13 @@ export const AnalyticsPage: React.FC = () => {
   const { data, error, loading, refreshing, updatedAt, refresh } = useLiveData<AnalyticsOverview>(
     () => api.get<AnalyticsOverview>('/analytics/overview', { days }),
     30000
+  );
+
+  // The recovery funnel is its own endpoint and its own failure: a workspace
+  // that has never had a dropped call should not see the whole page break.
+  const { data: recovery } = useLiveData<RecoveryStats>(
+    () => api.get<RecoveryStats>('/recovery/stats', { days }),
+    60000
   );
 
   const k = data?.kpis;
@@ -172,6 +180,21 @@ export const AnalyticsPage: React.FC = () => {
             <Breakdown title="Prospect interest" data={data.interestLevels} />
             <Breakdown title="Sentiment" data={data.sentiment} />
           </div>
+
+          {recovery && (
+            <div className="space-y-4">
+              <div className="border-b-[1.5px] border-ink pb-2">
+                <h2 className="marker font-display text-base font-bold uppercase text-text-primary">
+                  Call-drop recovery
+                </h2>
+                <p className="text-sm text-text-secondary mt-1">
+                  Prospects who answered, said nothing and hung up — and what the follow-up email did
+                  about it.
+                </p>
+              </div>
+              <RecoveryFunnel stats={recovery} />
+            </div>
+          )}
         </>
       )}
     </div>

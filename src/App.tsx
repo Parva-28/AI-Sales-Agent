@@ -33,6 +33,7 @@ const CallDetailPage = lazy(() => import('./screens/calls/CallDetailPage').then(
 const TestCallPage = lazy(() => import('./screens/calls/TestCallPage').then((m) => ({ default: m.TestCallPage })));
 const ProspectsPage = lazy(() => import('./screens/ProspectsPage').then((m) => ({ default: m.ProspectsPage })));
 const AnalyticsPage = lazy(() => import('./screens/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const ApprovalsPage = lazy(() => import('./screens/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const SettingsPage = lazy(() => import('./screens/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const PlansPage = lazy(() => import('./screens/PlansPage').then((m) => ({ default: m.PlansPage })));
 const AdminPage = lazy(() => import('./screens/AdminPage').then((m) => ({ default: m.AdminPage })));
@@ -98,6 +99,7 @@ export default function App() {
                     <Route path="/campaigns/:campaignId" element={<CampaignDetailPage />} />
                     <Route path="/prospects" element={<ProspectsPage />} />
                     <Route path="/analytics" element={<AnalyticsPage />} />
+                    <Route path="/approvals" element={<ApprovalsPage />} />
                   </Route>
 
                   <Route path="/calls" element={<CallsPage />} />

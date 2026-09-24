@@ -358,7 +358,7 @@ class RecoveryDatabaseTests(fixtures.DatabaseTests):
     # ── replies ──────────────────────────────────────────────────────────────
 
     async def deliver_reply(self, lead, workflow, text, intent, *, confidence=0.95,
-                            callback_text="", headers=None):
+                            callback_text="", headers=None, questions=None):
         """Feed an inbound reply through the webhook path with the model stubbed."""
         original = (await self.emails())[0]
         inbound = InboundEmail(
@@ -370,7 +370,7 @@ class RecoveryDatabaseTests(fixtures.DatabaseTests):
             intent=intent, sentiment="positive", confidence=confidence, interested=intent in
             reply_classifier.POSITIVE_INTENTS, callback_requested=intent == "CALLBACK_TIME_PROVIDED",
             callback_text=callback_text, timezone="", requires_human=False, is_auto_reply=False,
-            return_date="", questions=[], summary="stubbed", raw={})
+            return_date="", questions=list(questions or []), summary="stubbed", raw={})
         with patch("app.services.inbound_email.reply_classifier.classify",
                    new=AsyncMock(return_value=stub)):
             outcome = await inbound_email.handle_inbound(self.db, inbound)

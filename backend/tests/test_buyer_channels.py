@@ -133,8 +133,8 @@ class ChannelEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.db.add(DiscoveryRun(tenant_id=self.tenant.id, status="completed", sources=["freelancer"],
                                  criteria={"minFit": 50, "autoSources": True}, started_at=old))
         await self.db.commit()
-        with patch.object(scheduler, "execute_run", new=AsyncMock()):
-            await scheduler.scheduled_discovery()
+        # The sweep only queues the run; nothing executes until the job worker picks it up.
+        await scheduler.scheduled_discovery()
         runs = (await self.db.execute(select(DiscoveryRun).where(DiscoveryRun.trigger == "scheduled"))).scalars().all()
         self.assertEqual(runs[0].sources, [])  # resolved from the channel plan when it runs
 

@@ -30,6 +30,7 @@ const DICT: Record<string, Entry> = {
   'nav.integrations': { en: 'CRM & Integrations', hi: 'CRM और इंटीग्रेशन', gu: 'CRM અને ઇન્ટિગ્રેશન', es: 'CRM e integraciones' },
   'nav.prospects': { en: 'Qualification Review', hi: 'योग्यता समीक्षा', gu: 'લાયકાત સમીક્ષા', es: 'Revisión de calificación' },
   'nav.analytics': { en: 'Performance Analytics', hi: 'प्रदर्शन विश्लेषण', gu: 'પ્રદર્શન વિશ્લેષણ', es: 'Analítica de rendimiento' },
+  'nav.approvals': { en: 'Email Approvals', hi: 'ईमेल अनुमोदन', gu: 'ઇમેઇલ મંજૂરી', es: 'Aprobación de correos' },
   'nav.plans': { en: 'Workspace & Billing', hi: 'वर्कस्पेस और बिलिंग', gu: 'વર્કસ્પેસ અને બિલિંગ', es: 'Espacio y facturación' },
   'nav.settings': { en: 'Settings', hi: 'सेटिंग्स', gu: 'સેટિંગ્સ', es: 'Configuración' },
   'nav.admin': { en: 'Admin Console', hi: 'एडमिन कंसोल', gu: 'એડમિન કન્સોલ', es: 'Consola de admin' },

@@ -1,0 +1,40 @@
+# Nothing here reaches the build, so keep secrets, local databases and the
+# mobile shells out of the upload entirely rather than relying on them being
+# unused. .env is already gitignored; this covers a local deploy from a working
+# tree where the file exists on disk.
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Local databases and their backups — never ship a developer's data.
+*.db
+*.db-journal
+*.db.*
+backend/*.db
+backend/*.db.bak
+
+# Environments and caches
+.venv/
+backend/.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Mobile shells: Capacitor wraps the same dist/, and these are large.
+android/
+ios/
+mobile-app/
+
+# Tests and fixtures are not needed to serve the app.
+backend/tests/
+samples/
+docs/
+
+# Build output is produced by the build, not uploaded.
+dist/
+node_modules/

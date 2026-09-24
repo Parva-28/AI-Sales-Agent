@@ -13,6 +13,7 @@ import { fmtDateTime } from '../../lib/format';
 /** Plain words for each state, so nobody has to learn the enum. */
 const STATUS_LABEL: Record<RecoveryStatus, string> = {
   pending_email: 'Writing the first email',
+  awaiting_approval: 'Waiting for your approval',
   email_sent: 'Email sent',
   waiting_reply: 'Waiting for a reply',
   replied: 'They replied',
@@ -40,6 +41,7 @@ const TONE: Partial<Record<RecoveryStatus, 'brand' | 'accent' | 'danger' | 'warn
   replied: 'brand',
   waiting_reply: 'accent',
   pending_email: 'accent',
+  awaiting_approval: 'warning',
   needs_human: 'warning',
   bounced: 'danger',
   opted_out: 'muted',

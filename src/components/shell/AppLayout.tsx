@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { AgentAvatar } from '../ui/AgentAvatar';
 import {
   BarChart3, Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Compass, CreditCard, Flame, Headphones, IdCard,
-  LayoutDashboard, LogOut, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText, Search, Settings,
+  LayoutDashboard, LogOut, MailCheck, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText, Search, Settings,
   ShieldCheck, UserSearch, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
@@ -51,7 +51,8 @@ const COMPANY_SECTIONS: NavSection[] = [
     items: [
       { key: 'nav.calls', path: '/calls', icon: PhoneForwarded },
       { key: 'nav.callOutcomes', path: '/call-outcomes', icon: ClipboardCheck },
-      { key: 'nav.testCall', path: '/test-call', icon: Headphones }
+      { key: 'nav.testCall', path: '/test-call', icon: Headphones },
+      { key: 'nav.approvals', path: '/approvals', icon: MailCheck }
     ]
   },
   {

@@ -31,9 +31,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.activity import audit, notify
 from app.db import SessionLocal
-from app.models.db_models import (Campaign, EmailMessage, EmailReplyAnalysis, Lead, RecoveryWorkflow,
-                                  Tenant, utcnow)
-from app.services import recovery, recovery_email, reply_classifier
+from app.models.db_models import (BusinessProfile, Campaign, EmailMessage, EmailReplyAnalysis, Lead,
+                                  RecoveryWorkflow, Tenant, utcnow)
+from app.services import faq_answer, recovery, recovery_email, reply_classifier
 from app.services.recovery import RecoverySettings
 from app.services.timezones import next_time_within_window, resolve_timezone
 
@@ -63,14 +63,39 @@ async def send_initial(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead,
                        campaign: Optional[Campaign], config: RecoverySettings) -> None:
     subject, body = await recovery_email.compose(db, lead, campaign, config)
     message = await recovery_email.queue_message(
-        db, workflow, lead, subject=subject, body=body, message_type="recovery_initial")
+        db, workflow, lead, subject=subject, body=body, message_type="recovery_initial",
+        requires_approval=config.require_approval)
     if not message:
         recovery.mark_handover(db, workflow, lead, recovery.HANDOVER_MANUAL)
+        return
+    if config.require_approval:
+        await await_approval(db, workflow, lead, message)
         return
     workflow.status = "pending_email"
     # The outbox moves this on once the message is actually accepted; until then
     # nothing else should fire, so park the timer well past the send attempt.
     workflow.next_followup_at = utcnow() + timedelta(hours=config.followup_hours)
+
+
+async def await_approval(db: AsyncSession, workflow: RecoveryWorkflow, lead: Optional[Lead],
+                         message: EmailMessage) -> None:
+    """Park the sequence until a person releases the draft.
+
+    Deliberately not a terminal status: the workflow resumes the moment the
+    draft is approved, and the clock stops meanwhile so no follow-up is sent on
+    top of an email the prospect has not received yet.
+    """
+    workflow.status = "awaiting_approval"
+    workflow.next_followup_at = None
+    audit(db, "recovery.approval_requested", tenant_id=workflow.tenant_id, target_type="lead",
+          target_id=workflow.lead_id,
+          detail={"workflowId": workflow.id, "messageId": message.id,
+                  "messageType": message.message_type})
+    if lead:
+        notify(db, workflow.tenant_id, "recovery_approval_pending",
+               f"A draft to {lead.prospect_name or lead.company_name or 'a prospect'} needs approval",
+               "The AI has written the email but your campaign asks for a person to release it.",
+               link="/approvals")
 
 
 async def send_followup(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead,
@@ -284,8 +309,12 @@ async def handle_reply(db: AsyncSession, workflow: RecoveryWorkflow, inbound: Em
                    link=f"/leads/{lead.id}")
         return
 
-    # 5. A question the AI is not allowed to answer freehand.
+    # 5. A question. Answered only from approved stored knowledge, and only when
+    #    every safety gate in faq_answer passes; otherwise a person replies, which
+    #    is what happened to every question before automatic answering existed.
     if result.intent == "ASKING_QUESTION":
+        if lead and await _try_faq_answer(db, workflow, lead, inbound, result, config):
+            return
         recovery.mark_handover(db, workflow, lead, recovery.HANDOVER_COMPLEX_QUESTION)
         if lead:
             notify(db, workflow.tenant_id, "recovery_question",
@@ -329,14 +358,67 @@ async def handle_reply(db: AsyncSession, workflow: RecoveryWorkflow, inbound: Em
     recovery.mark_handover(db, workflow, lead, recovery.HANDOVER_LOW_CONFIDENCE)
 
 
+async def _try_faq_answer(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead,
+                          inbound: EmailMessage, result: reply_classifier.Classification,
+                          config: RecoverySettings) -> bool:
+    """Answer the question from stored knowledge, or return False to hand over.
+
+    Returning False is the expected outcome for anything about price, contracts,
+    security or personal data, and for any question the tenant's approved profile
+    does not already cover.
+    """
+    if not (faq_answer.enabled() and config.auto_reply):
+        return False
+
+    profile = (await db.execute(select(BusinessProfile).where(
+        BusinessProfile.tenant_id == workflow.tenant_id))).scalar_one_or_none()
+    tenant = await db.get(Tenant, workflow.tenant_id)
+    company = (profile.company_name if profile else "") or (tenant.name if tenant else "us")
+
+    answer = await faq_answer.answer_question(
+        profile=profile, lead=lead, company_name=company,
+        questions=list(result.questions or []), reply_body=inbound.body_text or "",
+        language=lead.preferred_language or "en")
+    if not answer:
+        return False
+
+    root, last_id = await _thread_root(db, workflow)
+    first = (await db.execute(select(EmailMessage).where(
+        EmailMessage.workflow_id == workflow.id,
+        EmailMessage.message_type == "recovery_initial"))).scalars().first()
+    subject = f"Re: {first.subject}" if first and first.subject else "Re: your question"
+
+    message = await recovery_email.queue_message(
+        db, workflow, lead, subject=subject[:500],
+        body=faq_answer.compose_email(answer, lead, company),
+        message_type="recovery_faq_answer", followup_number=workflow.followup_count,
+        in_reply_to=last_id, thread_root_id=root,
+        requires_approval=config.require_approval, answer_sources=answer.sources)
+    if not message:
+        return False
+
+    audit(db, "recovery.question_answered", tenant_id=workflow.tenant_id, target_type="lead",
+          target_id=lead.id,
+          detail={"workflowId": workflow.id, "messageId": message.id,
+                  "sources": answer.sources, "confidence": round(answer.confidence, 3),
+                  "requiresApproval": config.require_approval})
+
+    if config.require_approval:
+        await await_approval(db, workflow, lead, message)
+        return True
+    workflow.status = "waiting_reply"
+    if lead.status not in ("do_not_call", "not_interested"):
+        lead.status = "contacted"
+    notify(db, workflow.tenant_id, "recovery_question_answered",
+           f"Answered a question from {lead.prospect_name or lead.company_name or 'a prospect'}",
+           "The reply used only your stored business profile. Open the lead to see it.",
+           link=f"/leads/{lead.id}")
+    return True
+
 async def _ask_for_time(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead,
                         config: RecoverySettings) -> None:
     """Reply asking when suits, rather than calling at a time nobody agreed to."""
     if not config.auto_reply:
-        recovery.mark_handover(db, workflow, lead, recovery.HANDOVER_MANUAL)
-        return
-    if config.require_approval:
-        # The draft still gets written, but a person releases it.
         recovery.mark_handover(db, workflow, lead, recovery.HANDOVER_MANUAL)
         return
 
@@ -358,9 +440,14 @@ async def _ask_for_time(db: AsyncSession, workflow: RecoveryWorkflow, lead: Lead
         EmailMessage.message_type == "recovery_initial"))).scalars().first()
     subject = f"Re: {first.subject}" if first and first.subject else "Re: your reply"
 
-    await recovery_email.queue_message(
+    message = await recovery_email.queue_message(
         db, workflow, lead, subject=subject[:500], body=body, message_type="recovery_reply",
-        followup_number=workflow.followup_count, in_reply_to=last_id, thread_root_id=root)
+        followup_number=workflow.followup_count, in_reply_to=last_id, thread_root_id=root,
+        requires_approval=config.require_approval)
+    if message and config.require_approval:
+        # The draft is written either way; a person decides when it goes.
+        await await_approval(db, workflow, lead, message)
+        return
     workflow.status = "waiting_reply"
     if lead.status not in ("do_not_call", "not_interested"):
         lead.status = "contacted"

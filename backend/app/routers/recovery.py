@@ -334,4 +334,204 @@ async def stats(days: int = 30, current: CurrentUser = Depends(get_current_user)
         "optedOut": len([w for w in workflows if w.status == "opted_out"]),
         "bounced": len([w for w in workflows if w.status == "bounced"]),
         "needsHuman": len([w for w in workflows if w.status == "needs_human"]),
+        # Review and self-service answering, so the funnel shows where the
+        # automation stopped to ask rather than only where it finished.
+        "awaitingApproval": len([w for w in workflows if w.status == "awaiting_approval"]),
+        "pendingApprovals": len([m for m in messages if m.direction == "outbound"
+                                 and m.approval_status == "pending"]),
+        "questionsAnswered": len([m for m in messages if m.message_type == "recovery_faq_answer"
+                                  and m.delivery_status in ("sent", "delivered")]),
     }
+
+
+# ── Human approval queue ─────────────────────────────────────────────────────
+#
+# A draft is an `email_messages` row parked at `approval_status="pending"`, not a
+# separate object: approving it hands the same row to the outbox that sends
+# everything else, so an approved draft cannot take a second send path and
+# cannot be delivered twice. Every action here is a person overruling or
+# releasing the automation, so every action is audited with who did it.
+
+
+async def _get_draft(db: AsyncSession, current: CurrentUser, message_id: str) -> EmailMessage:
+    """Load one draft, 404ing on a tenant mismatch like every other loader here."""
+    message = await db.get(EmailMessage, message_id)
+    if not message or message.tenant_id != current.tenant_id:
+        raise HTTPException(404, "Draft not found")
+    if message.direction != "outbound":
+        raise HTTPException(404, "Draft not found")
+    return message
+
+
+def _draft_out(m: EmailMessage, lead: Optional[Lead]) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "leadId": m.lead_id,
+        "leadName": (lead.prospect_name or lead.company_name or "") if lead else "",
+        "leadCompany": (lead.company_name or "") if lead else "",
+        "workflowId": m.workflow_id,
+        "campaignId": m.campaign_id,
+        "messageType": m.message_type,
+        "authoredBy": m.authored_by,
+        "toEmail": m.to_email,
+        "subject": m.subject,
+        "body": m.body_text,
+        "approvalStatus": m.approval_status,
+        "approvedByUserId": m.approved_by_user_id,
+        "approvedAt": m.approved_at,
+        "reviewNote": m.review_note or "",
+        # What stored knowledge an AI answer leaned on, so the reviewer can check
+        # the claim rather than take the model's word for it.
+        "answerSources": list(m.answer_sources or []),
+        "deliveryStatus": m.delivery_status,
+        "createdAt": m.created_at,
+    }
+
+
+async def _pending_count(db: AsyncSession, tenant_id: str) -> int:
+    rows = (await db.execute(select(EmailMessage.id).where(
+        EmailMessage.tenant_id == tenant_id,
+        EmailMessage.direction == "outbound",
+        EmailMessage.approval_status == "pending"))).scalars().all()
+    return len(rows)
+
+
+@router.get("/approvals")
+async def list_approvals(status: str = "pending", limit: int = 50,
+                         current: CurrentUser = Depends(get_current_user),
+                         db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """AI-written drafts waiting on a person, oldest first so the queue drains in order."""
+    if status not in ("pending", "approved", "rejected"):
+        raise HTTPException(400, "status must be pending, approved or rejected")
+    drafts = (await db.execute(select(EmailMessage).where(
+        EmailMessage.tenant_id == current.tenant_id,
+        EmailMessage.direction == "outbound",
+        EmailMessage.approval_status == status,
+    ).order_by(EmailMessage.created_at).limit(max(1, min(limit, 200))))).scalars().all()
+
+    leads: dict[str, Optional[Lead]] = {}
+    for draft in drafts:
+        if draft.lead_id and draft.lead_id not in leads:
+            leads[draft.lead_id] = await db.get(Lead, draft.lead_id)
+    return {
+        "drafts": [_draft_out(d, leads.get(d.lead_id or "")) for d in drafts],
+        "pendingCount": await _pending_count(db, current.tenant_id),
+    }
+
+
+@router.get("/approvals/{message_id}")
+async def get_approval(message_id: str, current: CurrentUser = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """One draft, with the conversation it belongs to so the reviewer has context."""
+    draft = await _get_draft(db, current, message_id)
+    lead = await db.get(Lead, draft.lead_id) if draft.lead_id else None
+    thread: list[EmailMessage] = []
+    if draft.workflow_id:
+        thread = list((await db.execute(select(EmailMessage).where(
+            EmailMessage.tenant_id == current.tenant_id,
+            EmailMessage.workflow_id == draft.workflow_id,
+            EmailMessage.id != draft.id,
+        ).order_by(EmailMessage.created_at))).scalars().all())
+    return {"draft": _draft_out(draft, lead), "thread": [_message_out(m, None) for m in thread]}
+
+
+class DraftEditBody(BaseModel):
+    subject: str = Field(min_length=1, max_length=400)
+    body: str = Field(min_length=1, max_length=8000)
+
+
+@router.patch("/approvals/{message_id}")
+async def edit_approval(message_id: str, body: DraftEditBody,
+                        current: CurrentUser = Depends(get_current_user),
+                        db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Rewrite a draft before releasing it.
+
+    An edited draft is recorded as the person's words, not the model's, so the
+    lead history never credits the AI with a sentence a human wrote.
+    """
+    draft = await _get_draft(db, current, message_id)
+    if draft.approval_status != "pending":
+        raise HTTPException(400, "Only a draft still awaiting approval can be edited")
+
+    subject_before, body_before = draft.subject, draft.body_text
+    draft.subject = body.subject[:500]
+    draft.body_text = body.body
+    draft.authored_by = "user"
+    audit(db, "recovery.draft_edited", tenant_id=current.tenant_id, actor_user_id=current.user.id,
+          actor_email=current.user.email, target_type="lead", target_id=draft.lead_id,
+          detail={"messageId": draft.id, "workflowId": draft.workflow_id,
+                  "subjectChanged": subject_before != draft.subject,
+                  "bodyChanged": body_before != draft.body_text})
+    await db.commit()
+    lead = await db.get(Lead, draft.lead_id) if draft.lead_id else None
+    return _draft_out(draft, lead)
+
+
+class DraftDecisionBody(BaseModel):
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/approvals/{message_id}/approve")
+async def approve_draft(message_id: str, body: Optional[DraftDecisionBody] = None,
+                        current: CurrentUser = Depends(get_current_user),
+                        db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Release the draft to the outbox and restart the sequence clock."""
+    draft = await _get_draft(db, current, message_id)
+    if draft.approval_status != "pending":
+        raise HTTPException(400, "This draft has already been decided")
+    if await recovery.is_suppressed(db, draft.tenant_id, draft.to_email):
+        # Between writing and approving, the prospect may have opted out.
+        raise HTTPException(400, "This prospect asked not to be emailed again")
+
+    draft.approval_status = "approved"
+    draft.approved_by_user_id = current.user.id
+    draft.approved_at = utcnow()
+    draft.review_note = (body.note if body else "")[:300]
+    # Hand it to the outbox exactly as an automatic send would be handed over.
+    draft.delivery_status = "queued"
+    draft.next_attempt_at = utcnow()
+
+    workflow = await db.get(RecoveryWorkflow, draft.workflow_id) if draft.workflow_id else None
+    if workflow and workflow.status == "awaiting_approval":
+        workflow.status = "pending_email" if draft.message_type == "recovery_initial" else "waiting_reply"
+    audit(db, "recovery.draft_approved", tenant_id=current.tenant_id, actor_user_id=current.user.id,
+          actor_email=current.user.email, target_type="lead", target_id=draft.lead_id,
+          detail={"messageId": draft.id, "workflowId": draft.workflow_id,
+                  "messageType": draft.message_type, "note": draft.review_note})
+    await db.commit()
+    lead = await db.get(Lead, draft.lead_id) if draft.lead_id else None
+    return _draft_out(draft, lead)
+
+
+@router.post("/approvals/{message_id}/reject")
+async def reject_draft(message_id: str, body: Optional[DraftDecisionBody] = None,
+                       current: CurrentUser = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Discard the draft and give the lead back to a person.
+
+    The row is kept rather than deleted: what the AI proposed, and that somebody
+    refused it, is part of the lead history.
+    """
+    draft = await _get_draft(db, current, message_id)
+    if draft.approval_status != "pending":
+        raise HTTPException(400, "This draft has already been decided")
+
+    draft.approval_status = "rejected"
+    draft.approved_by_user_id = current.user.id
+    draft.approved_at = utcnow()
+    draft.review_note = (body.note if body else "")[:300]
+    draft.delivery_status = "failed"
+    draft.next_attempt_at = None
+    draft.last_error = "Rejected in review"
+
+    workflow = await db.get(RecoveryWorkflow, draft.workflow_id) if draft.workflow_id else None
+    if workflow and workflow.status not in recovery.TERMINAL_STATUSES:
+        lead_for_handover = await db.get(Lead, workflow.lead_id)
+        recovery.mark_handover(db, workflow, lead_for_handover, recovery.HANDOVER_MANUAL)
+    audit(db, "recovery.draft_rejected", tenant_id=current.tenant_id, actor_user_id=current.user.id,
+          actor_email=current.user.email, target_type="lead", target_id=draft.lead_id,
+          detail={"messageId": draft.id, "workflowId": draft.workflow_id,
+                  "messageType": draft.message_type, "note": draft.review_note})
+    await db.commit()
+    lead = await db.get(Lead, draft.lead_id) if draft.lead_id else None
+    return _draft_out(draft, lead)

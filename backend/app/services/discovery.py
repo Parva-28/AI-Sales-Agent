@@ -9,11 +9,11 @@ import asyncio
 import json
 import logging
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import audit, notify, record_usage
@@ -530,26 +530,168 @@ async def enrich_lead(lead: Lead, strict: bool = False) -> bool:
         lead.timezone = resolve_timezone(None, lead.country, lead.location, lead.phone)
     return True
 
+# ── Running a discovery in bounded chunks ────────────────────────────────────
+#
+# A full sweep fetches from every source and then puts every surviving post
+# through a model. That takes minutes, which is fine on a host that lets a task
+# run to completion and impossible on one that stops the process at a fixed
+# deadline.
+#
+# So a run is executed a piece at a time. Each invocation claims the run with a
+# lease, does one bounded chunk, writes what it achieved to the run row, and
+# leaves. What is carried between chunks is the work in progress itself —
+# `staged` holds the fetched posts and then the qualified ones — so nothing has
+# to be fetched or judged twice.
+#
+# The outcome is the same as running it in one go: the same posts are fetched,
+# the same ones qualified, the same leads created. Only the number of processes
+# that touch it changes.
 
-async def execute_run(run_id: str) -> None:
-    """Runs in the background with its own DB session."""
-    async with SessionLocal() as db:
-        run = await db.get(DiscoveryRun, run_id)
-        if not run:
-            return
-        tenant = await db.get(Tenant, run.tenant_id)
-        profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == run.tenant_id))).scalar_one()
+# How much one invocation may take on. Sized so a chunk finishes well inside a
+# serverless deadline even when a source is slow or a model batch retries.
+CHUNK_SOURCES = 2
+# One model batch per chunk: with BATCH_RETRY_WAITS a single failing batch can
+# take over a minute, and chunks run side by side, so a larger chunk could
+# outlive its lease or the host's deadline.
+CHUNK_QUALIFY_POSTS = LLM_BATCH_SIZE
+# Long enough for a chunk, short enough that a killed worker's run is picked up
+# again quickly rather than looking alive for a quarter of an hour.
+RUN_LEASE_SECONDS = 240
+# A run that has been claimed this many times without finishing is not making
+# progress; failing it is better than occupying the tenant's slot forever.
+MAX_RUN_ATTEMPTS = 25
+
+PHASE_FETCHING = "fetching"
+PHASE_QUALIFYING = "qualifying"
+PHASE_FINALISING = "finalising"
+
+
+def _post_to_json(post: RawPost) -> dict[str, Any]:
+    """A RawPost as plain JSON, so it can wait in the database between chunks."""
+    return {
+        "platform": post.platform, "url": post.url, "title": post.title, "text": post.text,
+        "author": post.author, "company": post.company, "location": post.location,
+        "posted_at": post.posted_at.isoformat() if post.posted_at else None,
+        "extra": post.extra or {},
+    }
+
+
+def _post_from_json(data: dict[str, Any]) -> RawPost:
+    posted = data.get("posted_at")
+    parsed = None
+    if isinstance(posted, str) and posted:
         try:
-            await _execute(db, run, tenant, profile)
-        except Exception as e:
-            logger.exception("Discovery run %s failed", run_id)
+            parsed = datetime.fromisoformat(posted)
+        except ValueError:
+            parsed = None
+    return RawPost(
+        platform=str(data.get("platform") or ""), url=str(data.get("url") or ""),
+        title=str(data.get("title") or ""), text=str(data.get("text") or ""),
+        author=data.get("author"), company=data.get("company"), location=data.get("location"),
+        posted_at=parsed, extra=dict(data.get("extra") or {}),
+    )
+
+
+async def claim_run(db: AsyncSession, run_id: str) -> Optional[DiscoveryRun]:
+    """Take the run's lease, or return None if another worker holds it.
+
+    The UPDATE is what decides the winner, so two workers that read the same row
+    at the same moment cannot both proceed.
+    """
+    now = utcnow()
+    taken = await db.execute(update(DiscoveryRun).where(
+        DiscoveryRun.id == run_id,
+        DiscoveryRun.status == "running",
+        or_(DiscoveryRun.lease_until.is_(None), DiscoveryRun.lease_until <= now),
+    ).values(lease_until=now + timedelta(seconds=RUN_LEASE_SECONDS),
+             attempts=DiscoveryRun.attempts + 1))
+    await db.commit()
+    if taken.rowcount != 1:
+        return None
+    run = await db.get(DiscoveryRun, run_id)
+    if run is not None:
+        await db.refresh(run)
+    return run
+
+
+async def reclaim_stuck_runs(db: AsyncSession) -> int:
+    """Free runs whose worker died, and fail the ones that never get anywhere.
+
+    Without this a run sits at "running" forever: the tenant's next scheduled
+    discovery is skipped because one is apparently already in flight, and the
+    workspace sees a spinner that never resolves.
+    """
+    now = utcnow()
+    stuck = (await db.execute(select(DiscoveryRun).where(
+        DiscoveryRun.status == "running",
+        DiscoveryRun.lease_until.is_not(None),
+        DiscoveryRun.lease_until <= now,
+    ))).scalars().all()
+
+    reclaimed = 0
+    for run in stuck:
+        if run.attempts >= MAX_RUN_ATTEMPTS:
             run.status = "failed"
-            run.error = f"{type(e).__name__}: {str(e)[:300]}"
-            run.finished_at = utcnow()
+            run.error = (f"Stopped after {run.attempts} attempts without finishing "
+                         f"(last phase: {run.phase})")
+            run.finished_at = now
+            run.lease_until = None
+            logger.warning("Discovery run %s failed after %s attempts", run.id, run.attempts)
+            continue
+        # The lease is simply dropped: whatever the dead worker had written is
+        # already in `staged`, so the next chunk carries on from there.
+        run.lease_until = None
+        reclaimed += 1
+    if stuck:
+        await db.commit()
+    return reclaimed
+
+
+async def advance_run(run_id: str) -> bool:
+    """Do one chunk of a run. Returns True when there is more still to do.
+
+    Never raises for an ordinary failure: the run is marked failed and the
+    caller is told there is nothing more to do, exactly as a whole-run failure
+    behaved before.
+    """
+    async with SessionLocal() as db:
+        run = await claim_run(db, run_id)
+        if run is None:
+            return False  # finished, failed, or held by another worker
+        tenant = await db.get(Tenant, run.tenant_id)
+        profile = (await db.execute(select(BusinessProfile).where(
+            BusinessProfile.tenant_id == run.tenant_id))).scalar_one_or_none()
+        if tenant is None or profile is None:
+            run.status, run.error = "failed", "The workspace or its profile no longer exists"
+            run.finished_at, run.lease_until = utcnow(), None
             await db.commit()
+            return False
+
+        try:
+            if run.phase == PHASE_FETCHING:
+                more = await _chunk_fetch(db, run, tenant, profile)
+            elif run.phase == PHASE_QUALIFYING:
+                more = await _chunk_qualify(db, run, tenant, profile)
+            else:
+                more = await _chunk_finalise(db, run, tenant, profile)
+            run.lease_until = None
+            await db.commit()
+            return more
+        except Exception as e:
+            logger.exception("Discovery run %s failed during %s", run_id, run.phase)
+            await db.rollback()
+            run = await db.get(DiscoveryRun, run_id)
+            if run is not None and run.status == "running":
+                run.status = "failed"
+                run.error = f"{type(e).__name__}: {str(e)[:300]}"
+                run.finished_at, run.lease_until = utcnow(), None
+                await db.commit()
+            return False
 
 
-async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile: BusinessProfile) -> None:
+async def _chunk_fetch(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
+                       profile: BusinessProfile) -> bool:
+    """Fetch from the next few sources. Moves on to qualifying when all are done."""
     criteria = run.criteria or {}
     if not run.sources:
         # The user left source choice to the AI. A profile made before channel planning
@@ -566,36 +708,109 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
             "This workspace has nothing to search for yet. Add what you sell under Settings "
             "→ Business profile (services or keywords), or type keywords into the discovery form."
         )
-    run.criteria = {**criteria, "queries": list(dict.fromkeys(keywords + phrases))}
-    await db.commit()
+    if "queries" not in criteria:
+        run.criteria = {**criteria, "queries": list(dict.fromkeys(keywords + phrases))}
 
-    posts, stats = await fetch_posts(sources, keywords, phrases, planned_sites(profile))
-    run.records_scanned = len(posts)
+    cursor = dict(run.cursor or {})
+    done: list[str] = list(cursor.get("sourcesDone") or [])
+    remaining = [s for s in sources if s not in done]
+    batch, rest = remaining[:CHUNK_SOURCES], remaining[CHUNK_SOURCES:]
+
+    if batch:
+        posts, stats = await fetch_posts(batch, keywords, phrases, planned_sites(profile))
+        staged = dict(run.staged or {})
+        # Reassign rather than mutate: SQLAlchemy does not track changes made
+        # inside a JSON value.
+        staged["posts"] = list(staged.get("posts") or []) + [_post_to_json(p) for p in posts]
+        run.staged = staged
+        run.source_stats = {**(run.source_stats or {}), **stats}
+        cursor["sourcesDone"] = done + batch
+        run.cursor = cursor
+        run.records_scanned = len(staged["posts"])
+
+    if rest:
+        return True  # more sources to fetch on the next chunk
+
+    # Everything fetched. The rest of this phase is local work on what we have,
+    # so it is cheap enough to finish here rather than spend another invocation.
+    staged = dict(run.staged or {})
+    posts = [_post_from_json(p) for p in (staged.get("posts") or [])]
     recent = drop_stale(posts, clamp(criteria.get("maxAgeDays", MAX_POST_AGE_DAYS), 1, 365))
 
-    existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == tenant.id))).scalars().all())
+    existing = set((await db.execute(select(Lead.dedupe_key).where(
+        Lead.tenant_id == tenant.id))).scalars().all())
     fresh_posts = [p for p in recent if dedupe_key_for_url(p.url) not in existing]
     run.duplicates_skipped = len(recent) - len(fresh_posts)
     fresh_posts = keyword_prefilter(fresh_posts, relevance_terms(profile, criteria, keywords))
-    run.source_stats = {**stats,
-                        "_recency": {"fetched": len(recent), "dropped": len(posts) - len(recent), "errors": []},
-                        "_prefilter": {"fetched": len(fresh_posts), "errors": []}}
-    await db.commit()
-
+    run.source_stats = {
+        **(run.source_stats or {}),
+        "_recency": {"fetched": len(recent), "dropped": len(posts) - len(recent), "errors": []},
+        "_prefilter": {"fetched": len(fresh_posts), "errors": []},
+    }
+    # The prefilter ranks best-matching and newest first, so the cap keeps the
+    # posts most worth the model's limited budget.
     to_check = fresh_posts[:MAX_POSTS_TO_QUALIFY]
-    failures: list[str] = []
-    qualified = await qualify_posts(profile, criteria, to_check, tenant.account_type, failures) if to_check else []
-    record_usage(db, tenant.id, "ai_request", max(1, (len(to_check) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
-    run.source_stats = {**(run.source_stats or {}),
+    run.source_stats = {**run.source_stats,
                         "_qualify": {"fetched": len(to_check), "dropped": len(fresh_posts) - len(to_check),
-                                     "errors": failures}}
+                                     "errors": []}}
+    run.staged = {"posts": [_post_to_json(p) for p in to_check], "qualified": []}
+    run.cursor = {**cursor, "qualifyIndex": 0}
+    run.phase = PHASE_QUALIFYING
+    return True
+
+
+async def _chunk_qualify(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
+                         profile: BusinessProfile) -> bool:
+    """Put the next few posts through the model, remembering how far we got."""
+    criteria = run.criteria or {}
+    staged = dict(run.staged or {})
+    posts = [_post_from_json(p) for p in (staged.get("posts") or [])]
+    cursor = dict(run.cursor or {})
+    index = int(cursor.get("qualifyIndex") or 0)
+
+    batch = posts[index:index + CHUNK_QUALIFY_POSTS]
+    if batch:
+        failures: list[str] = []
+        results = await qualify_posts(profile, criteria, batch, tenant.account_type, failures)
+        if failures:
+            stats = dict(run.source_stats or {})
+            qualify = dict(stats.get("_qualify") or {"fetched": len(posts), "dropped": 0, "errors": []})
+            qualify["errors"] = [*(qualify.get("errors") or []), *failures]
+            run.source_stats = {**stats, "_qualify": qualify}
+        # The post is carried with its verdict so finalising needs neither the
+        # model nor the original ordering.
+        staged["qualified"] = list(staged.get("qualified") or []) + [
+            {"post": _post_to_json(p), "result": r} for p, r in results]
+        run.staged = staged
+        record_usage(db, tenant.id, "ai_request",
+                     max(1, (len(batch) + LLM_BATCH_SIZE - 1) // LLM_BATCH_SIZE), run.id)
+
+    index += len(batch)
+    cursor["qualifyIndex"] = index
+    run.cursor = cursor
+    run.relevant_found = len(staged.get("qualified") or [])
+
+    if index < len(posts):
+        return True
+    run.phase = PHASE_FINALISING
+    return True
+
+
+async def _chunk_finalise(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
+                          profile: BusinessProfile) -> bool:
+    """Score what survived, create the leads, and close the run."""
+    criteria = run.criteria or {}
+    staged = dict(run.staged or {})
+    qualified = [(_post_from_json(entry["post"]), entry["result"])
+                 for entry in (staged.get("qualified") or [])]
 
     min_fit = clamp(criteria.get("minFit", 50))
     built = [build_lead(tenant.id, run.id, p, r, tenant.scoring_weights) for p, r in qualified]
     targeted = [lead for lead in built if lead_on_target(
         lead, ensure_str_list(criteria.get("industries")), ensure_str_list(criteria.get("locations")))]
     run.source_stats = {**(run.source_stats or {}),
-                        "_targeting": {"fetched": len(targeted), "dropped": len(built) - len(targeted), "errors": []}}
+                        "_targeting": {"fetched": len(targeted),
+                                       "dropped": len(built) - len(targeted), "errors": []}}
     candidates = sorted(targeted, key=lambda l: l.fit_total, reverse=True)
     candidates, stale = await date_undated(candidates, clamp(criteria.get("maxAgeDays", MAX_POST_AGE_DAYS), 1, 365),
                                            tenant.scoring_weights)
@@ -608,6 +823,13 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     candidates = cap_per_source(candidates, min(len(candidates), quota))
     to_create = candidates[:quota]
 
+    # A lead this run already created is skipped: finalising can be reached a
+    # second time if a worker died between creating the leads and committing the
+    # status, and the prospect must not be duplicated.
+    existing = set((await db.execute(select(Lead.dedupe_key).where(
+        Lead.tenant_id == tenant.id))).scalars().all())
+    to_create = [lead for lead in to_create if lead.dedupe_key not in existing]
+
     for lead in to_create:
         db.add(lead)
         record_usage(db, tenant.id, "lead_created", 1, lead.id)
@@ -616,7 +838,10 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
     await enqueue_leads(db, tenant.id, to_create)
     run.leads_created = len(to_create)
     run.status = "completed"
+    run.phase = PHASE_FINALISING
     run.finished_at = utcnow()
+    # The staged posts have done their job and can be large.
+    run.staged = {}
 
     high = sum(1 for l in to_create if l.fit_total >= 80)
     record_usage(db, tenant.id, "discovery_run", 1, run.id)
@@ -624,10 +849,20 @@ async def _execute(db: AsyncSession, run: DiscoveryRun, tenant: Tenant, profile:
           detail={"scanned": run.records_scanned, "created": run.leads_created, "trigger": run.trigger})
     if to_create:
         notify(db, tenant.id, "discovery.completed", f"{len(to_create)} new opportunities discovered",
-               f"{high} high-intent (fit ≥ 80). Scanned {run.records_scanned} public posts.", "/leads?origin=discovered")
+               f"{high} high-intent (fit ≥ 80). Scanned {run.records_scanned} public posts.",
+               "/leads?origin=discovered")
     elif len(candidates) > quota:
-        notify(db, tenant.id, "quota.leads", "Monthly lead quota reached", "Upgrade your plan to keep discovering.", "/plans")
-    if to_create:
-        queue(db, tenant, "discovery.completed", {"runId": run.id, "leadsCreated": len(to_create),
-                                                  "leads": [lead_out(l) for l in to_create[:50]]})
-    await db.commit()
+        notify(db, tenant.id, "quota.leads", "Monthly lead quota reached",
+               "Upgrade your plan to keep discovering.", "/plans")
+    return False
+
+
+async def execute_run(run_id: str) -> None:
+    """Run a discovery to completion, chunk by chunk.
+
+    Used where a process can be relied on to stay alive for the whole run. On a
+    host where it cannot, the same chunks are driven one per invocation by the
+    background job worker — the work and its outcome are identical either way.
+    """
+    while await advance_run(run_id):
+        pass
