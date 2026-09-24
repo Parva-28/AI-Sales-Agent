@@ -77,7 +77,14 @@ app.add_middleware(
 async def unhandled_exception(request: Request, _exc: Exception):
     # Never leak internals (provider responses, stack traces) to clients.
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=500)
+    # This handler runs outside CORSMiddleware, so without these headers the browser
+    # hides the 500 and the app can only report that the server is unreachable.
+    headers = {}
+    origin = request.headers.get("origin")
+    allowed = settings.cors_origin_list
+    if origin and ("*" in allowed or origin in allowed):
+        headers = {"Access-Control-Allow-Origin": "*" if "*" in allowed else origin, "Vary": "Origin"}
+    return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=500, headers=headers)
 
 
 for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
