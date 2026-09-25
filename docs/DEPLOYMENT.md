@@ -95,7 +95,14 @@ The script also refuses a non-local database unless you pass `--yes`.
 guard a local run could reach production without saying so. Use `--url` to
 point it somewhere else explicitly.
 
-The current head revision is `0016_booking_handoff`.
+The current head revision is `0017_crm_connections`.
+
+Migrate the shared database only together with the build that carries the new
+revision. An API that starts against a database recorded at a revision it does
+not contain refuses to start (`app/db.py`), so migrating ahead of the deploy
+turns the next restart of the running service into a crash loop. That happened
+on 25 Sep 2026: the database reached 0017 while Railway still ran a 0016 build,
+and it answered 502 until the build with 0017 was deployed.
 
 ## 4. Environment variables (Railway service)
 
@@ -111,7 +118,7 @@ file out of the Vercel upload.
 | `DIRECT_DATABASE_URL` | Supabase direct URL (migrations) |
 | `DB_POOLED_CONNECTION` | `true` |
 | `JWT_SECRET` | 48+ random bytes: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. With `DEBUG=false` the API refuses to start on the default |
-| `ENCRYPTION_KEY` | Fernet key for stored tenant credentials. **Carry the existing one over**, or every stored Twilio and HubSpot credential becomes unreadable |
+| `ENCRYPTION_KEY` | Fernet key for stored tenant credentials. **Carry the existing one over**, or every stored Twilio, HubSpot, Zoho CRM and Pipedrive credential becomes unreadable |
 | `PUBLIC_BASE_URL` | `https://khoj-api-production.up.railway.app`. Must match exactly what Twilio calls, or signature checks fail |
 | `FRONTEND_URL` | `https://<vercel domain>`. Stripe's return URLs are built from it |
 | `CORS_ORIGINS` | `https://<vercel domain>,capacitor://localhost,https://localhost`. The last two are the iOS and Android apps |
@@ -231,7 +238,7 @@ With `RUN_SCHEDULER=true` the API process runs these timers:
 | Job | Every | What it does |
 |---|---|---|
 | campaign | 30 s | Places campaign calls, due retries and promised callbacks |
-| delivery | 15 s | Pushes events to the customer webhook and HubSpot |
+| delivery | 15 s | Pushes events to the customer webhook and every connected CRM (HubSpot, Zoho CRM, Pipedrive) |
 | email-outbox | 10 s | Sends queued emails through Resend |
 | jobs | 20 s | Runs call analysis and discovery chunks from `background_jobs` |
 | enrichment | 30 s | Reads company websites for public contacts |
@@ -272,7 +279,7 @@ Run top to bottom after a deploy. Stop at the first failure.
 - [ ] `GET https://khoj-api-production.up.railway.app/api/v1/health` returns
       `"status": "healthy"`, `database.ok: true`,
       `database.dialect: "postgresql"` and `database.schemaRevision:
-      "0016_booking_handoff"`.
+      "0017_crm_connections"`.
 - [ ] In the same response `scheduler_running` is **`true`**. If it is false,
       no call, email or follow-up will ever be sent.
 - [ ] `ai_configured`, `speech_configured` and `telephony_configured` are
