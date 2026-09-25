@@ -427,6 +427,26 @@ class ImportTests(unittest.IsolatedAsyncioTestCase):
                     Lead.tenant_id == self.tenant.id))).scalars())
                 self.assertEqual(names, {"Zoë", "José", "Asha"}, "accented names must survive")
 
+    async def test_a_demo_list_sharing_one_phone_can_be_kept_whole(self):
+        """Ten companies, one phone: the only number a trial Twilio account may call."""
+        body = "Name,Company,Phone,Email\n" + "".join(
+            f"Person {n},Company {n},+919876543210,demo@example.test\n" for n in range(10))
+        mapping = {"Name": "prospect_name", "Company": "company_name", "Phone": "phone", "Email": "email"}
+        self.assertEqual((await self.preview(body)).json()["sharedContactRows"], 9, "offered before the upload")
+
+        plain = (await self.upload(body, mapping)).json()
+        self.assertEqual((plain["created"], plain["duplicates"]), (1, 9), "by default one phone is one person")
+
+        async def upload_shared():
+            return (await self.client.post("/leads/import", data={
+                "defaultCountryCode": "+91", "mapping": json.dumps(mapping), "allowSharedContacts": "true"},
+                files={"file": ("leads.csv", body.encode(), "text/csv")})).json()
+
+        kept = await upload_shared()
+        self.assertEqual(kept["created"], 9, "the other nine companies come in beside the first")
+        again = await upload_shared()
+        self.assertEqual((again["created"], again["duplicates"]), (0, 10), "the same file twice is not doubled")
+
     async def test_every_row_not_added_is_listed_with_its_reason(self):
         await self.upload("Phone\n+919876543210\n", {"Phone": "phone"})
         self.tenant.lead_quota = 3  # one used above, two left

@@ -18,6 +18,7 @@ interface Preview {
   quotaRemaining: number;
   leadQuota: number;
   excelRoundedPhones: number;
+  sharedContactRows: number;
   suggestedMapping: Record<string, string>;
   fields: string[];
 }
@@ -50,12 +51,14 @@ export const ImportLeadsPage: React.FC = () => {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [countryCode, setCountryCode] = useState('+91');
+  const [allowShared, setAllowShared] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const choose = async (f: File) => {
     setFile(f);
+    setAllowShared(false);
     setResult(null);
     setError(null);
     setBusy(true);
@@ -82,6 +85,7 @@ export const ImportLeadsPage: React.FC = () => {
       fd.append('file', file);
       fd.append('mapping', JSON.stringify(mapping));
       fd.append('defaultCountryCode', countryCode);
+      fd.append('allowSharedContacts', String(allowShared));
       setResult(await api.post<ImportResult>('/leads/import', fd));
     } catch (e) {
       setError(errorText(e));
@@ -204,6 +208,22 @@ export const ImportLeadsPage: React.FC = () => {
             <p className="text-sm text-warning">
               {t('{n} phone numbers were cut short by Excel (they look like 9.19877E+11) and cannot be imported. In Excel, format the Phone column as Text, re-enter the numbers and save the file again.', { n: preview.excelRoundedPhones })}
             </p>
+          )}
+          {preview.sharedContactRows > 0 && (
+            <div className="text-sm space-y-2">
+              <p className="text-warning">
+                {t('{n} rows use the same phone or email as an earlier row, so they would be skipped as duplicates.', { n: preview.sharedContactRows })}
+              </p>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" className="accent-accent mt-1" checked={allowShared} onChange={(e) => setAllowShared(e.target.checked)} />
+                <span>
+                  {t('Keep rows that share a phone number, one lead per company')}
+                  <span className="block text-xs text-text-muted">
+                    {t('For a test list where every lead rings the one phone you verified. Campaigns call that number one lead at a time.')}
+                  </span>
+                </span>
+              </label>
+            </div>
           )}
           {preview.quotaRemaining < preview.importableRows && (
             <p className="text-sm text-warning">

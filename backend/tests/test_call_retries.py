@@ -117,6 +117,38 @@ class StandaloneRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(local.hour, 18)
         self.assertLess(local.weekday(), 5)
 
+    async def test_a_phone_several_leads_share_is_rung_one_call_at_a_time(self):
+        """A demo list rings the one verified phone for every lead.
+
+        With three calls allowed at once, the second and third would reach a line
+        already on the first call, come back busy and spend attempts for nothing.
+        """
+        from app.models.db_models import BusinessProfile, Campaign, CampaignLead
+        from app.services.campaign_engine import _process_campaign
+
+        self.db.add(BusinessProfile(tenant_id=self.tenant.id, analyzed_at=utcnow(), validation_status="approved"))
+        campaign = Campaign(tenant_id=self.tenant.id, name="Demo", status="running", max_attempts=3)
+        self.db.add(campaign)
+        shared, other, busy = await self.lead(), await self.lead(), await self.lead()
+        twin = await self.lead()
+        other.phone, busy.phone = "+919876500001", "+919876500002"
+        self.db.add(Call(tenant_id=self.tenant.id, status="in_progress", channel="phone", to_number=busy.phone))
+        await self.db.flush()
+        for lead in (shared, twin, other, busy):
+            self.db.add(CampaignLead(tenant_id=self.tenant.id, campaign_id=campaign.id, lead_id=lead.id))
+        await self.db.flush()
+
+        dialer = AsyncMock()
+        with patch("app.services.campaign_engine.create_and_dial", new=dialer), \
+             patch("app.services.campaign_engine.telephony_status", return_value={"ready": True, "reason": ""}), \
+             patch("app.services.campaign_engine.within_window", return_value=True), \
+             patch("app.services.campaign_engine.check_call_velocity", new=AsyncMock(return_value=True)), \
+             patch.object(settings, "max_concurrent_calls_per_tenant", 10):
+            await _process_campaign(self.db, campaign, utcnow())
+        dialled = [c.args[2].phone for c in dialer.await_args_list]
+        self.assertEqual(sorted(dialled), sorted([shared.phone, other.phone]),
+                         "one call to the shared phone, none to a line already on a call")
+
     async def test_a_callback_without_an_enrolment_is_written_onto_the_call(self):
         """A "Call now" has no enrolment, so the callback has to live on the call itself."""
         lead = await self.lead()

@@ -186,6 +186,18 @@ async def _in_flight(db: AsyncSession, tenant_id: str) -> int:
         Call.tenant_id == tenant_id, Call.status.in_(IN_FLIGHT_CALL_STATUSES), Call.channel == "phone"))).scalar_one()
 
 
+async def _numbers_on_a_call(db: AsyncSession, tenant_id: str) -> set[str]:
+    """Digits of every number this workspace is on a call with right now.
+
+    Several leads can share one phone (a switchboard, or a demo list that all rings
+    the one verified test phone). Dialling it again mid-call only gets a busy
+    signal, which spends one of that lead's attempts for nothing.
+    """
+    return {phone_digits(n) for n in (await db.execute(select(Call.to_number).where(
+        Call.tenant_id == tenant_id, Call.status.in_(IN_FLIGHT_CALL_STATUSES), Call.channel == "phone",
+        Call.to_number.is_not(None)))).scalars()}
+
+
 async def create_and_dial(db: AsyncSession, tenant: Tenant, lead: Lead, campaign: Optional[Campaign],
                           cl: Optional[CampaignLead], language: str) -> Call:
     call = Call(
@@ -245,6 +257,7 @@ async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime)
 
     dnc = {phone_digits(p) for p in (await db.execute(select(DoNotCall.phone).where(DoNotCall.tenant_id == tenant.id))).scalars()}
     capacity = settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id)
+    on_a_call = await _numbers_on_a_call(db, tenant.id)
 
     due = (await db.execute(
         select(CampaignLead, Lead).join(Lead, Lead.id == CampaignLead.lead_id).where(
@@ -267,6 +280,8 @@ async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime)
         # Callbacks the prospect asked for are honoured at the agreed time, even outside the window.
         if cl.status != "callback_scheduled" and not within_window(now, tz, campaign.window_start, campaign.window_end):
             continue
+        if phone_digits(lead.phone) in on_a_call:
+            continue  # stays due; dialled on a later tick, once that call has ended
         if not await check_call_velocity(db, tenant.id):
             campaign.status = "paused"
             notify(db, tenant.id, "campaign.paused", f"Campaign '{campaign.name}' paused",
@@ -275,6 +290,7 @@ async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime)
         try:
             await create_and_dial(db, tenant, lead, campaign, cl, lead.preferred_language or campaign.language)
             capacity -= 1
+            on_a_call.add(phone_digits(lead.phone))
         except TelephonyError as e:
             logger.warning("Dial failed for campaign %s: %s", campaign.id, e)
             campaign.status = "paused"
@@ -332,7 +348,8 @@ async def _place_due_retries(db: AsyncSession, now: datetime) -> None:
             continue
         if not telephony_status(tenant)["ready"] or await remaining_voice_seconds(db, tenant) <= 0:
             continue
-        if settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id) <= 0:
+        if (settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id) <= 0
+                or phone_digits(lead.phone) in await _numbers_on_a_call(db, tenant.id)):
             previous.next_retry_at = now + timedelta(minutes=5)  # busy right now; look again shortly
             continue
         if not await check_call_velocity(db, tenant.id):
@@ -389,7 +406,8 @@ async def _place_due_recovery_callbacks(db: AsyncSession, now: datetime) -> None
         if not telephony_status(tenant)["ready"] or await remaining_voice_seconds(db, tenant) <= 0:
             workflow.callback_at = now + timedelta(minutes=30)  # look again shortly
             continue
-        if settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id) <= 0:
+        if (settings.max_concurrent_calls_per_tenant - await _in_flight(db, tenant.id) <= 0
+                or phone_digits(lead.phone) in await _numbers_on_a_call(db, tenant.id)):
             workflow.callback_at = now + timedelta(minutes=5)
             continue
         if not await check_call_velocity(db, tenant.id):

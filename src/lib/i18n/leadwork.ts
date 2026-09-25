@@ -68,6 +68,21 @@ export const TEXT_LEADWORK: Record<string, Translation> = {
   Duplicates: { hi: 'डुप्लिकेट', gu: 'ડુપ્લિકેટ', es: 'Duplicados' },
   Invalid: { hi: 'अमान्य', gu: 'અમાન્ય', es: 'No válidas' },
   'Rows not added ({n})': { hi: 'नहीं जोड़ी गई पंक्तियाँ ({n})', gu: 'ન ઉમેરાયેલી પંક્તિઓ ({n})', es: 'Filas no añadidas ({n})' },
+  '{n} rows use the same phone or email as an earlier row, so they would be skipped as duplicates.': {
+    hi: '{n} पंक्तियों में किसी पिछली पंक्ति वाला ही फ़ोन या ईमेल है, इसलिए वे डुप्लिकेट मानकर छोड़ दी जाएँगी।',
+    gu: '{n} પંક્તિઓમાં અગાઉની પંક્તિ જેવો જ ફોન કે ઇમેઇલ છે, તેથી તે ડુપ્લિકેટ તરીકે છોડી દેવાશે.',
+    es: '{n} filas usan el mismo teléfono o email que una fila anterior, así que se omitirían como duplicadas.',
+  },
+  'Keep rows that share a phone number, one lead per company': {
+    hi: 'एक ही फ़ोन नंबर वाली पंक्तियाँ रखें, हर कंपनी की एक लीड',
+    gu: 'એક જ ફોન નંબર ધરાવતી પંક્તિઓ રાખો, દરેક કંપનીની એક લીડ',
+    es: 'Conservar filas que comparten teléfono, un lead por empresa',
+  },
+  'For a test list where every lead rings the one phone you verified. Campaigns call that number one lead at a time.': {
+    hi: 'ऐसी टेस्ट सूची के लिए जिसमें हर लीड आपके एक सत्यापित फ़ोन पर बजती है। कैंपेन उस नंबर पर एक-एक लीड करके कॉल करते हैं।',
+    gu: 'એવી ટેસ્ટ યાદી માટે જેમાં દરેક લીડ તમારા એક ચકાસાયેલા ફોન પર વાગે છે. ઝુંબેશ એ નંબર પર એક પછી એક લીડને કૉલ કરે છે.',
+    es: 'Para una lista de prueba en la que cada lead llama al único teléfono que verificaste. Las campañas llaman a ese número de un lead en uno.',
+  },
   'Monthly lead limit reached': { hi: 'मासिक लीड सीमा पूरी हो गई', gu: 'માસિક લીડ મર્યાદા પૂરી થઈ', es: 'Se alcanzó el límite mensual de leads' },
   '{n} phone numbers were cut short by Excel (they look like 9.19877E+11) and cannot be imported. In Excel, format the Phone column as Text, re-enter the numbers and save the file again.': {
     hi: '{n} फ़ोन नंबर Excel ने छोटे कर दिए हैं (वे 9.19877E+11 जैसे दिखते हैं) और इम्पोर्ट नहीं हो सकते। Excel में Phone कॉलम को Text फ़ॉर्मैट करें, नंबर फिर से भरें और फ़ाइल दोबारा सेव करें।',

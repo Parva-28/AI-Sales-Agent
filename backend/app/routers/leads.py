@@ -346,12 +346,24 @@ async def import_preview(file: UploadFile = File(...), current: CurrentUser = De
     # can only fix it in the spreadsheet, so they hear about it before uploading.
     phone_col = next((headers.index(col) for col, field in mapping.items() if field == "phone"), None)
     rounded = sum(1 for r in rows if phone_col is not None and phone_col < len(r) and excel_rounded(r[phone_col]))
+    # Rows repeating an earlier row's phone (or, without one, email). Several means a
+    # list that shares one number on purpose, and the screen offers to keep them all.
+    email_col = next((headers.index(col) for col, field in mapping.items() if field == "email"), None)
+    seen: set[str] = set()
+    shared = 0
+    for r in rows:
+        phone = phone_digits(r[phone_col]) if phone_col is not None and phone_col < len(r) else ""
+        email = r[email_col].lower() if email_col is not None and email_col < len(r) else ""
+        contact = f"p:{phone}" if phone else f"e:{email}" if email else ""
+        if contact:
+            shared += contact in seen
+            seen.add(contact)
     # Imported leads count toward the monthly lead limit, as discovered ones do. Said
     # here, before the upload, so a file larger than what is left is not a surprise.
     return {"headers": headers, "sampleRows": rows[:5], "totalRows": total, "importableRows": len(rows),
             "skippedBeyondLimit": max(0, total - len(rows)), "rowLimit": MAX_IMPORT_ROWS,
             "quotaRemaining": await remaining_lead_quota(db, current.tenant), "leadQuota": current.tenant.lead_quota,
-            "excelRoundedPhones": rounded,
+            "excelRoundedPhones": rounded, "sharedContactRows": shared,
             "suggestedMapping": mapping, "fields": list(IMPORT_FIELDS.keys())}
 
 
@@ -361,6 +373,7 @@ async def import_leads(
     file: UploadFile = File(...),
     mapping: str = Form("{}"),
     defaultCountryCode: str = Form(""),
+    allowSharedContacts: bool = Form(False),
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -375,6 +388,15 @@ async def import_leads(
         raise HTTPException(400, "Map at least a Phone or Email column.")
 
     existing_keys = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == current.tenant_id))).scalars().all())
+    if allowSharedContacts:
+        # Leads already here under a plain contact key are matched by contact and
+        # company too, or a file imported once without this option would bring its
+        # first company in a second time.
+        for dk, company, name in (await db.execute(select(Lead.dedupe_key, Lead.company_name, Lead.prospect_name)
+                                                   .where(Lead.tenant_id == current.tenant_id))).all():
+            who = (company or name or "").strip().lower()
+            if who and "|" not in dk:
+                existing_keys.add(f"{dk}|{who}"[:300])
     quota = await remaining_lead_quota(db, current.tenant)
     created, invalid = 0, []
     # Every row not imported is listed with its reason, so none goes missing unexplained.
@@ -402,8 +424,17 @@ async def import_leads(
             continue
         key = f"phone:{phone_digits(phone)}" if phone else f"email:{email}"
         contact = phone or email
+        if allowSharedContacts:
+            # One phone for several leads: a switchboard, or a demo list that must all
+            # ring the single number a trial telephony account may call. Each company
+            # (or person) is still one lead, so the same file imported twice is not.
+            who = (cell("company_name") or cell("prospect_name")
+                   or f"{cell('first_name')} {cell('last_name')}").strip().lower()
+            if who:
+                key = f"{key}|{who}"[:300]
         if key in row_of_key:
-            duplicate_rows.append({"row": row_no, "reason": f"Same contact as row {row_of_key[key]} ({contact})"})
+            same = "contact and company" if allowSharedContacts else "contact"
+            duplicate_rows.append({"row": row_no, "reason": f"Same {same} as row {row_of_key[key]} ({contact})"})
             continue
         if key in existing_keys:
             duplicate_rows.append({"row": row_no, "reason": f"Already in your leads ({contact})"})
