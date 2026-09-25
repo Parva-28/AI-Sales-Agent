@@ -30,7 +30,7 @@ from typing import Any, Optional
 from app.db import SessionLocal
 from app.models.db_models import Call
 from app.services.languages import get_language
-from app.services.voice_agent import AgentContext, agent_turn, build_context
+from app.services.voice_agent import AgentContext, agent_turn, call_context
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ async def _context_for(call_id: str):
         async with SessionLocal() as db:
             call = await db.get(Call, call_id)
             if call:
-                return await build_context(db, call), call.language
+                return await call_context(db, call), call.language
         await asyncio.sleep(_ROW_WAIT_SECONDS)
     logger.info("Call %s never appeared; opening line not prepared", call_id)
     return None, None

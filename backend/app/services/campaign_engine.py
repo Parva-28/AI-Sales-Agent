@@ -216,7 +216,7 @@ async def create_and_dial(db: AsyncSession, tenant: Tenant, lead: Lead, campaign
     # Where it cannot, preparing would spend a model call and a synthesis on a
     # result nobody can read; the agent simply generates the line live instead,
     # which is the existing fallback.
-    if settings.run_scheduler:
+    if settings.prepares_call_openings:
         _spawn(call_opening.prepare(call.id))
     return call
 

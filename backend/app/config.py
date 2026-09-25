@@ -4,7 +4,7 @@ Configuration module — loads environment variables for the AI Sales Agent back
 
 import base64
 import hashlib
-from typing import List
+from typing import List, Optional
 
 from pydantic_settings import BaseSettings
 
@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     # there; the job bodies and their database leases are identical either way.
     run_scheduler: bool = True
     run_migrations_on_startup: bool = True
+    # Write and voice a call's first line while the phone rings (services/call_opening.py).
+    # It needs the process that dialled to still be alive when the call is answered, so it
+    # follows RUN_SCHEDULER unless set: a local server that leaves the scheduler to another
+    # instance is still long-lived and should set this true.
+    prepare_call_openings: Optional[bool] = None
     # Shared secret for the cron endpoints. Empty means they are switched off,
     # which is the right default for a host whose scheduler runs in-process.
     cron_secret: str = ""
@@ -203,6 +208,10 @@ class Settings(BaseSettings):
     @property
     def platform_call_allowlist_digits(self) -> set[str]:
         return {"".join(ch for ch in n if ch.isdigit()) for n in self.platform_call_allowlist.split(",") if n.strip()}
+
+    @property
+    def prepares_call_openings(self) -> bool:
+        return self.run_scheduler if self.prepare_call_openings is None else self.prepare_call_openings
 
     @property
     def twilio_configured(self) -> bool:

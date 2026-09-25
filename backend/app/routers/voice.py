@@ -20,7 +20,7 @@ from app.models.db_models import Call, Campaign, Lead, utcnow
 from app.services.call_analysis import analyze_call, apply_agent_intent
 from app.services.gemini_service import gemini_service
 from app.services.languages import LANGUAGES, get_language
-from app.services.voice_agent import MAX_TURNS, agent_turn, build_context
+from app.services.voice_agent import MAX_TURNS, agent_turn, call_context
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ async def start_session(body: SessionStart, current: CurrentUser = Depends(get_c
                 channel="web", status="in_progress", language=body.language, started_at=utcnow())
     db.add(call)
     await db.flush()
-    ctx = await build_context(db, call)
+    ctx = await call_context(db, call)
     turn = await agent_turn(ctx, [], "opening")
     _append(call, "agent", turn["reply"])
     await db.commit()
@@ -107,7 +107,7 @@ async def session_turn(
         raise HTTPException(400, "Say or type something first.")
 
     _append(call, "prospect", prospect_text)
-    ctx = await build_context(db, call)
+    ctx = await call_context(db, call)
     turn = await agent_turn(ctx, call.transcript, "wrap_up" if call.turn_count >= MAX_TURNS else "reply")
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None)
     ended = turn["intent"] != "continue"

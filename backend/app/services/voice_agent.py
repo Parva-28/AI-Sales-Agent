@@ -6,7 +6,8 @@ test calls. Grounded in the tenant's business profile, FAQs and campaign.
 import logging
 import asyncio
 import re
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -68,6 +69,38 @@ def call_is_recorded(call: Call) -> bool:
     from app.services.telephony import trial_limited
 
     return call.channel == "phone" and not trial_limited()
+
+
+# Reading a call's context takes six database round trips, measured at 1.6-2.8 s
+# against the Tokyo database on 25 Sep 2026: most of a turn's 4 s budget, leaving
+# the model too little time to answer. So a call's context is read once (while the
+# phone rings, when the opening is prepared) and reused for each of its turns. What
+# can change mid-call is worked out again every turn from the call itself: whether a
+# booking link may still be offered (not once it was offered, declined or sent) and
+# whether the call is recorded.
+_CONTEXT_TTL_SECONDS = 1800
+_CONTEXT_MAX_ENTRIES = 200
+_contexts: dict[str, tuple[float, "AgentContext"]] = {}
+
+
+async def call_context(db: AsyncSession, call: Call) -> AgentContext:
+    """build_context for a live call (phone or browser), read once per call and then reused."""
+    from app.services import booking  # imports the dialler, which imports this module
+
+    now = time.monotonic()
+    entry = _contexts.get(call.id)
+    if entry and entry[0] > now:
+        ctx = entry[1]
+        link_handled = any(t.get("kind") in booking.MARKERS for t in call.transcript or [])
+        return replace(ctx, can_text_link=ctx.can_text_link and not link_handled,
+                       recorded=call_is_recorded(call))
+    ctx = await build_context(db, call)
+    for key in [k for k, (expires, _) in _contexts.items() if expires <= now]:
+        _contexts.pop(key, None)
+    while len(_contexts) >= _CONTEXT_MAX_ENTRIES:
+        _contexts.pop(next(iter(_contexts)))
+    _contexts[call.id] = (now + _CONTEXT_TTL_SECONDS, ctx)
+    return ctx
 
 
 async def build_context(db: AsyncSession, call: Call) -> AgentContext:

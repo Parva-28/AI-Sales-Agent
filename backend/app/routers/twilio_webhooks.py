@@ -28,7 +28,7 @@ from app.services.languages import get_language
 from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
 from app.services.call_analysis import planned_retry_at
-from app.services.voice_agent import (MAX_TURNS, agent_turn, build_context, compose_voicemail,
+from app.services.voice_agent import (MAX_TURNS, agent_turn, call_context, compose_voicemail,
                                       sounds_like_voicemail)
 from app.services.voice_service import voice_service
 
@@ -213,7 +213,7 @@ async def _respond_with_turn(db: AsyncSession, call: Call, mode: str,
     """Ask the model for the next line. `started` is when the webhook began, so the time
     already spent loading the call counts against the model's deadline."""
     started = started if started is not None else time.monotonic()
-    ctx = await build_context(db, call)
+    ctx = await call_context(db, call)
     turn = await agent_turn(ctx, call.transcript or [], mode, deadline=_model_deadline(started))
     # A request for a person becomes the booking-link offer when one can be sent.
     turn = await booking.intercept_turn(db, call, turn)
@@ -228,7 +228,7 @@ async def _leave_voicemail(db: AsyncSession, call: Call, started: Optional[float
     could not. It is recorded as context, never as something the prospect said, so
     the call still counts as unanswered and is tried again later.
     """
-    ctx = await build_context(db, call)
+    ctx = await call_context(db, call)
     # The voicemail names the time of the next automatic attempt, so the prospect
     # knows a real call is coming rather than a vague "we'll try again".
     retry_at = await planned_retry_at(db, call)

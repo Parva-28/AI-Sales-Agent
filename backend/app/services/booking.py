@@ -320,9 +320,9 @@ async def intercept_turn(db: AsyncSession, call: Call, turn: dict[str, Any]) -> 
 
 
 async def _model_turn(db: AsyncSession, call: Call, mode: str, deadline: Optional[float]) -> dict[str, Any]:
-    from app.services.voice_agent import agent_turn, build_context
+    from app.services.voice_agent import agent_turn, call_context
 
-    ctx = await build_context(db, call)
+    ctx = await call_context(db, call)
     return await agent_turn(ctx, call.transcript or [], mode, deadline=deadline)
 
 
