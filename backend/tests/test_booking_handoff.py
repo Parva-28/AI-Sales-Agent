@@ -74,6 +74,14 @@ class ConsentReadingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(booking.consent_decision(text), expected)
 
+    def test_frontend_url_is_read_the_way_dashboards_store_it(self):
+        for raw in ('"https://app.example.test"', " https://app.example.test/ ",
+                    "http://localhost:5173,https://app.example.test", "https://app.example.test,http://localhost:5173"):
+            with self.subTest(raw=raw), patch.object(settings, "frontend_url", raw):
+                self.assertEqual(booking.frontend_base(), "https://app.example.test")
+        with patch.object(settings, "frontend_url", "http://localhost:5173"), patch.object(settings, "debug", False):
+            self.assertFalse(booking._public_frontend(), "a link to localhost cannot open on a phone")
+
     def test_stop_replies_and_numbers(self):
         for text in ("STOP", "stop please", "Unsubscribe", "opt out"):
             self.assertTrue(booking.is_stop(text))

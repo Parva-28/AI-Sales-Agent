@@ -104,8 +104,21 @@ def config_for(tenant: Tenant) -> BookingConfig:
     )
 
 
+def frontend_base() -> str:
+    """FRONTEND_URL as one public origin for links a prospect opens on a phone.
+
+    Tolerates what a hosting dashboard tends to add or keep: surrounding quotes or
+    spaces, a trailing slash, or a comma-separated list like CORS_ORIGINS — the
+    first public HTTPS entry wins.
+    """
+    raw = settings.frontend_url or ""
+    parts = [p.strip().strip("'\"").strip().rstrip("/") for p in raw.split(",")]
+    public = [p for p in parts if p.startswith("https://") and "localhost" not in p]
+    return public[0] if public else (parts[0] if parts else "")
+
+
 def _public_frontend() -> bool:
-    url = settings.frontend_url or ""
+    url = frontend_base()
     return settings.debug or (url.startswith("https://") and "localhost" not in url)
 
 
@@ -144,7 +157,7 @@ def new_token() -> str:
 
 
 def booking_url(invite: BookingInvite) -> str:
-    return f"{settings.frontend_url.rstrip('/')}/b/{invite.token}"
+    return f"{frontend_base()}/b/{invite.token}"
 
 
 _GSM_NAME = re.compile(r"^[A-Za-z][A-Za-z.'-]{0,19}$")
