@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -59,6 +60,17 @@ def _addr(value: Any) -> str:
     return text.strip().lower()
 
 
+def _refusal_reason(response: httpx.Response) -> str:
+    """Resend's own explanation for a refused send, without any address in it:
+    the workspace sees this, and the test-sender refusal names the account owner."""
+    try:
+        reason = str(response.json().get("message") or "")
+    except ValueError:
+        reason = response.text
+    reason = re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "[address]", reason).strip()
+    return reason[:200] or f"HTTP {response.status_code}"
+
+
 class ResendProvider:
     name = "resend"
 
@@ -103,7 +115,9 @@ class ResendProvider:
             raise EmailError(f"Could not reach the email provider ({type(exc).__name__})") from exc
 
         if response.status_code in (401, 403):
-            raise EmailError("The email provider rejected the API key", retryable=False)
+            # 403 also covers a sender whose domain is not verified, and the test
+            # sender writing to anyone but the account owner, so pass the reason on.
+            raise EmailError(f"The email provider refused the send: {_refusal_reason(response)}", retryable=False)
         if response.status_code == 422:
             raise EmailError(f"The provider rejected the message: {response.text[:200]}", retryable=False)
         if response.status_code == 429:

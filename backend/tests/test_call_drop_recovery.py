@@ -20,7 +20,7 @@ from app.models.db_models import (Call, Campaign, CampaignLead, DoNotCall, Email
                                   Tenant, utcnow)
 from app.services import email_outbox, inbound_email, recovery, recovery_runner, reply_classifier
 from app.services.campaign_engine import handle_status
-from app.services.email import InboundEmail, SendResult, is_auto_response, strip_quoted_reply
+from app.services.email import EmailError, InboundEmail, SendResult, is_auto_response, strip_quoted_reply
 
 UTC = timezone.utc
 
@@ -588,6 +588,31 @@ class RecoveryApiTests(RecoveryDatabaseTests):
             self.assertEqual(again.status_code, 400)
         types = [m.message_type for m in await self.emails()]
         self.assertEqual(types, ["recovery_initial"])
+
+    async def test_send_now_retries_a_first_email_the_provider_refused(self):
+        lead = await self.drop_lead()
+        call = await self.dropped_call(lead)
+        await handle_status(self.db, call, "completed", 4, None)
+        await self.db.commit()
+        workflow = (await self.workflows())[0]
+        with patch("app.services.recovery_email.gemini_service.generate_object",
+                   new=AsyncMock(side_effect=Exception("offline"))):
+            await self.client.post(f"/recovery/workflows/{workflow.id}/send-followup")
+        with patch("app.services.email_outbox.get_provider") as provider:
+            provider.return_value.configured.return_value = True
+            provider.return_value.send = AsyncMock(side_effect=EmailError("refused"))
+            await email_outbox.tick()
+        message = (await self.emails())[0]
+        await self.db.refresh(message)
+        self.assertEqual((message.delivery_status, message.attempts), ("queued", 1))
+        self.assertGreater(message.next_attempt_at, utcnow())
+
+        retried = await self.client.post(f"/recovery/workflows/{workflow.id}/send-followup")
+        self.assertEqual(retried.status_code, 200)
+        await self.send_queued()
+        await self.db.refresh(message)
+        self.assertEqual(message.delivery_status, "sent")
+        self.assertEqual(len(await self.emails()), 1)
 
     async def test_cancelling_hands_the_lead_back(self):
         lead, workflow = await self.start_sequence()

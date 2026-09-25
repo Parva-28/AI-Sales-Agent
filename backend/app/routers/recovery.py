@@ -188,9 +188,18 @@ async def send_followup_now(workflow_id: str, current: CurrentUser = Depends(get
     if workflow.status == "pending_email" and not workflow.initial_email_sent_at:
         # Nothing has reached the prospect yet, so a follow-up would refer to an
         # email they never got: send the first one instead.
-        queued = (await db.execute(select(EmailMessage.id).where(
+        queued = (await db.execute(select(EmailMessage).where(
             EmailMessage.workflow_id == workflow.id,
-            EmailMessage.message_type == "recovery_initial"))).first()
+            EmailMessage.message_type == "recovery_initial"))).scalars().first()
+        if queued and queued.delivery_status == "queued" and queued.attempts:
+            # A send already failed and is waiting out its backoff: try it again now,
+            # through the outbox, so it still leaves at most once.
+            queued.next_attempt_at = utcnow()
+            audit(db, "recovery.initial_retried", tenant_id=current.tenant_id, actor_user_id=current.user.id,
+                  actor_email=current.user.email, target_type="lead", target_id=lead.id,
+                  detail={"workflowId": workflow.id, "messageId": queued.id})
+            await db.commit()
+            return _workflow_out(workflow)
         if queued:
             raise HTTPException(400, "The first email is already on its way")
         await recovery_runner.send_initial(db, workflow, lead, campaign, config)
