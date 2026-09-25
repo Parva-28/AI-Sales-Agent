@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.activity import audit, notify, usage_this_month
+from app.core.activity import audit, notify, usage_by_kind_this_month
 from app.core.entitlements import discovery_interval_hours, trial_expired
 from app.core.security import CurrentUser, client_ip, get_current_user, require_owner
 from app.core.serializers import tenant_out
@@ -70,16 +70,18 @@ async def plans():
 @router.get("/subscription")
 async def subscription(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     t = current.tenant
+    used = await usage_by_kind_this_month(
+        db, t.id, ("lead_created", "voice_seconds", "ai_request", "discovery_run", "api_request"))
     return {
         "tenant": tenant_out(t),
         "plan": {"id": t.plan, **PLANS.get(t.plan, PLANS["trial"]), "discoveryIntervalHours": discovery_interval_hours(t.plan)},
         "trialExpired": trial_expired(t),
         "usage": {
-            "leads": int(await usage_this_month(db, t.id, "lead_created")),
-            "voiceMinutes": round(await usage_this_month(db, t.id, "voice_seconds") / 60, 1),
-            "aiRequests": int(await usage_this_month(db, t.id, "ai_request")),
-            "discoveryRuns": int(await usage_this_month(db, t.id, "discovery_run")),
-            "apiRequests": int(await usage_this_month(db, t.id, "api_request")),
+            "leads": int(used["lead_created"]),
+            "voiceMinutes": round(used["voice_seconds"] / 60, 1),
+            "aiRequests": int(used["ai_request"]),
+            "discoveryRuns": int(used["discovery_run"]),
+            "apiRequests": int(used["api_request"]),
         },
         "paymentProvider": payment_provider(),
     }
@@ -93,10 +95,11 @@ async def usage_estimate(current: CurrentUser = Depends(get_current_user), db: A
     """
     t = current.tenant
     plan = PLANS.get(t.plan, PLANS["trial"])
+    month = await usage_by_kind_this_month(db, t.id, ("voice_seconds", "lead_created", "api_request"))
     used = {
-        "voiceMinutes": round(await usage_this_month(db, t.id, "voice_seconds") / 60, 1),
-        "contacts": int(await usage_this_month(db, t.id, "lead_created")),
-        "apiCalls": int(await usage_this_month(db, t.id, "api_request")),
+        "voiceMinutes": round(month["voice_seconds"] / 60, 1),
+        "contacts": int(month["lead_created"]),
+        "apiCalls": int(month["api_request"]),
     }
     included = {"voiceMinutes": plan["voiceMinutes"], "contacts": plan["leads"],
                 "apiCalls": API_ALLOWANCE.get(t.plan, API_ALLOWANCE["trial"])}

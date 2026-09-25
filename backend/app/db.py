@@ -4,11 +4,12 @@ PostgreSQL (production) — the dialect comes from DATABASE_URL.
 """
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, inspect, text
+from sqlalchemy import Connection, event, exc, inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -50,8 +51,10 @@ def _engine_kwargs() -> dict[str, Any]:
         return {"connect_args": {"check_same_thread": False}}
 
     kwargs: dict[str, Any] = {
-        # A connection the server dropped is still found and replaced before use.
-        "pool_pre_ping": True,
+        # No ping before every checkout: to a distant database it is a whole extra
+        # round trip on every request. A connection idle long enough to have been
+        # cut is replaced on checkout instead (_replace_idle, below).
+        "pool_pre_ping": False,
         "pool_size": max(1, settings.db_pool_size),
         "max_overflow": max(0, settings.db_max_overflow),
         # Opening a connection to a distant database costs about three seconds,
@@ -74,6 +77,28 @@ def _engine_kwargs() -> dict[str, Any]:
 
 
 engine = create_async_engine(DATABASE_URL, echo=False, **_engine_kwargs())
+
+# The load balancer in front of a hosted Postgres (AWS: 350 s) silently drops a TCP
+# connection left idle, and the next query on it fails. Rather than ping before every
+# checkout, which costs a round trip on every request, a connection that sat unused
+# longer than this is swapped for a fresh one when it is next taken out.
+IDLE_REPLACE_SECONDS = 240
+
+
+def _replace_idle(_dbapi_conn: Any, record: Any, _proxy: Any) -> None:
+    idle_since = record.info.pop("idle_since", None)
+    if idle_since is not None and time.monotonic() - idle_since > IDLE_REPLACE_SECONDS:
+        # The pool discards this connection and hands out a new one.
+        raise exc.DisconnectionError("connection idle past the load balancer's timeout")
+
+
+def _mark_idle(_dbapi_conn: Any, record: Any) -> None:
+    record.info["idle_since"] = time.monotonic()
+
+
+if not IS_SQLITE:
+    event.listen(engine.sync_engine, "checkout", _replace_idle)
+    event.listen(engine.sync_engine, "checkin", _mark_idle)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 

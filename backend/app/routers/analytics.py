@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.activity import usage_this_month
+from app.core.activity import usage_by_kind_this_month
 from app.core.security import CurrentUser, get_current_user
 from app.core.serializers import lead_out
 from app.db import get_db
@@ -84,8 +84,8 @@ async def overview(days: int = Query(30, ge=1, le=365), current: CurrentUser = D
     campaigns = (await db.execute(select(Campaign.status, func.count(Campaign.id)).where(Campaign.tenant_id == tid)
                                   .group_by(Campaign.status))).all()
 
-    voice_used = await usage_this_month(db, tid, "voice_seconds")
-    leads_used = await usage_this_month(db, tid, "lead_created")
+    month = await usage_by_kind_this_month(db, tid, ("voice_seconds", "lead_created"))
+    voice_used, leads_used = month["voice_seconds"], month["lead_created"]
     return {
         "periodDays": days,
         "kpis": {

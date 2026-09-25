@@ -189,14 +189,21 @@ async def get_current_user(
 
     # A token naming no session could not be revoked, so it is not accepted.
     # Tokens issued before sessions existed land here and ask for a fresh sign-in.
-    session = await db.get(AuthSession, payload["sid"]) if payload.get("sid") else None
+    # The session, its user and their workspace in one round trip: this runs before
+    # every authenticated request, and each separate query to a distant database
+    # costs a third of a second (measured 26 Sep 2026: 3 queries, 1.1 s).
+    row = (await db.execute(
+        select(AuthSession, User, Tenant)
+        .outerjoin(User, User.id == AuthSession.user_id)
+        .outerjoin(Tenant, Tenant.id == User.tenant_id)
+        .where(AuthSession.id == payload["sid"])
+    )).first() if payload.get("sid") else None
+    session, user, tenant = row if row else (None, None, None)
     if session is None or session.user_id != payload.get("sub") or not session_live(session):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, SESSION_ENDED)
 
-    user = await db.get(User, payload.get("sub"))
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or disabled")
-    tenant = await db.get(Tenant, user.tenant_id)
     if not tenant:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Workspace not found")
     if tenant.status == "suspended" and user.role != "platform_admin":

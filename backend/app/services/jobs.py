@@ -40,6 +40,25 @@ from app.models.db_models import BackgroundJob, utcnow
 
 logger = logging.getLogger(__name__)
 
+# Tasks started by run_soon, kept so the event loop does not drop them half-way.
+_running: set[asyncio.Task] = set()
+
+
+def run_soon() -> None:
+    """Work through due jobs now, in this process, instead of at the next tick.
+
+    Only where this process stays alive to finish (settings.runs_work_in_process).
+    It claims jobs under the same lease as the worker, so it cannot run one twice.
+    Call it after the commit that queued the job.
+    """
+    from app.config import settings
+
+    if not settings.runs_work_in_process:
+        return
+    task = asyncio.create_task(tick())
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+
 # Waits after the 1st, 2nd, … failed attempt. Deferred work is not urgent to the
 # second, and a provider or model that is briefly down should not burn attempts.
 BACKOFF_SECONDS = (30, 120, 600, 1800, 7200)

@@ -341,6 +341,10 @@ async def status(request: Request, call_id: Optional[str] = None, db: AsyncSessi
         await jobs.enqueue(db, "call_analysis", key=call.id,
                            payload={"callId": call.id}, tenant_id=call.tenant_id)
     await db.commit()
+    if call.ended_at:
+        # The analysis was queued above or by handle_status; start it now rather
+        # than at the next worker tick, so the call page fills in within seconds.
+        jobs.run_soon()
     return Response(status_code=204)
 
 
