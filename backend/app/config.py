@@ -134,7 +134,8 @@ class Settings(BaseSettings):
     # Per-campaign settings override every default below.
     recovery_enabled: bool = True
     recovery_disconnect_seconds: int = 12
-    recovery_initial_delay_minutes: int = 2
+    # 0 sends the first email on the next recovery tick, within a minute of the hang-up.
+    recovery_initial_delay_minutes: int = 0
     recovery_followup_hours: int = 24
     recovery_max_followups: int = 3
     recovery_reply_confidence: float = 0.75

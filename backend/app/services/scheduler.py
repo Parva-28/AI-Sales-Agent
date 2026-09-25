@@ -145,9 +145,9 @@ async def jobs_tick() -> None:
 
 async def recovery_tick() -> None:
     # Sends recovery follow-ups and closes sequences that ran out of attempts.
-    # It runs every minute so the first email lands close to its short initial
-    # delay, and it must never run twice at once: two instances advancing one
-    # workflow would email the prospect twice.
+    # It runs every 15 seconds so the first email reaches someone who just hung
+    # up within a minute, and it must never run twice at once: two instances
+    # advancing one workflow would email the prospect twice.
     await locked("recovery_tick", 600, recovery_runner.tick)
 
 
@@ -171,8 +171,8 @@ def start() -> None:
     scheduler.add_job(enrichment_tick, "interval", seconds=30, id="enrichment_tick", max_instances=1, coalesce=True)
     scheduler.add_job(session_cleanup, "interval", hours=24, id="session_cleanup", max_instances=1, coalesce=True)
     scheduler.add_job(delivery_tick, "interval", seconds=15, id="delivery_tick", max_instances=1, coalesce=True)
-    scheduler.add_job(email_outbox_tick, "interval", seconds=20, id="email_outbox_tick", max_instances=1, coalesce=True)
-    scheduler.add_job(recovery_tick, "interval", minutes=1, id="recovery_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(email_outbox_tick, "interval", seconds=10, id="email_outbox_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(recovery_tick, "interval", seconds=15, id="recovery_tick", max_instances=1, coalesce=True)
     scheduler.add_job(jobs_tick, "interval", seconds=20, id="jobs_tick", max_instances=1, coalesce=True)
     scheduler.add_job(sms_outbox_tick, "interval", seconds=10, id="sms_outbox_tick", max_instances=1, coalesce=True)
     scheduler.add_job(booking_tick, "interval", seconds=30, id="booking_tick", max_instances=1, coalesce=True)
