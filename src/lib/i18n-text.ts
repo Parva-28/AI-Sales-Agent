@@ -6,6 +6,13 @@
 import { TEXT_ADMIN } from './i18n/admin';
 import { TEXT_CALLING } from './i18n/calling';
 import { TEXT_INTEGRATIONS } from './i18n/integrations';
+import { TEXT_CAMPAIGNS } from './i18n/campaigns';
+import { TEXT_SETUP } from './i18n/setup';
+import { TEXT_DISCOVER } from './i18n/discover';
+import { TEXT_LEADWORK } from './i18n/leadwork';
+import { TEXT_TALENT } from './i18n/talent';
+import { TEXT_CALLFLOW } from './i18n/callflow';
+import { TEXT_WORKSPACE } from './i18n/workspace';
 import { TEXT_LEADS } from './i18n/leads';
 import { TEXT_ONBOARDING } from './i18n/onboarding';
 
@@ -117,4 +124,5 @@ const CORE: Record<string, Translation> = {
   'Already have an account?': { hi: 'पहले से खाता है?', gu: 'પહેલેથી ખાતું છે?', es: '¿Ya tienes una cuenta?' },
 };
 
-export const TEXT: Record<string, Translation> = { ...CORE, ...TEXT_ONBOARDING, ...TEXT_LEADS, ...TEXT_CALLING, ...TEXT_ADMIN, ...TEXT_INTEGRATIONS };
+export const TEXT: Record<string, Translation> = { ...CORE, ...TEXT_ONBOARDING, ...TEXT_LEADS, ...TEXT_CALLING, ...TEXT_ADMIN, ...TEXT_INTEGRATIONS,
+  ...TEXT_CAMPAIGNS, ...TEXT_SETUP, ...TEXT_DISCOVER, ...TEXT_LEADWORK, ...TEXT_TALENT, ...TEXT_CALLFLOW, ...TEXT_WORKSPACE };
