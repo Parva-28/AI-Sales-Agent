@@ -11,6 +11,7 @@ changes nothing, because link-preview bots read it too; an open is counted only
 by a separate request the page makes once it has loaded in a browser.
 """
 
+import asyncio
 import logging
 from typing import Optional
 from uuid import uuid4
@@ -178,6 +179,47 @@ async def gateway(current: CurrentUser = Depends(get_current_user)):
 
 
 # ───────────────────────────── Status and controls ─────────────────────────────
+
+
+@router.get("/meetings")
+async def meetings(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Meetings prospects booked through the texted link, as Calendly confirmed them."""
+    rows = (await db.execute(select(BookingInvite, Lead).join(Lead, Lead.id == BookingInvite.lead_id).where(
+        BookingInvite.tenant_id == current.tenant_id, BookingInvite.status == "booked")
+        .order_by(BookingInvite.meeting_start_at.desc()).limit(50))).all()
+
+    async def live(invite: BookingInvite) -> dict:
+        if not invite.calendly_event_uri or not settings.calendly_configured:
+            return {}
+        try:
+            return await calendly.meeting_details(invite.calendly_event_uri, invite.calendly_invitee_uri)
+        except (CalendlyError, ValueError) as exc:
+            logger.info("Calendly details unavailable for invite %s: %s", invite.id, exc)
+            return {}
+
+    # Calendly is asked about the most recent twenty; older ones show what was stored.
+    details = await asyncio.gather(*(live(invite) for invite, _ in rows[:20]))
+    items = []
+    for n, (invite, lead) in enumerate(rows):
+        d = details[n] if n < len(details) else {}
+        cancelled = "canceled" in (d.get("status"), d.get("inviteeStatus"))
+        items.append({
+            "inviteId": invite.id,
+            "leadId": lead.id,
+            "leadName": lead.prospect_name or lead.company_name or "Prospect",
+            "companyName": lead.company_name,
+            "phone": lead.phone,
+            "title": d.get("name") or "Meeting",
+            "startAt": d.get("startAt") or iso(invite.meeting_start_at),
+            "endAt": d.get("endAt"),
+            "joinUrl": d.get("joinUrl"),
+            "inviteeEmail": d.get("inviteeEmail"),
+            "status": "cancelled" if cancelled else "scheduled",
+            "detailsAvailable": bool(d),
+            "sourceCallId": invite.source_call_id,
+            "bookedAt": iso(invite.booked_at),
+        })
+    return {"items": items}
 
 
 @router.get("/leads/{lead_id}")

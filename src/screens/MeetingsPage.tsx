@@ -1,13 +1,120 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Video, X } from 'lucide-react';
+import { CalendarCheck, Check, Video, X } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
 import { EmptyState, ErrorBanner, FullPageSpinner, PageHeader, StatusBadge } from '../components/ui/Common';
 import { api, errorText } from '../lib/api';
 import { usePersona } from '../lib/persona';
-import type { Meeting } from '../lib/types';
+import type { Meeting, SalesMeeting } from '../lib/types';
 import { fmtDateTime } from '../lib/format';
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Meetings prospects booked through the link the AI texted them. Time, meeting
+ * link and cancellations are read from Calendly, which owns the calendar.
+ */
+const SalesMeetings: React.FC = () => {
+  const [items, setItems] = useState<SalesMeeting[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get<{ items: SalesMeeting[] }>('/bookings/meetings')
+      .then((r) => setItems(r.items))
+      .catch((e) => {
+        setItems([]);
+        setError(errorText(e));
+      });
+  }, []);
+
+  const now = Date.now();
+  const isUpcoming = (m: SalesMeeting) =>
+    m.status === 'scheduled' && !!m.startAt && new Date(m.endAt || m.startAt).getTime() >= now;
+  const upcoming = (items || []).filter(isUpcoming).sort((a, b) => (a.startAt || '').localeCompare(b.startAt || ''));
+  const earlier = (items || []).filter((m) => !isUpcoming(m));
+
+  const row = (m: SalesMeeting) => {
+    const live = isUpcoming(m);
+    return (
+      <li key={m.inviteId} className="py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium break-words">
+            {m.leadName}
+            {m.companyName && m.companyName !== m.leadName ? (
+              <span className="text-text-muted font-normal"> · {m.companyName}</span>
+            ) : null}
+          </p>
+          <p className="text-xs text-text-muted">
+            {m.startAt ? fmtDateTime(m.startAt) : 'Time not known'}
+            {m.endAt ? ` – ${clock(m.endAt)}` : ''} · {m.title}
+          </p>
+          {!m.detailsAvailable && (
+            <p className="text-xs text-text-muted">The meeting link is in Calendly's confirmation email.</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Badge variant={m.status === 'cancelled' ? 'muted' : live ? 'success' : 'muted'} size="sm">
+            {m.status === 'cancelled' ? 'Cancelled in Calendly' : live ? 'Upcoming' : 'Done'}
+          </Badge>
+          {live && m.joinUrl && (
+            <a href={m.joinUrl} target="_blank" rel="noreferrer">
+              <Button size="sm" variant="secondary" leftIcon={<Video className="w-3.5 h-3.5" />}>
+                Join
+              </Button>
+            </a>
+          )}
+          <Link to={`/leads/${m.leadId}`} className="text-xs text-accent hover:underline">
+            Lead
+          </Link>
+          <Link to={`/calls/${m.sourceCallId}`} className="text-xs text-accent hover:underline">
+            Call
+          </Link>
+        </div>
+      </li>
+    );
+  };
+
+  return (
+    <Card className="space-y-2">
+      <div>
+        <h2 className="text-sm font-semibold flex items-center gap-1.5">
+          <CalendarCheck className="w-4 h-4 text-success" /> Sales meetings
+        </h2>
+        <p className="text-xs text-text-secondary">
+          Booked by prospects through the link the AI texted them. Times, meeting links and cancellations come from
+          Calendly.
+        </p>
+      </div>
+      <ErrorBanner message={error} />
+      {!items ? (
+        <p className="text-sm text-text-muted py-3">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="text-sm text-text-muted py-3">
+          No bookings yet. When a prospect asks for a person on a call and books through the texted link, the meeting
+          appears here.
+        </p>
+      ) : (
+        <>
+          <h3 className="term-label text-text-secondary pt-2">Upcoming</h3>
+          {upcoming.length === 0 ? (
+            <p className="text-sm text-text-muted py-2">Nothing upcoming.</p>
+          ) : (
+            <ul className="divide-y divide-border-hairline">{upcoming.map(row)}</ul>
+          )}
+          {earlier.length > 0 && (
+            <>
+              <h3 className="term-label text-text-secondary pt-2">Past and cancelled</h3>
+              <ul className="divide-y divide-border-hairline">{earlier.map(row)}</ul>
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  );
+};
 
 export const MeetingsPage: React.FC = () => {
   const { individual } = usePersona();
@@ -92,10 +199,13 @@ export const MeetingsPage: React.FC = () => {
         subtitle={
           individual
             ? 'Interviews and intro calls companies proposed after talking to your agent.'
-            : 'Intro calls with people your team spoke to through their agent.'
+            : 'Sales meetings prospects booked through the AI, and intro calls with people your team spoke to through their agent.'
         }
       />
       <ErrorBanner message={error} />
+
+      {!individual && <SalesMeetings />}
+      {!individual && <h2 className="text-sm font-semibold pt-2">Talent meetings</h2>}
 
       {meetings.length === 0 ? (
         <EmptyState

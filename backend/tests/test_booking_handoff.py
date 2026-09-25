@@ -948,6 +948,43 @@ class BookingHandoffTests(unittest.IsolatedAsyncioTestCase):
         mine = (await self.client.get(f"/bookings/calls/{invite.source_call_id}")).json()["items"]
         self.assertEqual([i["id"] for i in mine], [invite.id])
 
+    async def test_booked_meetings_are_listed_with_calendlys_details(self):
+        invite = await self.consented_invite()
+        event, invitee, start, _, fake = self.fake_calendly(invite)
+        with fake:
+            confirmed = await self.client.post(f"/public/booking/{invite.token}/scheduled",
+                                               json={"eventUri": event, "inviteeUri": invitee})
+        self.assertEqual(confirmed.status_code, 200)
+
+        calendly.clear_cache()
+        details = {"name": "30 Minute Meeting", "status": "active", "inviteeStatus": "active",
+                   "startAt": iso(start), "endAt": iso(start + timedelta(minutes=30)),
+                   "joinUrl": "https://meet.google.com/abc-defg-hij", "inviteeEmail": "rahul@acme.example"}
+        with patch.object(calendly, "meeting_details", new=AsyncMock(return_value=details)):
+            items = (await self.client.get("/bookings/meetings")).json()["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual((items[0]["leadName"], items[0]["joinUrl"], items[0]["status"]),
+                         ("Rahul Sharma", "https://meet.google.com/abc-defg-hij", "scheduled"))
+
+        with patch.object(calendly, "meeting_details", new=AsyncMock(return_value={**details, "status": "canceled"})):
+            self.assertEqual((await self.client.get("/bookings/meetings")).json()["items"][0]["status"], "cancelled")
+
+        with patch.object(calendly, "meeting_details", new=AsyncMock(side_effect=CalendlyError("down"))):
+            shown = (await self.client.get("/bookings/meetings")).json()["items"][0]
+        self.assertFalse(shown["detailsAvailable"])
+        self.assertTrue(shown["startAt"].startswith(start.date().isoformat()), "the stored time is still shown")
+
+        other = Tenant(name="Other")
+        self.db.add(other)
+        await self.db.flush()
+        intruder = User(tenant_id=other.id, name="X", email="x@example.invalid", password_hash="unused", role="owner")
+        self.db.add(intruder)
+        await self.db.commit()
+        tokens = await start_session(self.db, intruder)
+        await self.db.commit()
+        theirs = await self.client.get("/bookings/meetings", headers={"Authorization": f"Bearer {tokens['token']}"})
+        self.assertEqual(theirs.json()["items"], [], "another workspace sees none of these")
+
     # ── settings ────────────────────────────────────────────────────────────
 
     async def test_settings_are_validated_against_the_connected_calendly(self):

@@ -200,6 +200,34 @@ async def event_type_uri(scheduling_url: str) -> str:
     return await _cached(f"event_type:{wanted}", load)
 
 
+async def meeting_details(event_uri: str, invitee_uri: Optional[str]) -> dict[str, Any]:
+    """What the Meetings page shows for a booked meeting, read live from Calendly.
+
+    The meeting link and end time are Calendly's, so they are read rather than
+    copied: a rescheduled or cancelled meeting then shows as such. Cached briefly.
+    Raises ValueError for a malformed URI and CalendlyError when Calendly cannot answer.
+    """
+    event_uuid(event_uri)
+    if invitee_uri:
+        invitee_uuids(invitee_uri)
+
+    async def load():
+        event = (await _get(event_uri)).get("resource") or {}
+        invitee = ((await _get(invitee_uri)).get("resource") or {}) if invitee_uri else {}
+        location = event.get("location") or {}
+        where = str(location.get("location") or "")
+        return {
+            "name": event.get("name") or "",
+            "status": event.get("status") or "",
+            "inviteeStatus": invitee.get("status") or "",
+            "startAt": event.get("start_time"),
+            "endAt": event.get("end_time"),
+            "joinUrl": location.get("join_url") or (where if where.startswith("https://") else None),
+            "inviteeEmail": invitee.get("email"),
+        }
+    return await _cached(f"meeting:{event_uri}", load)
+
+
 def match(invite, invitee: dict[str, Any], event: dict[str, Any], expected_type_uri: str,
           lead_email: Optional[str], *, allow_secondary: bool = True) -> Optional[Booking]:
     """Whether this Calendly booking belongs to this invite. Pure: no I/O."""

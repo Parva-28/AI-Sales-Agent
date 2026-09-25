@@ -842,3 +842,23 @@ export interface PublicBooking {
   meetingStartAt: string | null;
   expiresAt: string;
 }
+
+/** GET /bookings/meetings — a meeting a prospect booked through the texted link. */
+export interface SalesMeeting {
+  inviteId: string;
+  leadId: string;
+  leadName: string;
+  companyName: string | null;
+  phone: string | null;
+  title: string;
+  startAt: string | null;
+  endAt: string | null;
+  joinUrl: string | null;
+  inviteeEmail: string | null;
+  /** cancelled = cancelled or moved in Calendly */
+  status: 'scheduled' | 'cancelled';
+  /** false when Calendly could not be asked; the stored time is shown */
+  detailsAvailable: boolean;
+  sourceCallId: string;
+  bookedAt: string | null;
+}
