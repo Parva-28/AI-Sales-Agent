@@ -20,7 +20,7 @@ import { LanguageSelect } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { OPPORTUNITY_LABELS } from '../../lib/persona';
-import type { Call, IntelEvidence, Lead } from '../../lib/types';
+import type { Call, CrmCard, IntegrationStatus, IntelEvidence, Lead } from '../../lib/types';
 import { fmtDate, fmtDateTime, fmtDuration, hostname, titleCase } from '../../lib/format';
 
 const STATUSES = ['new', 'reviewed', 'in_campaign', 'contacted', 'callback', 'interested', 'not_interested', 'handed_off', 'do_not_call'];
@@ -90,11 +90,11 @@ export const LeadDetailPage: React.FC = () => {
   const [dialOpen, setDialOpen] = useState(false);
   const [dialLang, setDialLang] = useState('en');
   const [notice, setNotice] = useState<string | null>(null);
-  const [hubspot, setHubspot] = useState(false);
+  const [crms, setCrms] = useState<CrmCard[]>([]);
   const [enrichmentRefresh, setEnrichmentRefresh] = useState(0);
 
   useEffect(() => {
-    api.get<{ hubspotConnected: boolean }>('/integrations').then((s) => setHubspot(s.hubspotConnected)).catch(() => undefined);
+    api.get<IntegrationStatus>('/integrations').then((s) => setCrms(s.crms.filter((c) => c.connected))).catch(() => undefined);
   }, []);
 
   const load = () =>
@@ -221,20 +221,21 @@ export const LeadDetailPage: React.FC = () => {
               Test call in browser
             </Button>
           </Link>
-          {hubspot && (
+          {crms.map((crm) => (
             <Button
+              key={crm.id}
               variant="outline"
               leftIcon={<Send className="w-4 h-4" />}
-              isLoading={busy === 'hubspot'}
-              onClick={() => act('hubspot', async () => {
-                await api.post(`/integrations/hubspot/push/${leadId}`);
-                setNotice('Sent to HubSpot with a note: the latest AI call summary, or the original post if there is no call yet.');
+              isLoading={busy === `crm-${crm.id}`}
+              onClick={() => act(`crm-${crm.id}`, async () => {
+                await api.post(`/integrations/crm/${crm.id}/push/${leadId}`);
+                setNotice(`Sent to ${crm.name} with a note: the latest AI call summary, or the original post if there is no call yet.`);
                 setTimeout(() => setNotice(null), 4000);
               })}
             >
-              Send to HubSpot
+              Send to {crm.name}
             </Button>
-          )}
+          ))}
           {tenant?.callingEnabled && (
             <>
               <Button variant="outline" leftIcon={<PhoneCall className="w-4 h-4" />} onClick={() => setCampaignOpen(true)}>

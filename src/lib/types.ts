@@ -862,3 +862,29 @@ export interface SalesMeeting {
   sourceCallId: string;
   bookedAt: string | null;
 }
+
+/** A CRM a workspace can connect in Settings → CRM & integrations. */
+export type CrmProvider = 'hubspot' | 'zoho' | 'pipedrive';
+
+export interface CrmCard {
+  id: CrmProvider;
+  name: string;
+  connected: boolean;
+  /** The organisation or company the credentials belong to. */
+  account: string | null;
+  connectedAt: string | null;
+  lastSyncAt: string | null;
+  lastError: string;
+}
+
+/** GET /integrations */
+export interface IntegrationStatus {
+  webhookUrl: string | null;
+  hubspotConnected: boolean;
+  crms: CrmCard[];
+  zoho: { regions: { id: string; label: string }[]; scopes: string };
+  apiKeyPrefix: string | null;
+  events: string[];
+  secret?: string | null;
+  apiKey?: string;
+}

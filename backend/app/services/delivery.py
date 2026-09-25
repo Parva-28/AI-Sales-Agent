@@ -14,7 +14,7 @@ deliveries succeed without rebuilding them.
 import asyncio
 import logging
 from datetime import timedelta
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import httpx
 from sqlalchemy import or_, select, update
@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import decrypt_secret
 from app.db import SessionLocal
 from app.models.db_models import Delivery, Tenant, utcnow
+from app.services import crm
 from app.services.integrations import HubSpotError, call_note, deliver_webhook, hubspot_push
 
 logger = logging.getLogger(__name__)
@@ -36,8 +37,13 @@ BATCH_SIZE = 10
 
 
 def queue(db: AsyncSession, tenant: Tenant, event: str, data: dict[str, Any],
-          lead: Optional[dict] = None, call: Optional[dict] = None) -> list[Delivery]:
-    """Record the deliveries this event needs. The caller's commit makes them real."""
+          lead: Optional[dict] = None, call: Optional[dict] = None, crms: Sequence[str] = ()) -> list[Delivery]:
+    """Record the deliveries this event needs. The caller's commit makes them real.
+
+    `crms` names the connected CRMs other than HubSpot (crm.stored_connected), which
+    the caller looks up: each gets its own row, so one CRM being down never holds up
+    or repeats another.
+    """
     rows: list[Delivery] = []
     if tenant.webhook_url and tenant.webhook_secret_enc:
         rows.append(Delivery(tenant_id=tenant.id, target="webhook", event=event,
@@ -45,12 +51,17 @@ def queue(db: AsyncSession, tenant: Tenant, event: str, data: dict[str, Any],
     if event == "prospect.interested" and tenant.hubspot_token_enc and lead and call:
         rows.append(Delivery(tenant_id=tenant.id, target="hubspot", event=event,
                              payload={"lead": lead, "call": call}, endpoint="HubSpot"))
+    if event == "prospect.interested" and lead and call:
+        for provider in crms:
+            if provider in crm.STORED:
+                rows.append(Delivery(tenant_id=tenant.id, target=provider, event=event,
+                                     payload={"lead": lead, "call": call}, endpoint=crm.PROVIDERS[provider]))
     for row in rows:
         db.add(row)
     return rows
 
 
-async def _attempt(tenant: Tenant, delivery: Delivery) -> tuple[bool, str]:
+async def _attempt(db: AsyncSession, tenant: Tenant, delivery: Delivery) -> tuple[bool, str]:
     """Try once. Returns whether it landed and a short reason to show the workspace."""
     if delivery.target == "webhook":
         if not tenant.webhook_url or not tenant.webhook_secret_enc:
@@ -69,6 +80,13 @@ async def _attempt(tenant: Tenant, delivery: Delivery) -> tuple[bool, str]:
             return False, str(exc)[:300]
         except httpx.HTTPError as exc:
             return False, type(exc).__name__
+    if delivery.target in crm.STORED:
+        lead, call = delivery.payload.get("lead") or {}, delivery.payload.get("call") or {}
+        try:
+            record_id = await crm.push(db, tenant, delivery.target, lead, call_note(lead, call))
+            return True, f"Lead {record_id} and note saved"
+        except crm.CrmError as exc:
+            return False, str(exc)[:300]
     return False, f"Unknown delivery target '{delivery.target}'"
 
 
@@ -85,7 +103,7 @@ async def process(delivery_id: str) -> None:
             return
         delivery.attempts += 1
         try:
-            landed, detail = await _attempt(tenant, delivery)
+            landed, detail = await _attempt(db, tenant, delivery)
         except Exception as exc:  # A bug here must not lose the row or stop the worker.
             logger.exception("Delivery %s raised", delivery_id)
             landed, detail = False, f"Unexpected error: {type(exc).__name__}"

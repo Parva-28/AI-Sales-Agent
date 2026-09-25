@@ -5,6 +5,7 @@
  */
 import { TEXT_ADMIN } from './i18n/admin';
 import { TEXT_CALLING } from './i18n/calling';
+import { TEXT_INTEGRATIONS } from './i18n/integrations';
 import { TEXT_LEADS } from './i18n/leads';
 import { TEXT_ONBOARDING } from './i18n/onboarding';
 
@@ -116,4 +117,4 @@ const CORE: Record<string, Translation> = {
   'Already have an account?': { hi: 'पहले से खाता है?', gu: 'પહેલેથી ખાતું છે?', es: '¿Ya tienes una cuenta?' },
 };
 
-export const TEXT: Record<string, Translation> = { ...CORE, ...TEXT_ONBOARDING, ...TEXT_LEADS, ...TEXT_CALLING, ...TEXT_ADMIN };
+export const TEXT: Record<string, Translation> = { ...CORE, ...TEXT_ONBOARDING, ...TEXT_LEADS, ...TEXT_CALLING, ...TEXT_ADMIN, ...TEXT_INTEGRATIONS };

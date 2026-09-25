@@ -1,12 +1,14 @@
 """
-Integrations router — webhooks, HubSpot CRM (import contacts / push prospects),
-workspace API keys, and the public leads API used by CRMs and Zapier.
+Integrations router — webhooks, CRMs (HubSpot, Zoho CRM and Pipedrive: connect,
+import contacts, push prospects), workspace API keys, and the public leads API
+used by other CRMs and Zapier.
 """
 
 import hashlib
 import secrets
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import func, select
@@ -19,9 +21,9 @@ from app.core.security import CurrentUser, client_ip, decrypt_secret, encrypt_se
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
 from app.models.db_models import Call, Delivery, Lead, Tenant, utcnow
-from app.services.integrations import (
-    HubSpotError, call_note, deliver_webhook, hubspot_list_contacts, hubspot_push, hubspot_verify, lead_note,
-)
+from app.services import crm
+from app.services.crm import CrmError
+from app.services.integrations import HubSpotError, call_note, deliver_webhook, hubspot_verify, lead_note
 from app.services.phones import normalize_phone, phone_digits
 from app.services.timezones import resolve_timezone
 from app.services.web_fetch import FetchError, _assert_public_host
@@ -30,18 +32,20 @@ router = APIRouter(prefix="/integrations", tags=["Integrations"])
 public_router = APIRouter(prefix="/public", tags=["Public API"])
 
 
-def _status(t: Tenant) -> dict:
+async def _status(db: AsyncSession, t: Tenant) -> dict:
     return {
         "webhookUrl": t.webhook_url,
         "hubspotConnected": bool(t.hubspot_token_enc),
+        "crms": await crm.status(db, t),
+        "zoho": {"regions": crm.zoho_regions(), "scopes": crm.ZOHO_SCOPES},
         "apiKeyPrefix": t.api_key_prefix,
         "events": ["prospect.interested", "call.analyzed", "discovery.completed"],
     }
 
 
 @router.get("")
-async def status(current: CurrentUser = Depends(get_current_user)):
-    return _status(current.tenant)
+async def status(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _status(db, current.tenant)
 
 
 # ───────────────────────────── Webhooks ─────────────────────────────
@@ -57,7 +61,7 @@ async def set_webhook(body: WebhookIn, request: Request, current: CurrentUser = 
     if not body.url:
         t.webhook_url, t.webhook_secret_enc = None, None
         await db.commit()
-        return {**_status(t), "secret": None}
+        return {**await _status(db, t), "secret": None}
     if not body.url.startswith("https://"):
         raise HTTPException(400, "Webhook URL must use https://")
     try:
@@ -70,7 +74,7 @@ async def set_webhook(body: WebhookIn, request: Request, current: CurrentUser = 
           detail={"url": body.url}, ip=client_ip(request))
     await db.commit()
     # The signing secret is shown once; verify deliveries with HMAC-SHA256 of the raw body.
-    return {**_status(t), "secret": secret}
+    return {**await _status(db, t), "secret": secret}
 
 
 @router.post("/webhook/test")
@@ -100,35 +104,124 @@ async def connect_hubspot(body: HubSpotIn, request: Request, current: CurrentUse
     audit(db, "integration.hubspot_connected", tenant_id=current.tenant_id, actor_user_id=current.id,
           actor_email=current.user.email, ip=client_ip(request))
     await db.commit()
-    return _status(current.tenant)
+    return await _status(db, current.tenant)
 
 
 @router.delete("/hubspot")
 async def disconnect_hubspot(current: CurrentUser = Depends(require_owner), db: AsyncSession = Depends(get_db)):
     current.tenant.hubspot_token_enc = None
     await db.commit()
-    return _status(current.tenant)
-
-
-def _token(t: Tenant) -> str:
-    if not t.hubspot_token_enc:
-        raise HTTPException(400, "Connect HubSpot first.")
-    return decrypt_secret(t.hubspot_token_enc)
+    return await _status(db, current.tenant)
 
 
 @router.post("/hubspot/import")
 async def import_hubspot(request: Request, defaultCountryCode: str = "", current: CurrentUser = Depends(get_current_user),
                          db: AsyncSession = Depends(get_db)):
+    return await _import(db, current, "hubspot", defaultCountryCode, request)
+
+
+@router.post("/hubspot/push/{lead_id}")
+async def push_lead(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return {"hubspotContactId": (await _push(db, current, "hubspot", lead_id))["externalId"]}
+
+
+# ───────────────────────────── Zoho CRM and Pipedrive ─────────────────────────────
+#
+# The same four actions as HubSpot. Connecting checks the credentials against the
+# CRM itself before anything is stored, so a card that says "connected" is one
+# that has already answered.
+
+SOURCE_NAMES = {"hubspot": "HubSpot CRM", "zoho": "Zoho CRM", "pipedrive": "Pipedrive CRM"}
+
+
+class ZohoIn(BaseModel):
+    region: str = "in"
+    clientId: str
+    clientSecret: str
+    code: str
+
+
+class PipedriveIn(BaseModel):
+    companyDomain: str
+    apiToken: str
+
+
+def _known(provider: str) -> None:
+    if provider not in crm.PROVIDERS:
+        raise HTTPException(404, "Unknown CRM")
+
+
+@router.put("/crm/zoho")
+async def connect_zoho(body: ZohoIn, request: Request, current: CurrentUser = Depends(require_owner),
+                       db: AsyncSession = Depends(get_db)):
     try:
-        contacts = await hubspot_list_contacts(_token(current.tenant))
-    except HubSpotError as e:
+        conn = await crm.connect_zoho(db, current.tenant, body.region, body.clientId, body.clientSecret, body.code)
+    except CrmError as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError:
+        raise HTTPException(502, "Zoho did not answer. Try again in a moment.")
+    audit(db, "integration.zoho_connected", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, detail={"account": conn.account_label, "region": body.region},
+          ip=client_ip(request))
+    await db.commit()
+    return await _status(db, current.tenant)
+
+
+@router.put("/crm/pipedrive")
+async def connect_pipedrive(body: PipedriveIn, request: Request, current: CurrentUser = Depends(require_owner),
+                            db: AsyncSession = Depends(get_db)):
+    try:
+        conn = await crm.connect_pipedrive(db, current.tenant, body.companyDomain, body.apiToken)
+    except CrmError as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError:
+        raise HTTPException(502, "Pipedrive did not answer. Try again in a moment.")
+    audit(db, "integration.pipedrive_connected", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, detail={"account": conn.account_label}, ip=client_ip(request))
+    await db.commit()
+    return await _status(db, current.tenant)
+
+
+@router.delete("/crm/{provider}")
+async def disconnect_crm(provider: str, request: Request, current: CurrentUser = Depends(require_owner),
+                         db: AsyncSession = Depends(get_db)):
+    _known(provider)
+    await crm.disconnect(db, current.tenant, provider)
+    audit(db, f"integration.{provider}_disconnected", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, ip=client_ip(request))
+    await db.commit()
+    return await _status(db, current.tenant)
+
+
+@router.post("/crm/{provider}/import")
+async def import_crm(provider: str, request: Request, defaultCountryCode: str = "",
+                     current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _import(db, current, provider, defaultCountryCode, request)
+
+
+@router.post("/crm/{provider}/push/{lead_id}")
+async def push_crm(provider: str, lead_id: str, current: CurrentUser = Depends(get_current_user),
+                   db: AsyncSession = Depends(get_db)):
+    return await _push(db, current, provider, lead_id)
+
+
+async def _import(db: AsyncSession, current: CurrentUser, provider: str, default_country_code: str,
+                  request: Request) -> dict:
+    """Bring a CRM's contacts in as leads: deduplicated by phone or email, within the lead quota."""
+    _known(provider)
+    try:
+        contacts = await crm.list_contacts(db, current.tenant, provider)
+    except crm.NotConnected as e:
+        raise HTTPException(400, str(e))
+    except CrmError as e:
+        await db.commit()  # keeps the connection's last error for the Settings card
         raise HTTPException(502, str(e))
     existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == current.tenant_id))).scalars().all())
     quota = await remaining_lead_quota(db, current.tenant)
     created = duplicates = skipped = 0
     for c in contacts:
-        phone = normalize_phone(c.get("phone") or c.get("mobilephone"), defaultCountryCode)
-        email = (c.get("email") or "").lower() or None
+        phone = normalize_phone(c["phone"], default_country_code)
+        email = (c["email"] or "").lower() or None
         if not phone and not email:
             skipped += 1
             continue
@@ -139,26 +232,27 @@ async def import_hubspot(request: Request, defaultCountryCode: str = "", current
         if created >= quota:
             break
         existing.add(key)
-        name = " ".join(x for x in (c.get("firstname"), c.get("lastname")) if x) or None
+        name = " ".join(x for x in (c["first_name"], c["last_name"]) if x) or None
         db.add(Lead(
-            tenant_id=current.tenant_id, origin="crm", dedupe_key=key, prospect_name=name, title=c.get("jobtitle"),
-            company_name=c.get("company"), company_website=c.get("website"), email=email, phone=phone,
-            location=c.get("city"), country=c.get("country"),
-            timezone=resolve_timezone(None, c.get("country"), c.get("city"), phone),
-            source_platform="HubSpot CRM", source_url=f"hubspot:contact/{c.get('hs_id')}",
-            field_sources={"crm": "hubspot"}, data_confidence="high",
+            tenant_id=current.tenant_id, origin="crm", dedupe_key=key, prospect_name=name, title=c["title"],
+            company_name=c["company"], company_website=c["website"], email=email, phone=phone,
+            location=c["city"], country=c["country"],
+            timezone=resolve_timezone(None, c["country"], c["city"], phone),
+            source_platform=SOURCE_NAMES[provider], source_url=c["ref"],
+            field_sources={"crm": provider}, data_confidence="high",
         ))
         created += 1
     if created:
         record_usage(db, current.tenant_id, "lead_created", created)
-    audit(db, "integration.hubspot_import", tenant_id=current.tenant_id, actor_user_id=current.id,
+    audit(db, f"integration.{provider}_import", tenant_id=current.tenant_id, actor_user_id=current.id,
           actor_email=current.user.email, detail={"created": created, "duplicates": duplicates}, ip=client_ip(request))
     await db.commit()
     return {"fetched": len(contacts), "created": created, "duplicates": duplicates, "skipped": skipped}
 
 
-@router.post("/hubspot/push/{lead_id}")
-async def push_lead(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def _push(db: AsyncSession, current: CurrentUser, provider: str, lead_id: str) -> dict:
+    """Send one lead to a CRM with a note: its latest AI call summary, or the original post."""
+    _known(provider)
     lead = await db.get(Lead, lead_id)
     if not lead or lead.tenant_id != current.tenant_id:
         raise HTTPException(404, "Lead not found")
@@ -167,10 +261,16 @@ async def push_lead(lead_id: str, current: CurrentUser = Depends(get_current_use
     lead_d = lead_out(lead)
     note = call_note(lead_d, call_out(call)) if call else lead_note(lead_d)
     try:
-        contact_id = await hubspot_push(_token(current.tenant), lead_d, note)
-    except HubSpotError as e:
+        external_id = await crm.push(db, current.tenant, provider, lead_d, note)
+    except crm.NotConnected as e:
+        raise HTTPException(400, str(e))
+    except CrmError as e:
+        await db.commit()
         raise HTTPException(502, str(e))
-    return {"hubspotContactId": contact_id}
+    audit(db, f"integration.{provider}_push", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="lead", target_id=lead.id, detail={"externalId": external_id})
+    await db.commit()
+    return {"provider": provider, "externalId": external_id}
 
 
 # ───────────────────────────── API keys ─────────────────────────────
@@ -243,7 +343,7 @@ async def rotate_api_key(request: Request, current: CurrentUser = Depends(requir
     audit(db, "integration.api_key_rotated", tenant_id=current.tenant_id, actor_user_id=current.id,
           actor_email=current.user.email, ip=client_ip(request))
     await db.commit()
-    return {**_status(current.tenant), "apiKey": key}  # shown once
+    return {**await _status(db, current.tenant), "apiKey": key}  # shown once
 
 
 async def api_key_tenant(x_api_key: Optional[str] = Header(None, alias="X-API-Key"), db: AsyncSession = Depends(get_db)) -> Tenant:

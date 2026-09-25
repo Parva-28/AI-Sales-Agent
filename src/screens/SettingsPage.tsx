@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Input, Label } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, Tabs } from '../components/ui/Common';
 import { ActiveSessions } from '../components/shared/ActiveSessions';
+import { CrmConnections } from '../components/shared/CrmConnections';
 import { DeliveryHistory } from '../components/shared/DeliveryHistory';
 import { SchedulingSettings } from '../components/shared/SchedulingSettings';
 import { ProfileEditor, toDraft, type ProfileDraft } from '../components/shared/ProfileEditor';
@@ -15,7 +16,7 @@ import { LanguageSelect } from '../components/shared/LanguageSelect';
 import { API_BASE_URL, api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
-import type { BusinessProfile, TelephonyStatus, Tenant, User } from '../lib/types';
+import type { BusinessProfile, IntegrationStatus, TelephonyStatus, Tenant, User } from '../lib/types';
 import { fmtDate } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 
@@ -469,20 +470,10 @@ const DeleteAccountCard: React.FC = () => {
   );
 };
 
-interface IntegrationStatus {
-  webhookUrl: string | null;
-  hubspotConnected: boolean;
-  apiKeyPrefix: string | null;
-  events: string[];
-  secret?: string | null;
-  apiKey?: string;
-}
-
 const IntegrationsTab: React.FC = () => {
   const { t } = useI18n();
   const [s, setS] = useState<IntegrationStatus | null>(null);
   const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
   const [reveal, setReveal] = useState<{ label: string; value: string } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -512,7 +503,7 @@ const IntegrationsTab: React.FC = () => {
   const base = API_BASE_URL;
 
   return (
-    <div className="space-y-5 max-w-3xl">
+    <div className="space-y-5 max-w-5xl">
       <ErrorBanner message={error} />
       {msg && <InfoBanner tone="success">{msg}</InfoBanner>}
       {reveal && (
@@ -521,44 +512,7 @@ const IntegrationsTab: React.FC = () => {
         </InfoBanner>
       )}
 
-      <Card className="space-y-3">
-        <h3 className="text-sm font-semibold">HubSpot CRM</h3>
-        <p className="text-xs text-text-secondary">
-          {t(
-            'Import your HubSpot contacts as leads, and interested prospects are pushed back automatically with the AI call summary as a note. Use a private-app token with CRM contacts read/write scopes.'
-          )}
-        </p>
-        {s.hubspotConnected ? (
-          <div className="flex flex-wrap gap-2">
-            <Button isLoading={busy === 'import'} onClick={() => run('import', async () => {
-              const r = await api.post<{ fetched: number; created: number; duplicates: number }>('/integrations/hubspot/import');
-              setMsg(
-                t('Imported {created} of {fetched} HubSpot contacts ({duplicates} already here).', {
-                  created: r.created,
-                  fetched: r.fetched,
-                  duplicates: r.duplicates
-                })
-              );
-            })}>
-              {t('Import contacts')}
-            </Button>
-            <Button variant="ghost" onClick={() => run('disc', async () => setS(await api.del<IntegrationStatus>('/integrations/hubspot')))}>
-              {t('Disconnect')}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex gap-2">
-            <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="pat-…" />
-            <Button isLoading={busy === 'hs'} disabled={!token} onClick={() => run('hs', async () => {
-              setS(await api.put<IntegrationStatus>('/integrations/hubspot', { token }));
-              setToken('');
-              setMsg(t('HubSpot connected.'));
-            })}>
-              {t('Connect')}
-            </Button>
-          </div>
-        )}
-      </Card>
+      <CrmConnections status={s} onStatus={setS} run={run} busy={busy} onMessage={setMsg} />
 
       <Card className="space-y-3">
         <h3 className="text-sm font-semibold">{t('Outbound webhooks')}</h3>

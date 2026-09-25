@@ -581,7 +581,7 @@ class Delivery(Base):
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("dlv"))
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
-    target: Mapped[str] = mapped_column(String(20))  # webhook | hubspot
+    target: Mapped[str] = mapped_column(String(20))  # webhook | hubspot | zoho | pipedrive
     event: Mapped[str] = mapped_column(String(50))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # pending | delivered | failed (failed = every attempt used up)
@@ -925,6 +925,34 @@ class SmsMessage(Base):
     sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     delivered_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class CrmConnection(Base):
+    """A workspace's connection to a CRM other than HubSpot: Zoho CRM or Pipedrive.
+
+    Each CRM authenticates differently, so the credentials are one encrypted JSON
+    blob. Zoho also issues an access token that lasts an hour and limits how often
+    one may be minted, so the current one is kept here and reused until it expires.
+    """
+
+    __tablename__ = "crm_connections"
+    __table_args__ = (UniqueConstraint("tenant_id", "provider", name="uq_crm_connection_provider"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("crm"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20))  # zoho | pipedrive
+    credentials_enc: Mapped[str] = mapped_column(Text)
+    # Where requests go: Zoho's api_domain for the account's data centre, or the
+    # Pipedrive company's own domain. Never a secret.
+    api_base: Mapped[str] = mapped_column(String(200), default="")
+    # The organisation or company the credentials belong to, shown in Settings.
+    account_label: Mapped[str] = mapped_column(String(200), default="")
+    access_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    access_expires_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
