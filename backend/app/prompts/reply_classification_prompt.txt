@@ -46,6 +46,7 @@ human would reasonably read the message a different way.
 Return only this JSON object:
 {{
   "intent": "...",
+  "confidence": 0.0,
   "sentiment": "positive" | "neutral" | "negative",
   "interested": true | false,
   "callback_requested": true | false,

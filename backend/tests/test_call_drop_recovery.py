@@ -134,6 +134,25 @@ class CallbackTimeTests(unittest.TestCase):
         # 09:00 IST on the day the reply arrived at 19:30 IST is gone.
         self.assertIsNone(self.resolve("today at 9am"))
 
+    def test_a_relative_time_counts_from_the_reply(self):
+        self.assertEqual(self.resolve("in 30 minutes"), self.received + timedelta(minutes=30))
+        self.assertEqual(self.resolve("after 2 hours"), self.received + timedelta(hours=2))
+        self.assertEqual(self.resolve("in an hour"), self.received + timedelta(hours=1))
+        self.assertEqual(self.resolve("in half an hour"), self.received + timedelta(minutes=30))
+
+    def test_noon_today_is_twelve_not_midnight(self):
+        morning = datetime(2026, 9, 25, 5, 57, tzinfo=UTC)  # 11:27 IST
+        self.assertEqual(reply_classifier.resolve_callback("12:00 PM Today", received_at=morning, tz="Asia/Kolkata"),
+                         datetime(2026, 9, 25, 6, 30, tzinfo=UTC))
+
+
+class ClassificationPromptTests(unittest.TestCase):
+    def test_the_prompt_asks_for_the_confidence_the_workflow_gates_on(self):
+        # Without it in the JSON shape the model leaves it out, every reply scores
+        # 0 and goes to a person instead of booking the callback it asked for.
+        prompt = reply_classifier.gemini_service.load_prompt("reply_classification_prompt.txt")
+        self.assertIn('"confidence"', prompt)
+
 
 class RecoveryDatabaseTests(fixtures.DatabaseTests):
     """Detection, eligibility and the sequence, against a real database."""
