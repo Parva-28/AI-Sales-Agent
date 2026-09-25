@@ -309,6 +309,17 @@ export interface TranscriptLine {
   at: string;
   kind?: string;
   objection?: boolean | null;
+  /** The language an agent line was spoken in. */
+  lang?: string;
+}
+
+/** The prospect changed the call's language; `turn` is the transcript index of what they said. */
+export interface LanguageEvent {
+  from: string;
+  to: string;
+  reason: 'explicit' | 'detected';
+  turn: number;
+  at: string;
 }
 
 export interface Call {
@@ -321,7 +332,12 @@ export interface Call {
   fromNumber: string | null;
   status: string;
   answeredBy: string | null;
+  /** The language the agent is speaking now (or when the call ended). */
   language: string;
+  /** The language the call was started in; the agent follows the prospect from there. */
+  initialLanguage: string;
+  languageReason: 'initial' | 'explicit' | 'detected';
+  languageEvents: LanguageEvent[];
   startedAt: string | null;
   endedAt: string | null;
   durationSeconds: number;
@@ -368,6 +384,9 @@ export interface Language {
   code: string;
   name: string;
   naturalVoice: boolean;
+  /** On a phone call: 'automatic' switches when asked or when heard; 'on_request' only when asked,
+   *  and the request itself must be understood by a recognizer that hears this language alone. */
+  phoneSwitching: 'automatic' | 'on_request';
 }
 
 export interface AnalyticsOverview {

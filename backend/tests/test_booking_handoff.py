@@ -62,15 +62,21 @@ def iso(moment) -> str:
 class ConsentReadingTests(unittest.TestCase):
     def test_a_clear_yes(self):
         for text in ("Yes please", "Yeah, sure.", "OK", "Okay, send it", "Go ahead", "Haan bhej do", "जी हाँ",
-                     "Ya, no problem", "Yes, why not", "Sure, why not?", "Yes, is it free?"):
+                     "Ya, no problem", "Yes, why not", "Sure, why not?"):
             with self.subTest(text=text):
                 self.assertEqual(booking.consent_decision(text), "yes")
 
     def test_anything_else_sends_nothing(self):
+        # A yes that comes with a question is still deciding ("Yes, is it free?"): the
+        # question is answered and the offer asked again, rather than texting at once.
         for text, expected in (("No thanks", "no"), ("Don't text me", "no"), ("Not now", "no"),
                                ("Yes, but email it to me instead", "no"), ("Send it to my other number", "no"),
                                ("नहीं", "no"), ("What is this about?", "unclear"), ("Send what?", "unclear"),
-                               ("Is that ok?", "unclear"), ("Hmm", "unclear"), ("", "unclear")):
+                               ("Is that ok?", "unclear"), ("Hmm", "unclear"), ("", "unclear"),
+                               ("Yes, is it free?", "unclear"), ("Okay, first tell me about the product", "unclear"),
+                               ("Okay, let me think", "unclear"), ("Haan, pehle price batao", "unclear"),
+                               ("Okay, English mein bolo", "unclear"), ("Sure, later", "unclear"),
+                               ("Okay what is the price", "unclear")):
             with self.subTest(text=text):
                 self.assertEqual(booking.consent_decision(text), expected)
 

@@ -8,10 +8,10 @@ import { Input, Label, Select } from '../../components/ui/Field';
 import { ErrorBanner, InfoBanner, PageHeader, StatusBadge } from '../../components/ui/Common';
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { CallWaveform } from '../../components/ui/CallWaveform';
-import { LanguageSelect, useLanguages } from '../../components/shared/LanguageSelect';
+import { LanguageSelect, useLanguageName, useLanguages } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { AudioLevelMeter } from '../../lib/audioLevel';
-import type { Call, Lead, Paginated } from '../../lib/types';
+import type { Call, LanguageEvent, Lead, Paginated } from '../../lib/types';
 
 interface TurnResponse {
   reply: string;
@@ -19,6 +19,11 @@ interface TurnResponse {
   intent: string;
   ended: boolean;
   prospectText?: string;
+  /** The language this reply is written in, and so must be spoken in. */
+  language?: string;
+  /** The language the agent is now listening and speaking in. */
+  activeLanguage?: string;
+  languageChange?: LanguageEvent | null;
 }
 
 const BCP47: Record<string, string> = {
@@ -46,10 +51,15 @@ export const TestCallPage: React.FC = () => {
   const languages = useLanguages();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [leadId, setLeadId] = useState(params.get('leadId') || '');
+  const languageName = useLanguageName();
   const [language, setLanguage] = useState('en');
+  // Where the call started is `language`; the prospect can move it from there.
+  const [activeLanguage, setActiveLanguage] = useState('en');
   const [serverStt, setServerStt] = useState(false);
   const [callId, setCallId] = useState<string | null>(null);
-  const [lines, setLines] = useState<{ speaker: 'agent' | 'prospect'; text: string }[]>([]);
+  const [lines, setLines] = useState<{ speaker: 'agent' | 'prospect' | 'switch'; text: string }[]>([]);
+  // Only the newest request's reply is shown and played; an older one arriving late is dropped.
+  const turnSeq = useRef(0);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -87,11 +97,12 @@ export const TestCallPage: React.FC = () => {
     bottom.current?.scrollIntoView({ behavior: 'smooth' });
   }, [lines]);
 
-  const naturalVoice = languages.find((l) => l.code === language)?.naturalVoice ?? false;
+  const current = callId ? activeLanguage : language;
+  const naturalVoice = languages.find((l) => l.code === current)?.naturalVoice ?? false;
   const useServerMic = serverStt && naturalVoice;
   const micAvailable = useServerMic || !!SpeechRecognitionImpl;
 
-  const speak = (reply: string, audio: string) => {
+  const speak = (reply: string, audio: string, lang: string) => {
     audioRef.current?.pause();
     window.speechSynthesis?.cancel();
     if (audio) {
@@ -100,14 +111,21 @@ export const TestCallPage: React.FC = () => {
       audioRef.current.play().catch(() => undefined);
     } else if (window.speechSynthesis) {
       const u = new SpeechSynthesisUtterance(reply);
-      u.lang = BCP47[language] || 'en-US';
+      u.lang = BCP47[lang] || 'en-US';
       window.speechSynthesis.speak(u);
     }
   };
 
   const handleTurn = (res: TurnResponse) => {
-    setLines((l) => [...l, ...(res.prospectText ? [{ speaker: 'prospect' as const, text: res.prospectText }] : []), { speaker: 'agent', text: res.reply }]);
-    speak(res.reply, res.audio);
+    const change = res.languageChange;
+    setLines((l) => [
+      ...l,
+      ...(res.prospectText ? [{ speaker: 'prospect' as const, text: res.prospectText }] : []),
+      ...(change ? [{ speaker: 'switch' as const, text: `Switched to ${languageName(change.to)} · ${change.reason === 'explicit' ? 'you asked' : 'heard in your speech'}` }] : []),
+      { speaker: 'agent', text: res.reply }
+    ]);
+    if (res.activeLanguage) setActiveLanguage(res.activeLanguage);
+    speak(res.reply, res.audio, res.language || res.activeLanguage || current);
     if (res.ended) setEnded(true);
   };
 
@@ -119,6 +137,8 @@ export const TestCallPage: React.FC = () => {
     setLines([]);
     setEnded(false);
     setResult(null);
+    setActiveLanguage(language);
+    turnSeq.current += 1;
     try {
       const res = await api.post<TurnResponse & { call: Call }>('/voice/sessions', { leadId, language });
       setCallId(res.call.id);
@@ -132,18 +152,21 @@ export const TestCallPage: React.FC = () => {
 
   const send = async (payload: { text?: string; audio?: Blob }) => {
     if (!callId) return;
+    const seq = ++turnSeq.current;
     setBusy(true);
     setError(null);
     try {
       const fd = new FormData();
       if (payload.text) fd.append('text', payload.text);
       if (payload.audio) fd.append('audio', payload.audio, 'turn.webm');
-      handleTurn(await api.post<TurnResponse>(`/voice/sessions/${callId}/turn`, fd));
+      const res = await api.post<TurnResponse>(`/voice/sessions/${callId}/turn`, fd);
+      if (seq !== turnSeq.current) return; // superseded, or the call was ended meanwhile
+      handleTurn(res);
       setText('');
     } catch (e) {
-      setError(errorText(e));
+      if (seq === turnSeq.current) setError(errorText(e));
     } finally {
-      setBusy(false);
+      if (seq === turnSeq.current) setBusy(false);
     }
   };
 
@@ -174,8 +197,9 @@ export const TestCallPage: React.FC = () => {
         setError('Microphone access was denied.');
       }
     } else if (SpeechRecognitionImpl) {
+      // The browser's recognizer hears one language at a time: the one now in use.
       const r = new SpeechRecognitionImpl();
-      r.lang = BCP47[language] || 'en-US';
+      r.lang = BCP47[current] || 'en-US';
       r.interimResults = false;
       r.onresult = (e) => {
         const said = e.results[0][0].transcript;
@@ -191,6 +215,7 @@ export const TestCallPage: React.FC = () => {
 
   const end = async () => {
     if (!callId) return;
+    turnSeq.current += 1; // a reply still on its way is not played after the call ends
     setBusy(true);
     audioRef.current?.pause();
     window.speechSynthesis?.cancel();
@@ -232,8 +257,13 @@ export const TestCallPage: React.FC = () => {
               </Select>
             </div>
             <div>
-              <Label>Language</Label>
+              <Label>Starting language</Label>
               <LanguageSelect value={language} onChange={setLanguage} />
+              <p className="text-xs text-text-muted mt-1.5">
+                {naturalVoice && serverStt
+                  ? 'Your speech is recognised with automatic language detection (Indian languages and Indian English), so the agent can follow you if you switch.'
+                  : "Your browser recognises one language at a time: ask the agent to switch, and it will listen in that language from its next reply."}
+              </p>
             </div>
           </div>
           <Button size="lg" disabled={!leadId} isLoading={busy} onClick={start} leftIcon={<Headphones className="w-4 h-4" />}>
@@ -251,12 +281,19 @@ export const TestCallPage: React.FC = () => {
               <div className="term-label text-text-primary">RIZZON</div>
               <div className="text-xs text-text-secondary">
                 {callId ? (busy ? 'Thinking…' : 'On the call — listening') : 'Call ended'}
+                {callId && ` · ${languageName(activeLanguage)}`}
               </div>
             </div>
           </div>
           {callId && <CallWaveform label="Test call in progress" className="py-1" getLevel={getLevel} />}
           <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
-            {lines.map((l, i) => (
+            {lines.map((l, i) => l.speaker === 'switch' ? (
+              <div key={i} className="flex items-center gap-3 text-xs font-semibold text-accent text-center">
+                <span className="h-px flex-1 bg-border-soft" />
+                {l.text}
+                <span className="h-px flex-1 bg-border-soft" />
+              </div>
+            ) : (
               <div key={i} className={clsx('flex', l.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
                 <div className={clsx('max-w-[85%] px-4 py-2.5 rounded-2xl text-sm', l.speaker === 'agent' ? 'bg-accent-tint/60 rounded-tl-sm' : 'bg-darknav text-white rounded-tr-sm')}>
                   {l.text}

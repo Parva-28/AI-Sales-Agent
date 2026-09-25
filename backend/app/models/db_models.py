@@ -354,7 +354,11 @@ class Call(Base):
     status: Mapped[str] = mapped_column(String(20), default="queued")
     # queued | ringing | in_progress | completed | no_answer | busy | failed | voicemail | canceled
     answered_by: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    # The language the agent is speaking now. It starts as the one chosen when the call
+    # was placed and follows the prospect if they change language (language_switch.py).
     language: Mapped[str] = mapped_column(String(10), default="en")
+    # {initial, reason, since, turn, pending, events}: see services/language_switch.py.
+    language_state: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True, default=dict)
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     ended_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0)

@@ -6,7 +6,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input, Label, Select, Textarea, Toggle } from '../../components/ui/Field';
 import { ErrorBanner, FitPill, PageHeader, Spinner } from '../../components/ui/Common';
-import { LanguageSelect } from '../../components/shared/LanguageSelect';
+import { LanguageSelect, SwitchingNote } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import type { Campaign, Lead, Paginated } from '../../lib/types';
@@ -156,8 +156,9 @@ export const NewCampaignPage: React.FC = () => {
             <Input value={form.agentName} onChange={(e) => set('agentName', e.target.value)} />
           </div>
           <div>
-            <Label hint="leads with their own language override this">Call language</Label>
+            <Label hint="leads with their own language override this">Starting language</Label>
             <LanguageSelect value={form.language} onChange={(v) => set('language', v)} />
+            <SwitchingNote code={form.language} />
           </div>
           <div className="sm:col-span-2">
             <Label hint="optional · leave empty to call anywhere">Target regions</Label>

@@ -85,6 +85,7 @@ One React codebase runs on **Web, Android and iOS** (Capacitor) against a multi-
 | HubSpot, signed webhooks, public API | ✅ Built, with a durable delivery queue: events are stored, retried with backoff, and their outcome is shown in Settings → CRM & integrations. HubSpot still needs checking against a real portal |
 | **Real phone calls (Twilio)** | ✅ **Live call placed and completed (19 Sep 2026)**: 64 seconds, 7 turns, outbound to a verified number on a Twilio trial. The agent introduced itself, answered a question from the approved FAQs, recognised a callback request and scheduled it. See [The first live call](#the-first-live-call) |
 | Indian-language natural voices (Sarvam) | ✅ Verified live (18 Sep 2026): the key returns real synthesised audio. Not yet heard on a phone call |
+| Changing language during a call | ⚠️ Built (25–26 Sep 2026) and covered by tests with mocked providers. Not yet tried on a real call: Twilio's multilingual recognizer (`deepgram_nova-3`, `multi`) has not been confirmed on this account, and automatic switching covers English, Hindi, Spanish, French, German and Portuguese only. See [Changing language during a call](#changing-language-during-a-call) |
 | LinkedIn / X / web discovery (Tavily) | ✅ Verified live (18 Sep 2026): real LinkedIn and X posts are fetched and qualified. Yield is low — see [Discovery source quality](#discovery-source-quality) |
 | Stripe checkout | ⚠️ Integrated. Needs `STRIPE_SECRET_KEY`; without it, paid plan changes are blocked |
 | Android / iOS apps | ⚠️ Capacitor projects ready and branded KHOJ.AI. Not yet built on a device; iOS needs a Mac |
@@ -370,6 +371,8 @@ All variables are read by `backend/app/config.py` and listed in `backend/.env.ex
 | `AI_MODEL` | provider default | Model override, e.g. `openai/gpt-4o-mini` |
 | `SARVAM_API_KEY` | empty | Natural Indian-language TTS and speech recognition |
 | `SARVAM_STT_MODEL` / `SARVAM_TTS_MODEL` / `SARVAM_TTS_SPEAKER` | `saaras:v3` / `bulbul:v3` / `priya` | Sarvam model and voice |
+| `MULTILINGUAL_STT` | `true` | Speech recognition that can hear a prospect change language mid-call. `false` keeps it to the call's current language |
+| `MULTILINGUAL_SPEECH_TIMEOUT_SECONDS` | `1` | Pause that ends an utterance when the multilingual recognizer is used |
 
 **Telephony, discovery, billing, engine**
 
@@ -526,6 +529,46 @@ Match statuses: `new` → `agent_talked` → `meeting_proposed` → `meeting_con
 | `ar` | Arabic | — |
 
 Languages without a Sarvam voice use Twilio `<Say>`. Indian-language agents code-switch to English for technical terms, as a bilingual professional would.
+
+### Changing language during a call
+
+The language picked before a call is where it starts. The agent switches on its next reply when the prospect asks
+("Can we speak in Hindi?", "Hindi mein baat karo", "Gujarati ma vaat kariye?") or clearly starts speaking another
+language, and keeps the whole conversation, qualification answers and any pending question. Both ways stay
+available for the whole call. The decision is made in code, not by the model (`services/language_switch.py`,
+which documents the full policy):
+
+- A negated language is dropped ("Hindi mein nahi, English mein bolo" means English). Mentioning a language ("my
+  customers speak Hindi", "a Hindi website") is not a request. An unclear request gets a short question back; a
+  language not offered gets an apology and the ones that are. The call carries on either way.
+- "Haan", "okay", names, numbers and product terms never switch. One clear sentence in another language does;
+  weaker evidence has to come twice. Evenly mixed Hinglish changes nothing.
+- A language the prospect asked for is protected, not locked: for the next two turns only a clear sentence in
+  another language counts, and it must come twice in a row; after that one clear sentence switches. Weak or mixed
+  speech never undoes it. After a switch the agent made on its own, it needs two clear sentences in a row to move
+  again for three turns, and always to go straight back.
+- Asking to change language is never consent to a text, a meeting or a transfer. A reply to the text offer that
+  asks, defers ("Okay, first tell me about the product") or changes language keeps the offer open.
+
+What each language can do end to end. "Documented" means the provider's documentation says so; nothing here
+has been tried on a live call yet except where the last column says so.
+
+| Language | Phone: recognition | Phone: switching | Reply (model) | Voice |
+|---|---|---|---|---|
+| English (US, India, UK) | Twilio Deepgram nova-3 `multi` (documented) | Automatic, both ways | gpt-oss / Gemini | Sarvam (en-IN); Twilio Polly otherwise |
+| Hindi | Twilio Deepgram nova-3 `multi` (documented) | Automatic, both ways | gpt-oss: evaluated in its model card | Sarvam; Twilio Polly Aditi (documented hi-IN) |
+| Spanish, French, German, Portuguese | Twilio Deepgram nova-3 `multi` (documented) | Automatic, both ways | gpt-oss: evaluated in its model card | Twilio Polly (documented) |
+| Gujarati, Marathi, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi | That language only (Twilio's default model; each locale not checked against Google STT V2's list) | **Only by asking**, and only if the request is understood in that language; a switch cannot be heard | Bengali evaluated for gpt-oss; the others not in its model card | Sarvam; Twilio Google voices (documented) |
+| Arabic | ar-AE only | **Only by asking** (as above) | gpt-oss: evaluated in its model card | Twilio Polly Zeina, language `arb` (documented) |
+| Anything else | — | Not offered: apology and the options | — | — |
+
+Live verification so far: one English phone call (19 Sep 2026) and Sarvam returning real audio (18 Sep 2026).
+Whether this Twilio account accepts `deepgram_nova-3` with `multi` has not been checked; `MULTILINGUAL_STT=false`
+goes back to single-language recognition. Twilio reports no detected language, so on the phone the words alone
+decide. Browser test calls use Sarvam's automatic language detection (documented: `language_code="unknown"`
+returns `language_code` and `language_probability`) for Indian languages and Indian English, and the browser's
+own one-language recognizer otherwise. The call page shows where a call started, the language it is in now, each
+switch, and, on phone calls, what switching is possible from there.
 
 ### How a phone call works
 1. The campaign engine (or **Call now**) checks the Do-Not-Call list, quotas, rate limits and the platform call allow-list, then dials through Twilio with recording on, a 25-second ring timeout and answering-machine detection.

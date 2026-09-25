@@ -114,7 +114,9 @@ export const CallsPage: React.FC = () => {
                     </td>
                     <td className="px-3 py-3">
                       <div className="font-medium">{c.lead?.prospectName || c.lead?.companyName || c.toNumber || c.fromNumber || '—'}</div>
-                      <div className="text-xs text-text-muted">{c.language}</div>
+                      <div className="text-xs text-text-muted">
+                        {c.initialLanguage && c.initialLanguage !== c.language ? `${c.initialLanguage} → ${c.language}` : c.language}
+                      </div>
                     </td>
                     <td className="px-3 py-3">
                       <StatusBadge status={c.status} />

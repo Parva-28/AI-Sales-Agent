@@ -5,10 +5,13 @@ multilingual text-to-speech for both browser and phone calls.
 Sarvam API contract: https://docs.sarvam.ai — header `api-subscription-key`,
 TTS field `language_code`, bulbul:v3 speakers (e.g. priya, shubh, neha),
 TTS response `{"audios": ["<base64 WAV>"]}`, STT accepts WebM/Opus directly.
+STT `language_code` "unknown" auto-detects; the response then carries
+`language_code` (null if undetected) and `language_probability` (0.0-1.0).
 """
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import List, Optional
 
 import httpx
@@ -23,6 +26,13 @@ SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 
 
+@dataclass(frozen=True)
+class Transcription:
+    transcript: str
+    language_code: Optional[str] = None           # what the recognizer says it heard, e.g. "hi-IN"
+    language_probability: Optional[float] = None  # only when it was asked to detect
+
+
 class VoiceService:
     def stt_available(self) -> bool:
         return bool(settings.sarvam_api_key)
@@ -35,7 +45,14 @@ class VoiceService:
             missing.append("an AI provider key")
         return (len(missing) == 0, missing)
 
-    async def speech_to_text(self, audio_bytes: bytes, filename: str, language_code: str, content_type: str = "audio/webm") -> str:
+    async def transcribe(self, audio_bytes: bytes, filename: str, language_code: str,
+                         content_type: str = "audio/webm") -> Transcription:
+        """Speech to text. `language_code="unknown"` asks Sarvam to detect the language.
+
+        Sarvam then reports the BCP-47 code it heard (null when it could not tell)
+        and a `language_probability` from 0 to 1. Both are passed on only when they
+        have the documented shape; anything else is treated as not reported.
+        """
         if not settings.sarvam_api_key:
             raise RuntimeError("SARVAM_API_KEY is not configured.")
         headers = {"api-subscription-key": settings.sarvam_api_key}
@@ -46,7 +63,13 @@ class VoiceService:
             if resp.status_code != 200:
                 logger.error("Sarvam STT error %d: %s", resp.status_code, resp.text)
                 raise RuntimeError(f"Speech recognition failed ({resp.status_code})")
-            return (resp.json().get("transcript") or "").strip()
+            body = resp.json()
+        heard = body.get("language_code")
+        probability = body.get("language_probability")
+        valid = isinstance(probability, (int, float)) and not isinstance(probability, bool) and 0 <= probability <= 1
+        return Transcription(transcript=(body.get("transcript") or "").strip(),
+                             language_code=heard if isinstance(heard, str) and heard else None,
+                             language_probability=float(probability) if valid else None)
 
     async def text_to_speech(self, text: str, language_code: str) -> str:
         """Returns base64-encoded WAV audio ('' if text is empty)."""

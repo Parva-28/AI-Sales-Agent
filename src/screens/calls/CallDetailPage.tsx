@@ -8,8 +8,9 @@ import { ScoreRing } from '../../components/ui/ScoreRing';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
 import { CallWaveform } from '../../components/ui/CallWaveform';
 import { BookingPanel } from '../../components/shared/BookingPanel';
+import { SwitchingNote, useLanguageName } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
-import type { Call } from '../../lib/types';
+import type { Call, LanguageEvent } from '../../lib/types';
 import { fmtDateTime, fmtDuration, titleCase } from '../../lib/format';
 
 const LIVE = ['queued', 'ringing', 'in_progress'];
@@ -28,6 +29,7 @@ export const CallDetailPage: React.FC = () => {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const languageName = useLanguageName();
 
   const load = useCallback(() => api.get<Call>(`/calls/${callId}`).then(setCall).catch((e) => setError(errorText(e))), [callId]);
 
@@ -101,6 +103,10 @@ export const CallDetailPage: React.FC = () => {
 
   if (!call) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
   const name = call.lead?.prospectName || call.lead?.companyName || call.toNumber || 'Prospect';
+  const switched = !!call.initialLanguage && call.initialLanguage !== call.language;
+  // Language switches are drawn under the prospect line that caused them.
+  const switchesAt = new Map<number, LanguageEvent[]>();
+  for (const e of call.languageEvents || []) switchesAt.set(e.turn, [...(switchesAt.get(e.turn) || []), e]);
 
   return (
     <div className="space-y-6">
@@ -115,7 +121,9 @@ export const CallDetailPage: React.FC = () => {
             {call.interestLevel && <StatusBadge status={call.interestLevel} label={`${titleCase(call.interestLevel)} lead`} />}
           </div>
           <p className="text-sm text-text-secondary mt-1">
-            {call.channel === 'web' ? 'Browser test call' : `${titleCase(call.direction)} phone call`} · {call.language} · {fmtDateTime(call.startedAt || call.createdAt)} ·{' '}
+            {call.channel === 'web' ? 'Browser test call' : `${titleCase(call.direction)} phone call`} ·{' '}
+            {switched ? `started in ${languageName(call.initialLanguage)}, now ${languageName(call.language)}` : languageName(call.language)} ·{' '}
+            {fmtDateTime(call.startedAt || call.createdAt)} ·{' '}
             {fmtDuration(call.durationSeconds)}
             {call.answeredBy && ` · answered by ${call.answeredBy.replace(/_/g, ' ')}`}
           </p>
@@ -139,6 +147,10 @@ export const CallDetailPage: React.FC = () => {
       {call.status === 'in_progress' && (
         <Card>
           <CallWaveform label="Call in progress" />
+          <p className="text-xs text-text-secondary mt-2">
+            Speaking <strong className="text-text-primary">{languageName(call.language)}</strong>
+          </p>
+          {call.channel === 'phone' && <SwitchingNote code={call.language} />}
         </Card>
       )}
       {waiting && (
@@ -233,7 +245,9 @@ export const CallDetailPage: React.FC = () => {
               <p className="text-sm text-text-muted">No conversation was recorded for this call.</p>
             ) : (
               <div className="space-y-3">
-                {call.transcript.map((t, i) => t.kind === 'transfer' ? (
+                {call.transcript.map((t, i) => (
+                  <React.Fragment key={i}>
+                  {t.kind === 'transfer' ? (
                   <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
                        className="flex items-center gap-3 text-xs font-semibold text-success">
                     <span className="h-px flex-1 bg-border-soft" />
@@ -262,6 +276,8 @@ export const CallDetailPage: React.FC = () => {
                             ? 'AI agent · voicemail'
                             : t.kind === 'booking_offer'
                             ? 'AI agent · asked to text a booking link'
+                            : t.kind === 'language_clarify'
+                            ? 'AI agent · asked which language'
                             : 'AI agent'
                           : t.speaker === 'system'
                           ? 'Answering machine'
@@ -270,6 +286,15 @@ export const CallDetailPage: React.FC = () => {
                       {t.text}
                     </div>
                   </div>
+                  )}
+                  {(switchesAt.get(i) || []).map((e) => (
+                    <div key={`${i}-${e.to}`} className="flex items-center gap-3 text-xs font-semibold text-accent text-center">
+                      <span className="h-px flex-1 bg-border-soft" />
+                      Switched to {languageName(e.to)} · {e.reason === 'explicit' ? 'the prospect asked' : 'heard in their speech'}
+                      <span className="h-px flex-1 bg-border-soft" />
+                    </div>
+                  ))}
+                  </React.Fragment>
                 ))}
               </div>
             )}

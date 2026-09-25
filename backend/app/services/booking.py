@@ -47,7 +47,7 @@ from app.core.fraud import check_call_velocity
 from app.db import SessionLocal
 from app.models.db_models import (BookingInvite, BusinessProfile, Call, Campaign, DoNotCall, Lead, SmsMessage,
                                   Tenant, utcnow)
-from app.services import calendly, sms_gateway, sms_outbox
+from app.services import calendly, language_switch, sms_gateway, sms_outbox
 from app.services.calendly import CalendlyError
 from app.services.campaign_engine import create_and_dial
 from app.services.phones import normalize_phone, phone_digits
@@ -236,41 +236,85 @@ def offer_text(language: Optional[str], model_reply: str = "") -> str:
     return model_reply if "?" in (model_reply or "") else OFFER_TEXT
 
 
+def spoken_in(language: Optional[str], text: str) -> str:
+    """The language a scripted English line must be voiced in during a non-English call."""
+    return language_switch.english_for(language) if text in (OFFER_TEXT, REASK_TEXT, SENT_TEXT) \
+        else (language or "en")
+
+
 _WORD = re.compile(r"[^\s,.!?;:।\"()]+")
 _BENIGN = ("no problem", "no problems", "no issue", "no issues", "no worries", "not a problem", "why not")
 # Asking for another channel or number is not a yes to *this* number.
 _REDIRECT = ("email", "e-mail", "mail", "whatsapp", "another number", "other number", "different number",
-             "my number is", "दूसरे नंबर", "ईमेल")
+             "my number is", "दूसरे नंबर", "ईमेल", "ઈમેલ", "ઇમેઇલ", "બીજા નંબર", "correo", "otro número",
+             "courriel", "autre numéro", "andere nummer", "anderen nummer", "outro número")
+# A no in any supported language is a no, whatever language the call is in.
 _NEGATIVE = {"no", "nope", "nah", "not", "don't", "dont", "never", "stop", "nahi", "nahin", "nai", "mat",
-             "नहीं", "नही", "मत", "ना"}
+             "नहीं", "नही", "मत", "ना", "नको", "नाही", "ના", "નહીં", "નહિ", "નથી", "না", "নাহ", "ਨਹੀਂ",
+             "இல்லை", "வேண்டாம்", "வேணாம்", "కాదు", "వద్దు", "లేదు", "ಇಲ್ಲ", "ಬೇಡ", "ഇല്ല", "വേണ്ട",
+             "non", "nein", "nicht", "kein", "não", "nao", "nunca", "jamais", "لا"}
 _STRONG_YES = {"yes", "yeah", "yep", "yup", "ya", "yah", "sure", "ok", "okay", "okey", "alright",
                "definitely", "absolutely", "haan", "haa", "han", "ha", "ji", "jee", "bilkul", "zaroor",
                "zarur", "jaroor", "हाँ", "हां", "जी", "बिल्कुल", "ज़रूर", "जरूर"}
 _WEAK_YES = {"send", "fine", "theek", "thik", "bhejo", "bhej", "bhejiye", "bhejdo", "ठीक", "भेजो", "भेज",
              "भेजिए", "भेजें"}
+# Yes in the language the offer was asked in. Only that language's words count, so
+# a word that means yes in one language and something else in another ("ja", "si",
+# "हो") is read as yes only where it is one.
+_YES_BY_LANGUAGE = {
+    "gu": ({"હા", "હાં", "જી", "ચોક્કસ", "ha", "haa"}, {"મોકલો", "મોકલી", "મોકલજો", "બરાબર", "moklo", "mokli"}),
+    "mr": ({"हो", "होय", "नक्की", "hoy", "nakki"}, {"पाठवा", "पाठव", "ठीक", "pathva"}),
+    "bn": ({"হ্যাঁ", "হ্যা", "হাঁ", "অবশ্যই"}, {"পাঠান", "পাঠিয়ে", "ঠিক"}),
+    "pa": ({"ਹਾਂ", "ਜੀ", "ਜ਼ਰੂਰ"}, {"ਭੇਜੋ", "ਠੀਕ"}),
+    "ta": ({"ஆமா", "ஆமாம்"}, {"சரி", "அனுப்புங்க", "அனுப்புங்கள்"}),
+    "te": ({"అవును"}, {"సరే", "పంపండి"}),
+    "kn": ({"ಹೌದು"}, {"ಸರಿ", "ಕಳುಹಿಸಿ"}),
+    "ml": ({"അതെ"}, {"ശരി", "അയക്കൂ"}),
+    "es": ({"sí", "si", "claro", "vale"}, {"envíelo", "envíalo", "adelante"}),
+    "fr": ({"oui", "d'accord"}, {"envoyez", "allez-y"}),
+    "de": ({"ja", "gerne", "klar", "einverstanden"}, {"schicken"}),
+    "pt": ({"sim", "claro"}, {"envie", "mande", "pode"}),
+    "ar": ({"نعم", "أيوه", "ايوه"}, {"حسنا", "أرسل", "ارسل"}),
+}
 _YES_PHRASES = ("go ahead", "do it", "of course", "sounds good", "that works", "all right", "please do",
                 "please send", "yes please")
+# A reply that asks something, puts the offer off, or wants to hear more first is
+# not a yes, even with "okay" or "yes" in it: "Okay, first tell me about the
+# product" is someone still deciding. It is asked again, and answered.
+_QUESTION_WORDS = {"what", "how", "why", "which", "when", "where", "who", "whom", "whose", "kya", "kaise",
+                   "kyun", "kyon", "kab", "kitna", "kitne", "kitni", "kaun", "kahan", "shu", "kem", "kay",
+                   "क्या", "कैसे", "क्यों", "कब", "कितना", "कितने", "कौन", "कहाँ", "કેમ", "શું", "ક્યારે"}
+_DEFER_WORDS = {"first", "pehle", "pahle", "before", "later", "baad", "wait", "hold", "ruko", "rukiye", "ruk",
+                "think", "soch", "sochta", "sochti", "sochke", "maybe", "shayad", "perhaps", "tomorrow", "kal",
+                "minute", "moment", "tell", "explain", "describe", "batao", "bataiye", "bataye", "samjhao",
+                "samjhaiye", "पहले", "बाद", "रुको", "रुकिए", "सोच", "शायद", "कल", "बताओ", "बताइए", "समझाओ",
+                "પહેલા", "પછી", "કાલે"}
+_DEFER_PHRASES = ("let me", "not yet", "more about", "about the", "hang on", "one sec")
 
 
-def consent_decision(text: str) -> str:
+def consent_decision(text: str, language: Optional[str] = None) -> str:
     """"yes", "no" or "unclear" for a reply to the offer. Deliberately cautious.
 
     Any negation, or a request for a different channel or number, is a no. A
-    question without a plain yes is unclear. Only then does a yes count.
+    question, a deferral ("first tell me...", "later", "let me think"), a request
+    to explain, or a request to change language is unclear, whatever else was
+    said. Only a plain yes is a yes. English and Hindi are always read;
+    `language`, the one the offer was asked in, adds its own words for yes.
     """
     lowered = (text or "").lower().replace("’", "'")
+    lowered = lowered.replace("why not?", " ")  # "Sure, why not?" agrees; its question mark asks nothing
     for phrase in _BENIGN:
         lowered = lowered.replace(phrase, " ")
     if any(phrase in lowered for phrase in _REDIRECT):
         return "no"
-    ordered = [w.strip("'") for w in _WORD.findall(lowered)]
-    words = set(ordered)
+    words = {w.strip("'") for w in _WORD.findall(lowered)}
     if words & _NEGATIVE:
         return "no"
-    if "?" in lowered:
-        # "Is that ok?" asks rather than agrees; "Yes, is it free?" still agrees.
-        return "yes" if ordered and ordered[0] in _STRONG_YES else "unclear"
-    if words & (_STRONG_YES | _WEAK_YES) or any(phrase in lowered for phrase in _YES_PHRASES):
+    if ("?" in lowered or words & (_QUESTION_WORDS | _DEFER_WORDS)
+            or any(phrase in lowered for phrase in _DEFER_PHRASES) or language_switch.find_request(text)):
+        return "unclear"
+    strong, weak = _YES_BY_LANGUAGE.get((language or "en").split("-")[0].lower(), (set(), set()))
+    if words & (_STRONG_YES | strong | _WEAK_YES | weak) or any(phrase in lowered for phrase in _YES_PHRASES):
         return "yes"
     return "unclear"
 
@@ -315,8 +359,9 @@ async def intercept_turn(db: AsyncSession, call: Call, turn: dict[str, Any]) -> 
     """
     if turn.get("intent") != "handoff" or not await can_offer(db, call):
         return turn
+    reply = offer_text(call.language, turn.get("reply") or "")
     return {**turn, "intent": "continue", "kind": "booking_offer", "callback_at": None, "meeting_at": None,
-            "reply": offer_text(call.language, turn.get("reply") or "")}
+            "reply": reply, "language": spoken_in(call.language, reply)}
 
 
 async def _model_turn(db: AsyncSession, call: Call, mode: str, deadline: Optional[float]) -> dict[str, Any]:
@@ -326,9 +371,26 @@ async def _model_turn(db: AsyncSession, call: Call, mode: str, deadline: Optiona
     return await agent_turn(ctx, call.transcript or [], mode, deadline=deadline)
 
 
+async def repeat_offer(db: AsyncSession, call: Call, deadline: Optional[float] = None) -> dict[str, Any]:
+    """The prospect changed language while the offer was waiting for an answer.
+
+    That answers nothing, so nothing is sent: the same question is asked again in
+    the language now in use. No new offer marker is added, so this does not use
+    up one of the MAX_OFFERS asks, and the offer stays open for a real yes or no.
+    """
+    base = (call.language or "en").split("-")[0].lower()
+    if base == "en" or base in OFFER_BY_LANGUAGE:
+        ack, _ = language_switch.line("ack", call.language)
+        reply = f"{ack} {offer_text(call.language)}"
+    else:
+        reply = offer_text(call.language, (await _model_turn(db, call, "booking_unclear", deadline)).get("reply") or "")
+    return {"reply": reply, "language": spoken_in(call.language, reply), "intent": "continue",
+            "is_objection": False, "callback_at": None, "meeting_at": None}
+
+
 async def consent_turn(db: AsyncSession, call: Call, speech: str, deadline: Optional[float] = None) -> dict[str, Any]:
     """The prospect answered the offer. Decide in code; let the model only phrase."""
-    decision = consent_decision(speech)
+    decision = consent_decision(speech, call.language)
     if decision == "yes":
         try:
             invite, sms = await request_link(db, call)
@@ -338,16 +400,19 @@ async def consent_turn(db: AsyncSession, call: Call, speech: str, deadline: Opti
             return {**turn, "intent": turn["intent"] if turn["intent"] != "continue" else "handoff"}
         _mark(call, "booking_consent", f"Consent recorded: the prospect agreed to receive the booking link "
                                        f"by text at {mask(invite.phone)}.")
-        reply = SENT_TEXT if _english(call.language) else (await _model_turn(db, call, "booking_sent", deadline))["reply"]
-        return {"reply": reply, "intent": "handoff", "is_objection": False, "callback_at": None, "meeting_at": None,
-                "booking_sent": True, "sms_ids": [sms.id] if sms else []}
+        sent = SENT_TEXT if _english(call.language) else await _model_turn(db, call, "booking_sent", deadline)
+        reply, language = ((sent, call.language) if isinstance(sent, str)
+                           else (sent["reply"], sent.get("language") or call.language))
+        return {"reply": reply, "language": language, "intent": "handoff", "is_objection": False,
+                "callback_at": None, "meeting_at": None, "booking_sent": True, "sms_ids": [sms.id] if sms else []}
 
     if decision == "unclear" and _markers(call).count("booking_offer") < MAX_OFFERS:
         turn = await _model_turn(db, call, "booking_unclear", deadline)
         reply = turn.get("reply") or ""
+        language = turn.get("language") or call.language
         if _english(call.language) and "?" not in reply:
-            reply = REASK_TEXT
-        return {**turn, "reply": reply, "intent": "continue", "kind": "booking_offer",
+            reply, language = REASK_TEXT, call.language
+        return {**turn, "reply": reply, "language": language, "intent": "continue", "kind": "booking_offer",
                 "callback_at": None, "meeting_at": None}
 
     _mark(call, "booking_declined", "The prospect did not agree to a text, so nothing was sent."

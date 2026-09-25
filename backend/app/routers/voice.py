@@ -13,14 +13,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import record_usage
 from app.core.entitlements import ensure_active
+from app.core.locks import claim_call_turn
 from app.core.security import CurrentUser, get_current_user
 from app.core.serializers import call_out
 from app.db import get_db
 from app.models.db_models import Call, Campaign, Lead, utcnow
+from app.services import language_switch
 from app.services.call_analysis import analyze_call, apply_agent_intent
 from app.services.gemini_service import gemini_service
 from app.services.languages import LANGUAGES, get_language
-from app.services.voice_agent import MAX_TURNS, agent_turn, call_context
+from app.services.voice_agent import MAX_TURNS, agent_turn, call_context, language_question
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -75,10 +77,10 @@ async def start_session(body: SessionStart, current: CurrentUser = Depends(get_c
     await db.flush()
     ctx = await call_context(db, call)
     turn = await agent_turn(ctx, [], "opening")
-    _append(call, "agent", turn["reply"])
+    _append(call, "agent", turn["reply"], lang=turn["language"])
     await db.commit()
-    return {"call": call_out(call, lead), "reply": turn["reply"], "audio": await _speak(turn["reply"], call.language),
-            "intent": turn["intent"], "ended": False}
+    return {"call": call_out(call, lead), "reply": turn["reply"], "audio": await _speak(turn["reply"], turn["language"]),
+            "language": turn["language"], "activeLanguage": call.language, "intent": turn["intent"], "ended": False}
 
 
 @router.post("/sessions/{call_id}/turn")
@@ -96,25 +98,41 @@ async def session_turn(
         raise HTTPException(409, "This call has ended.")
 
     prospect_text = text.strip()
+    heard = None
     if audio is not None and not prospect_text:
-        lang = get_language(call.language)
-        if not voice_service.stt_available() or not lang["sarvam"]:
+        code = language_switch.sarvam_stt_code(call.language)
+        if not voice_service.stt_available() or not code:
             raise HTTPException(400, "Server speech recognition isn't available for this language — send text instead.")
         data = await audio.read()
-        prospect_text = await voice_service.speech_to_text(data, audio.filename or "turn.webm", lang["sarvam"],
-                                                            audio.content_type or "audio/webm")
+        heard = await voice_service.transcribe(data, audio.filename or "turn.webm", code,
+                                               audio.content_type or "audio/webm")
+        prospect_text = heard.transcript
     if not prospect_text:
         raise HTTPException(400, "Say or type something first.")
 
+    # Before anything is written: a second request for this call waits here, then loses.
+    if not await claim_call_turn(db, call):
+        await db.rollback()
+        raise HTTPException(409, "Another turn of this call was saved first, so this one was discarded.")
     _append(call, "prospect", prospect_text)
-    ctx = await call_context(db, call)
-    turn = await agent_turn(ctx, call.transcript, "wrap_up" if call.turn_count >= MAX_TURNS else "reply")
-    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None)
+    decision = language_switch.decide(call, prospect_text, heard.language_code if heard else None,
+                                      heard.language_probability if heard else None)
+    change = language_switch.apply(call, decision)
+    if decision.action in ("clarify", "unsupported"):
+        turn = await language_question(db, call, decision)
+    else:
+        ctx = await call_context(db, call)
+        turn = await agent_turn(ctx, call.transcript, "wrap_up" if call.turn_count >= MAX_TURNS else "reply",
+                                extra_instruction=language_switch.instruction(decision))
+        turn = language_switch.guard_turn(turn, decision)
+    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=turn["language"],
+            **({"kind": turn["kind"]} if turn.get("kind") else {}))
     ended = turn["intent"] != "continue"
     if ended:
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
     await db.commit()
-    return {"prospectText": prospect_text, "reply": turn["reply"], "audio": await _speak(turn["reply"], call.language),
+    return {"prospectText": prospect_text, "reply": turn["reply"], "audio": await _speak(turn["reply"], turn["language"]),
+            "language": turn["language"], "activeLanguage": call.language, "languageChange": change,
             "intent": turn["intent"], "isObjection": turn["is_objection"], "ended": ended}
 
 

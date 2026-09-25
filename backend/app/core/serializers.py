@@ -11,6 +11,7 @@ from app.models.db_models import (
 )
 from app.models.db_models import AgentSession, Match, Meeting, TalentProfile
 from app.models.db_models import BookingInvite, SmsMessage
+from app.services import language_switch
 from app.services.persona import opportunity_type
 
 
@@ -212,7 +213,8 @@ def call_out(c: Call, lead: Optional[Lead] = None, include_transcript: bool = Tr
         "fromNumber": c.from_number,
         "status": c.status,
         "answeredBy": c.answered_by,
-        "language": c.language,
+        "language": c.language,  # the language in use now (or when the call ended)
+        **language_switch.public_state(c),
         "startedAt": iso(c.started_at),
         "endedAt": iso(c.ended_at),
         "durationSeconds": c.duration_seconds,

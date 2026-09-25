@@ -16,7 +16,7 @@ import { EnrichmentPanel, queueMessage, type QueueResult } from '../../component
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { RecoveryPanel } from '../../components/shared/RecoveryPanel';
 import { BookingPanel } from '../../components/shared/BookingPanel';
-import { LanguageSelect } from '../../components/shared/LanguageSelect';
+import { LanguageSelect, SwitchingNote } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { OPPORTUNITY_LABELS } from '../../lib/persona';
@@ -542,8 +542,9 @@ export const LeadDetailPage: React.FC = () => {
       <Modal isOpen={dialOpen} onClose={() => setDialOpen(false)} title="Call now with the AI agent" subtitle={`${lead.phone}`} maxWidth="max-w-md">
         <div className="space-y-4">
           <div>
-            <Label>Language</Label>
+            <Label>Starting language</Label>
             <LanguageSelect value={dialLang} onChange={setDialLang} />
+            <SwitchingNote code={dialLang} />
           </div>
           <p className="text-xs text-text-secondary">
             The AI will introduce itself as an assistant for your company, disclose recording, and hand the prospect to your team if they're interested.

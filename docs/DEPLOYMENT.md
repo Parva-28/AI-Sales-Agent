@@ -95,7 +95,7 @@ The script also refuses a non-local database unless you pass `--yes`.
 guard a local run could reach production without saying so. Use `--url` to
 point it somewhere else explicitly.
 
-The current head revision is `0017_crm_connections`.
+The current head revision is `0018_call_language_state` (live language switching; it follows `0017_crm_connections`).
 
 Migrate the shared database only together with the build that carries the new
 revision. An API that starts against a database recorded at a revision it does
@@ -279,7 +279,7 @@ Run top to bottom after a deploy. Stop at the first failure.
 - [ ] `GET https://khoj-api-production.up.railway.app/api/v1/health` returns
       `"status": "healthy"`, `database.ok: true`,
       `database.dialect: "postgresql"` and `database.schemaRevision:
-      "0017_crm_connections"`.
+      "0018_call_language_state"` once this build is deployed.
 - [ ] In the same response `scheduler_running` is **`true`**. If it is false,
       no call, email or follow-up will ever be sent.
 - [ ] `ai_configured`, `speech_configured` and `telephony_configured` are

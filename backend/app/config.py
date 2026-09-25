@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     # reply — about five seconds, measured on a trial account — and a call in a plainer
     # voice beats a dropped call.
     voice_reply_budget_seconds: float = 4.0
+    # Speech recognition that can hear a prospect change language mid-call: Twilio
+    # <Gather> with Deepgram nova-3 in its "multi" mode (English, Hindi, Spanish, French,
+    # German, Portuguese on our list), and Sarvam's automatic language detection on
+    # browser test calls. Off: recognition stays in the call's current language only.
+    multilingual_stt: bool = True
+    # Twilio refuses speechTimeout="auto" once a speech model is named, so the pause
+    # that ends an utterance is set in whole seconds.
+    multilingual_speech_timeout_seconds: int = 1
 
     # ── Twilio (platform-provided calling) ──
     twilio_account_sid: str = ""

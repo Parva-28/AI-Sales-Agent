@@ -18,17 +18,18 @@ from twilio.twiml.voice_response import Gather, VoiceResponse
 
 from app.config import settings
 from app.core.activity import audit
+from app.core.locks import claim_call_turn
 from app.core.security import decrypt_secret
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache, booking, call_opening, jobs, sms_outbox
+from app.services import audio_cache, booking, call_opening, jobs, language_switch, sms_outbox
 from app.services.call_analysis import apply_agent_intent, prospect_spoke
 from app.services.campaign_engine import handle_status
 from app.services.languages import get_language
 from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
 from app.services.call_analysis import planned_retry_at
-from app.services.voice_agent import (MAX_TURNS, agent_turn, call_context, compose_voicemail,
+from app.services.voice_agent import (MAX_TURNS, agent_turn, call_context, compose_voicemail, language_question,
                                       sounds_like_voicemail)
 from app.services.voice_service import voice_service
 
@@ -36,6 +37,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/twilio", tags=["Telephony webhooks"])
 
 MACHINE_ANSWERS = {"machine_end_beep", "machine_end_silence", "machine_end_other", "fax"}
+# Twilio's header for telling a retried webhook from a new one: a retry carries the
+# same token (docs: Webhooks (HTTP callbacks): Connection Overrides).
+IDEMPOTENCY_HEADER = "I-Twilio-Idempotency-Token"
 
 # Twilio gives a webhook about five seconds. Loading the call from a distant database
 # can take a good share of that, so the model is given what is actually left, less
@@ -151,13 +155,13 @@ async def _speak(target, text: str, language: str, audio_id: Optional[str] = Non
     if audio_id:
         target.play(webhook_url(f"/audio/{audio_id}"))
         return
-    target.say(text, voice=lang["say_voice"], language=lang["bcp47"])
+    target.say(text, voice=lang["say_voice"], language=lang.get("say_language") or lang["bcp47"])
 
 
 def _gather(call: Call) -> Gather:
-    lang = get_language(call.language)
+    # Listens in a mode that can hear the prospect change language, where one exists.
     return Gather(input="speech", action=webhook_url("/voice/turn", call_id=call.id), method="POST",
-                  language=lang["bcp47"], speech_timeout="auto", timeout=6, action_on_empty_result=True)
+                  timeout=6, action_on_empty_result=True, **language_switch.gather_speech(call.language))
 
 
 def _append(call: Call, speaker: str, text: str, **extra) -> None:
@@ -178,14 +182,23 @@ async def _handoff_number(db: AsyncSession, call: Call) -> Optional[str]:
 
 
 async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
-                 started: Optional[float] = None, synthesize: bool = True) -> Response:
-    """Record one agent turn on the call and answer Twilio with it."""
-    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None,
-            **({"kind": turn["kind"]} if turn.get("kind") else {}))
+                 started: Optional[float] = None, synthesize: bool = True, request_id: str = "") -> Response:
+    """Record one agent turn on the call and answer Twilio with it.
+
+    The turn is spoken in the language its text was written in, carried on the
+    turn itself rather than read from the call again, so words and voice match.
+    `request_id` (Twilio's idempotency token) is kept on the line, so a retry of
+    the same request is answered with it again instead of being run twice.
+    """
+    spoken = turn.get("language") or call.language
+    ends = turn["intent"] != "continue"
+    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=spoken,
+            **({"kind": turn["kind"]} if turn.get("kind") else {}),
+            **({"request": request_id} if request_id else {}), **({"end": True} if ends else {}))
     vr = VoiceResponse()
-    if turn["intent"] != "continue":
+    if ends:
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
-        await _speak(vr, turn["reply"], call.language, audio_id, started, synthesize)
+        await _speak(vr, turn["reply"], spoken, audio_id, started, synthesize)
         # Someone who has just agreed to a booking text is not also put through.
         transfer_to = (await _handoff_number(db, call)
                        if turn["intent"] == "handoff" and not turn.get("booking_sent") else None)
@@ -197,7 +210,7 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
         vr.hangup()
     else:
         gather = _gather(call)
-        await _speak(gather, turn["reply"], call.language, audio_id, started, synthesize)
+        await _speak(gather, turn["reply"], spoken, audio_id, started, synthesize)
         vr.append(gather)
         vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
     await db.commit()
@@ -208,20 +221,75 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     return twiml(vr)
 
 
-async def _respond_with_turn(db: AsyncSession, call: Call, mode: str,
-                             started: Optional[float] = None) -> Response:
+async def _respond_with_turn(db: AsyncSession, call: Call, mode: str, started: Optional[float] = None,
+                             decision: Optional[language_switch.Decision] = None, request_id: str = "") -> Response:
     """Ask the model for the next line. `started` is when the webhook began, so the time
-    already spent loading the call counts against the model's deadline."""
+    already spent loading the call counts against the model's deadline. `decision` is
+    this turn's language decision, already applied to the call."""
     started = started if started is not None else time.monotonic()
     ctx = await call_context(db, call)
-    turn = await agent_turn(ctx, call.transcript or [], mode, deadline=_model_deadline(started))
+    turn = await agent_turn(ctx, call.transcript or [], mode, deadline=_model_deadline(started),
+                            extra_instruction=language_switch.instruction(decision))
+    turn = language_switch.guard_turn(turn, decision)
     # A request for a person becomes the booking-link offer when one can be sent.
     turn = await booking.intercept_turn(db, call, turn)
-    return await _reply(db, call, turn, started=started)
+    return await _reply(db, call, turn, started=started, request_id=request_id)
+
+
+def _answered(call: Call, request_id: str) -> Optional[int]:
+    """The transcript index of the agent line that already answered this request, if any."""
+    if not request_id:
+        return None
+    return next((i for i, t in enumerate(call.transcript or [])
+                 if t.get("speaker") == "agent" and t.get("request") == request_id), None)
+
+
+def _answer_to_same_words(call: Call, speech: str) -> Optional[int]:
+    """The agent line that answered `speech`, when it is what the prospect said last.
+
+    Used only after losing the claim to a request that was running at the same
+    moment: then the same words mean the same utterance, sent twice.
+    """
+    transcript = call.transcript or []
+    said = [i for i, t in enumerate(transcript) if t.get("speaker") == "prospect"]
+    if not speech or not said or (transcript[said[-1]].get("text") or "").strip() != speech:
+        return None
+    return next((i for i in range(len(transcript) - 1, said[-1], -1) if transcript[i].get("speaker") == "agent"),
+                None)
+
+
+async def _repeat(db: AsyncSession, call: Call, index: int, started: float) -> Response:
+    """Answer a repeated request exactly as the first was answered, and do nothing again:
+    no model call, no language decision, no text message, no transcript line."""
+    entry = call.transcript[index]
+    vr = VoiceResponse()
+    spoken = entry.get("lang") or call.language
+    if entry.get("end") or entry.get("kind") == "voicemail":
+        await _speak(vr, entry.get("text") or "", spoken, started=started)
+        after = call.transcript[index + 1:index + 2]
+        if after and after[0].get("kind") == "transfer":
+            transfer_to = await _handoff_number(db, call)
+            if transfer_to:
+                vr.dial(transfer_to, caller_id=call.from_number or None, timeout=25)
+        vr.hangup()
+    else:
+        gather = _gather(call)
+        await _speak(gather, entry.get("text") or "", spoken, started=started)
+        vr.append(gather)
+        vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
+    return twiml(vr)
+
+
+def _listen_again(call: Call) -> Response:
+    """For a turn that lost to a newer one: say nothing, and keep listening."""
+    vr = VoiceResponse()
+    vr.append(_gather(call))
+    vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
+    return twiml(vr)
 
 
 async def _leave_voicemail(db: AsyncSession, call: Call, started: Optional[float] = None,
-                           heard: str = "") -> Response:
+                           heard: str = "", request_id: str = "") -> Response:
     """Speak the message onto the machine, note that it was left, and end the call.
 
     `heard` is the greeting that gave the machine away when the telephony provider
@@ -238,7 +306,7 @@ async def _leave_voicemail(db: AsyncSession, call: Call, started: Optional[float
         _append(call, "system", heard, kind="voicemail_greeting")
         vr.pause(length=1)  # the beep usually follows the greeting
     await _speak(vr, message, call.language, started=started)
-    _append(call, "agent", message, kind="voicemail")
+    _append(call, "agent", message, kind="voicemail", **({"request": request_id} if request_id else {}))
     call.voicemail_left = True
     call.status = "voicemail"
     vr.hangup()
@@ -291,37 +359,62 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
     call, tenant = await _load_call(db, call_id)
     form = await _verified_form(request, tenant, call)
     speech = (form.get("SpeechResult") or "").strip()
+    # Twilio sends the same token again when it retries a request.
+    request_id = (request.headers.get(IDEMPOTENCY_HEADER) or "")[:120]
+    answered = _answered(call, request_id)
+    if answered is not None:
+        return await _repeat(db, call, answered, started)
+    if not await claim_call_turn(db, call):
+        # Another request for this call was answered while this one was loading.
+        await db.rollback()
+        await db.refresh(call)
+        answered = _answered(call, request_id) if request_id else _answer_to_same_words(call, speech)
+        if answered is not None:
+            return await _repeat(db, call, answered, started)
+        logger.warning("Call %s: a turn arrived while another was being answered; it was not processed", call.id)
+        return _listen_again(call)
     if speech:
         # Without machine detection (refused on trial accounts) an unanswered mobile
         # reaches us as speech: its voicemail greeting. Leave the message instead of
         # interviewing a recording.
         if not prospect_spoke(call) and sounds_like_voicemail(speech):
-            return await _leave_voicemail(db, call, started, heard=speech)
+            return await _leave_voicemail(db, call, started, heard=speech, request_id=request_id)
         call.silence_count = 0
         _append(call, "prospect", speech, confidence=form.get("Confidence"))
+        # Twilio reports no language, and its Confidence is about the words, so the
+        # words alone decide. The reply below is written and spoken in the result.
+        decision = language_switch.decide(call, speech)
+        language_switch.apply(call, decision)
+        if decision.action in ("clarify", "unsupported"):
+            turn = await language_question(db, call, decision, deadline=_model_deadline(started))
+            return await _reply(db, call, turn, started=started, request_id=request_id)
         if booking.awaiting_consent(call):
+            if decision.request:
+                # "Hindi mein bolo" answers neither yes nor no, even with an "okay" in it:
+                # ask the same question again in the language they chose.
+                turn = await booking.repeat_offer(db, call, deadline=_model_deadline(started))
+                return await _reply(db, call, turn, started=started, request_id=request_id)
             # The answer to "shall I text you the link?" is read by code, not the model.
             turn = await booking.consent_turn(db, call, speech, deadline=_model_deadline(started))
-            return await _reply(db, call, turn, started=started)
+            return await _reply(db, call, turn, started=started, request_id=request_id)
         mode = "wrap_up" if call.turn_count >= MAX_TURNS else "reply"
-    else:
-        call.silence_count += 1
-        if call.silence_count >= 2:
-            if not prospect_spoke(call):
-                # Nobody has said a word. Most often that is an answering machine whose
-                # greeting finished before the agent did, so leave the message rather
-                # than a goodbye recorded into an empty mailbox.
-                return await _leave_voicemail(db, call, started)
-            vr = VoiceResponse()
-            goodbye = "It seems this isn't a good time. We'll try you again later. Goodbye!"
-            _append(call, "agent", goodbye)
-            await apply_agent_intent(db, call, "end")
-            await _speak(vr, goodbye, call.language, started=started)
-            vr.hangup()
-            await db.commit()
-            return twiml(vr)
-        mode = "silence"
-    return await _respond_with_turn(db, call, mode, started)
+        return await _respond_with_turn(db, call, mode, started, decision, request_id)
+    call.silence_count += 1
+    if call.silence_count >= 2:
+        if not prospect_spoke(call):
+            # Nobody has said a word. Most often that is an answering machine whose
+            # greeting finished before the agent did, so leave the message rather
+            # than a goodbye recorded into an empty mailbox.
+            return await _leave_voicemail(db, call, started, request_id=request_id)
+        vr = VoiceResponse()
+        goodbye, spoken = language_switch.line("goodbye", call.language)
+        _append(call, "agent", goodbye, lang=spoken, end=True, **({"request": request_id} if request_id else {}))
+        await apply_agent_intent(db, call, "end")
+        await _speak(vr, goodbye, spoken, started=started)
+        vr.hangup()
+        await db.commit()
+        return twiml(vr)
+    return await _respond_with_turn(db, call, "silence", started, request_id=request_id)
 
 
 @router.post("/voice/status")

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import BusinessProfile, Call, Campaign, Lead, Tenant
+from app.services import language_switch
 from app.services.gemini_service import gemini_service
 from app.services.languages import get_language, language_note
 from app.services.persona import default_objective, handoff_party, signoff
@@ -76,8 +77,8 @@ def call_is_recorded(call: Call) -> bool:
 # the model too little time to answer. So a call's context is read once (while the
 # phone rings, when the opening is prepared) and reused for each of its turns. What
 # can change mid-call is worked out again every turn from the call itself: whether a
-# booking link may still be offered (not once it was offered, declined or sent) and
-# whether the call is recorded.
+# booking link may still be offered (not once it was offered, declined or sent),
+# whether the call is recorded, and the language, which the prospect can change.
 _CONTEXT_TTL_SECONDS = 1800
 _CONTEXT_MAX_ENTRIES = 200
 _contexts: dict[str, tuple[float, "AgentContext"]] = {}
@@ -93,7 +94,7 @@ async def call_context(db: AsyncSession, call: Call) -> AgentContext:
         ctx = entry[1]
         link_handled = any(t.get("kind") in booking.MARKERS for t in call.transcript or [])
         return replace(ctx, can_text_link=ctx.can_text_link and not link_handled,
-                       recorded=call_is_recorded(call))
+                       recorded=call_is_recorded(call), language=call.language or ctx.language)
     ctx = await build_context(db, call)
     for key in [k for k, (expires, _) in _contexts.items() if expires <= now]:
         _contexts.pop(key, None)
@@ -183,8 +184,13 @@ def _transcript_text(transcript: list[dict[str, Any]], ctx: AgentContext) -> str
 
 
 async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply",
-                     deadline: Optional[float] = None) -> dict[str, Any]:
-    """mode: opening | reply | silence | wrap_up"""
+                     deadline: Optional[float] = None, extra_instruction: str = "") -> dict[str, Any]:
+    """mode: opening | reply | silence | wrap_up | language_question | booking_*
+
+    `extra_instruction` comes first in this turn's task — a language switch the
+    platform has already decided, for example. The result's "language" is the
+    language its reply is written in, which is what it must be spoken in.
+    """
     instructions = {
         "opening": ("This is your first line of the call. Greet the prospect, say you are an AI assistant calling "
                     "on behalf of the company, {recording_disclosure}reference their requirement in a few words, "
@@ -211,6 +217,8 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         "booking_sent": ("The prospect agreed, and the booking link is being texted to this number now. Thank them, "
                          "say they can choose any time that suits them and will get a confirmation once they book, "
                          "and close the call politely. Never say the meeting is already booked."),
+        # The question itself arrives as extra_instruction; the platform decided it.
+        "language_question": "Keep \"intent\": \"continue\".",
     }
     disclosure = "mention the call may be recorded for quality, " if ctx.recorded else ""
     instructions["opening"] = instructions["opening"].format(recording_disclosure=disclosure)
@@ -246,7 +254,7 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         language_name=lang["name"],
         language_note=language_note(ctx.language),
         transcript=_transcript_text(transcript, ctx),
-        turn_instruction=instructions.get(mode, instructions["reply"]),
+        turn_instruction=extra_instruction + instructions.get(mode, instructions["reply"]),
     )
     generate = gemini_service.generate_object(prompt)
     try:
@@ -261,18 +269,52 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
     intent = (raw.get("intent") or "continue").strip().lower()
     if intent not in INTENTS:
         intent = "continue"
-    if not reply:
-        reply = ("Sorry, I didn't catch that — could you say it again?" if mode != "opening" else
-                 f"Hello, this is {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name}. Is now a good time?")
+    language = ctx.language
+    fallback = not reply
+    if fallback:
+        # Said in the call's language when there is a scripted line for it, and
+        # otherwise in English — in an English voice, never an English line in a
+        # Hindi voice.
+        if mode == "opening":
+            reply = (f"Hello, this is {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name}. "
+                     f"Is now a good time?")
+            language = language_switch.english_for(ctx.language)
+        else:
+            reply, language = language_switch.line("didnt_catch", ctx.language)
     if mode == "wrap_up" and intent == "continue":
         intent = "end"
     return {
         "reply": reply,
+        "language": language,
+        "fallback": fallback,
         "intent": intent,
         "is_objection": bool(raw.get("is_objection")),
         "callback_at": parse_callback(raw.get("callback_at_local"), ctx.timezone),
         "meeting_at": parse_callback(raw.get("meeting_at_local"), ctx.timezone) if intent in ("interested", "handoff") else None,
     }
+
+
+async def language_question(db: AsyncSession, call: Call, decision: "language_switch.Decision",
+                            deadline: Optional[float] = None) -> dict[str, Any]:
+    """Ask which language, or say the one asked for is not available. The call goes on.
+
+    A scripted line is used where there is one, which also saves a phone webhook the
+    time of loading the full context. The model phrases it in other languages.
+    """
+    scripted = language_switch.scripted_question(call, decision)
+    if scripted:
+        reply, language = scripted
+    else:
+        ctx = await call_context(db, call)
+        turn = await agent_turn(ctx, call.transcript or [], "language_question", deadline=deadline,
+                                extra_instruction=language_switch.question_instruction(call, decision))
+        reply, language = turn["reply"], turn["language"]
+        if turn["fallback"]:
+            key = "unsupported" if decision.action == "unsupported" else "clarify"
+            reply, language = language_switch.line(key, call.language, options=language_switch.options(call),
+                                                   requested=decision.requested)
+    return {"reply": reply, "language": language, "intent": "continue", "is_objection": False,
+            "callback_at": None, "meeting_at": None, "kind": "language_clarify"}
 
 
 def parse_callback(value: Optional[str], tz: str) -> Optional[datetime]:

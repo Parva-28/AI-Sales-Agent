@@ -29,6 +29,7 @@ from typing import Any, Optional
 
 from app.db import SessionLocal
 from app.models.db_models import Call
+from app.services import language_switch
 from app.services.languages import get_language
 from app.services.voice_agent import AgentContext, agent_turn, call_context
 from app.services.voice_service import voice_service
@@ -67,6 +68,7 @@ def plain_greeting(ctx: AgentContext) -> dict[str, Any]:
     recorded = " This call may be recorded for quality." if ctx.recorded else ""
     return {"reply": (f"Hello, this is {ctx.agent_name}, an AI assistant calling on behalf of "
                       f"{ctx.company_name}.{recorded} Is now a good time?"),
+            "language": language_switch.english_for(ctx.language),  # English words need an English voice
             "intent": "continue", "is_objection": False, "callback_at": None, "meeting_at": None}
 
 
@@ -99,7 +101,7 @@ async def prepare(call_id: str) -> None:
         entry.fallback = plain_greeting(ctx)
         entry.turn = await agent_turn(ctx, [], "opening")
         entry.text_ready.set()  # usable from here on, with or without the voice
-        lang = get_language(language)
+        lang = get_language(entry.turn.get("language") or language)
         configured, _ = voice_service.is_configured()
         if configured and lang["sarvam"]:
             entry.audio_id = await voice_service.synthesize_cached(entry.turn["reply"], lang["sarvam"],

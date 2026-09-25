@@ -12,7 +12,8 @@ LANGUAGES: dict[str, dict[str, Any]] = {
     "en-GB": {"name": "English (UK)", "bcp47": "en-GB", "say_voice": "Polly.Amy", "sarvam": None},
     "hi": {"name": "Hindi", "bcp47": "hi-IN", "say_voice": "Polly.Aditi", "sarvam": "hi-IN"},
     "bn": {"name": "Bengali", "bcp47": "bn-IN", "say_voice": "Google.bn-IN-Standard-A", "sarvam": "bn-IN"},
-    "ta": {"name": "Tamil", "bcp47": "ta-IN", "say_voice": "Google.ta-IN-Standard-A", "sarvam": "ta-IN"},
+    # Twilio lists no ta-IN-Standard-A voice; Standard-C is on its list.
+    "ta": {"name": "Tamil", "bcp47": "ta-IN", "say_voice": "Google.ta-IN-Standard-C", "sarvam": "ta-IN"},
     "te": {"name": "Telugu", "bcp47": "te-IN", "say_voice": "Google.te-IN-Standard-A", "sarvam": "te-IN"},
     "kn": {"name": "Kannada", "bcp47": "kn-IN", "say_voice": "Google.kn-IN-Standard-A", "sarvam": "kn-IN"},
     "ml": {"name": "Malayalam", "bcp47": "ml-IN", "say_voice": "Google.ml-IN-Standard-A", "sarvam": "ml-IN"},
@@ -23,8 +24,26 @@ LANGUAGES: dict[str, dict[str, Any]] = {
     "fr": {"name": "French", "bcp47": "fr-FR", "say_voice": "Polly.Lea", "sarvam": None},
     "de": {"name": "German", "bcp47": "de-DE", "say_voice": "Polly.Vicki", "sarvam": None},
     "pt": {"name": "Portuguese (Brazil)", "bcp47": "pt-BR", "say_voice": "Polly.Camila", "sarvam": None},
-    "ar": {"name": "Arabic", "bcp47": "ar-AE", "say_voice": "Polly.Zeina", "sarvam": None},
+    # Recognition is ar-AE; Twilio lists Polly.Zeina under the language code "arb".
+    "ar": {"name": "Arabic", "bcp47": "ar-AE", "say_voice": "Polly.Zeina", "say_language": "arb", "sarvam": None},
 }
+
+# Which languages a phone call can switch between on its own. Twilio's only
+# multilingual recognizer is <Gather language="multi"> with Deepgram nova-3, which
+# covers English, Spanish, French, German, Hindi, Russian, Portuguese, Japanese,
+# Italian and Dutch; these are the ones on the list above. A call in any other
+# language is recognized in that language alone: the prospect can still ask to
+# switch, but only if the request is understood in it, and a switch cannot be
+# heard from their speech.
+MULTILINGUAL_PHONE = {"en", "hi", "es", "fr", "de", "pt"}
+
+
+def phone_switching(code: Optional[str]) -> str:
+    """"automatic" (either way, asked or heard) or "on_request" (asking only, may be misheard)."""
+    from app.config import settings
+
+    base = (code or "en").split("-")[0].lower()
+    return "automatic" if settings.multilingual_stt and base in MULTILINGUAL_PHONE else "on_request"
 
 CODE_SWITCH_NOTE = (
     "Code-switch naturally to English for technical terms and product names, as a bilingual professional would."
@@ -112,4 +131,5 @@ def language_note(code: str) -> str:
 
 
 def list_languages() -> list[dict[str, Any]]:
-    return [{"code": c, "name": v["name"], "naturalVoice": bool(v["sarvam"])} for c, v in LANGUAGES.items()]
+    return [{"code": c, "name": v["name"], "naturalVoice": bool(v["sarvam"]), "phoneSwitching": phone_switching(c)}
+            for c, v in LANGUAGES.items()]
