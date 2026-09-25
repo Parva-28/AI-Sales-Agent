@@ -551,6 +551,44 @@ class RecoveryApiTests(RecoveryDatabaseTests):
         self.assertIn("recovery.paused", actions)
         self.assertIn("recovery.resumed", actions)
 
+    async def test_resuming_before_the_first_email_sends_it_on_the_next_tick(self):
+        lead = await self.drop_lead()
+        call = await self.dropped_call(lead)
+        await handle_status(self.db, call, "completed", 4, None)
+        await self.db.commit()
+        workflow = (await self.workflows())[0]
+        await self.client.post(f"/recovery/workflows/{workflow.id}/pause", json={"paused": True})
+        # The first email falls due while the sequence is paused: nothing is written.
+        workflow.next_followup_at = utcnow() - timedelta(seconds=1)
+        await self.db.commit()
+        await recovery_runner.tick()
+        self.assertEqual(await self.emails(), [])
+
+        await self.client.post(f"/recovery/workflows/{workflow.id}/pause", json={"paused": False})
+        with patch("app.services.recovery_email.gemini_service.generate_object",
+                   new=AsyncMock(side_effect=Exception("offline"))):
+            await recovery_runner.tick()
+        await self.send_queued()
+        await self.db.commit()
+        initial = [m for m in await self.emails() if m.message_type == "recovery_initial"]
+        self.assertEqual(len(initial), 1)
+        self.assertEqual(initial[0].delivery_status, "sent")
+
+    async def test_send_now_before_the_first_email_sends_the_first_email(self):
+        lead = await self.drop_lead()
+        call = await self.dropped_call(lead)
+        await handle_status(self.db, call, "completed", 4, None)
+        await self.db.commit()
+        workflow = (await self.workflows())[0]
+        with patch("app.services.recovery_email.gemini_service.generate_object",
+                   new=AsyncMock(side_effect=Exception("offline"))):
+            first = await self.client.post(f"/recovery/workflows/{workflow.id}/send-followup")
+            self.assertEqual(first.status_code, 200)
+            again = await self.client.post(f"/recovery/workflows/{workflow.id}/send-followup")
+            self.assertEqual(again.status_code, 400)
+        types = [m.message_type for m in await self.emails()]
+        self.assertEqual(types, ["recovery_initial"])
+
     async def test_cancelling_hands_the_lead_back(self):
         lead, workflow = await self.start_sequence()
         await self.send_queued()

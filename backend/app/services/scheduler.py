@@ -144,8 +144,9 @@ async def jobs_tick() -> None:
 
 async def recovery_tick() -> None:
     # Sends recovery follow-ups and closes sequences that ran out of attempts.
-    # Nothing here is urgent to the minute, but it must never run twice at once:
-    # two instances advancing one workflow would email the prospect twice.
+    # It runs every minute so the first email lands close to its short initial
+    # delay, and it must never run twice at once: two instances advancing one
+    # workflow would email the prospect twice.
     await locked("recovery_tick", 600, recovery_runner.tick)
 
 
@@ -157,7 +158,7 @@ def start() -> None:
     scheduler.add_job(session_cleanup, "interval", hours=24, id="session_cleanup", max_instances=1, coalesce=True)
     scheduler.add_job(delivery_tick, "interval", seconds=15, id="delivery_tick", max_instances=1, coalesce=True)
     scheduler.add_job(email_outbox_tick, "interval", seconds=20, id="email_outbox_tick", max_instances=1, coalesce=True)
-    scheduler.add_job(recovery_tick, "interval", minutes=5, id="recovery_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(recovery_tick, "interval", minutes=1, id="recovery_tick", max_instances=1, coalesce=True)
     scheduler.add_job(jobs_tick, "interval", seconds=20, id="jobs_tick", max_instances=1, coalesce=True)
     scheduler.start()
     logger.info("Scheduler started (campaign tick every %ss, discovery check every 30m)", settings.campaign_tick_seconds)

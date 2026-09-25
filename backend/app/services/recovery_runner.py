@@ -174,7 +174,10 @@ async def _advance(db: AsyncSession, workflow: RecoveryWorkflow) -> None:
     if campaign and campaign.status == "paused":
         workflow.next_followup_at = utcnow() + timedelta(hours=1)
         return
-    if not config.enabled or workflow.paused:
+    if workflow.paused:
+        # Leave the timer alone, so resuming picks up where the schedule stood.
+        return
+    if not config.enabled:
         workflow.next_followup_at = utcnow() + timedelta(hours=1)
         return
     if await recovery.is_suppressed(db, workflow.tenant_id, lead.email or ""):
@@ -209,6 +212,7 @@ async def tick() -> None:
         due = (await db.execute(select(RecoveryWorkflow).where(
             RecoveryWorkflow.next_followup_at.is_not(None),
             RecoveryWorkflow.next_followup_at <= now,
+            RecoveryWorkflow.paused.is_(False),
             RecoveryWorkflow.status.not_in(recovery.TERMINAL_STATUSES),
         ).order_by(RecoveryWorkflow.next_followup_at).limit(BATCH_SIZE))).scalars().all()
         for workflow in due:

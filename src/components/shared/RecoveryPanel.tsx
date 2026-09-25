@@ -235,7 +235,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                   leftIcon={<Send className="w-4 h-4" />}
                   onClick={() => act('followup', () => api.post(`/recovery/workflows/${workflow.id}/send-followup`))}
                 >
-                  Send follow-up now
+                  {workflow.initialEmailSentAt ? 'Send follow-up now' : 'Send first email now'}
                 </Button>
                 <Button
                   variant="danger"

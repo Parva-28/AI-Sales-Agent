@@ -135,7 +135,10 @@ async def pause(workflow_id: str, body: PauseBody, current: CurrentUser = Depend
     if workflow.status in recovery.TERMINAL_STATUSES:
         raise HTTPException(400, "This recovery sequence has already finished")
     workflow.paused = body.paused
-    if not body.paused and workflow.next_followup_at is None:
+    if not body.paused and (workflow.next_followup_at is None
+                            or (workflow.status == "pending_email" and not workflow.initial_email_sent_at)):
+        # The first email is overdue by the time anyone resumes it, and a pause
+        # used to push its timer back an hour, so send it on the next tick.
         workflow.next_followup_at = utcnow()
     audit(db, "recovery.paused" if body.paused else "recovery.resumed", tenant_id=current.tenant_id,
           actor_user_id=current.user.id, actor_email=current.user.email,
@@ -182,6 +185,20 @@ async def send_followup_now(workflow_id: str, current: CurrentUser = Depends(get
         from app.models.db_models import Campaign
         campaign = await db.get(Campaign, workflow.campaign_id)
     config = recovery.resolve_settings(campaign)
+    if workflow.status == "pending_email" and not workflow.initial_email_sent_at:
+        # Nothing has reached the prospect yet, so a follow-up would refer to an
+        # email they never got: send the first one instead.
+        queued = (await db.execute(select(EmailMessage.id).where(
+            EmailMessage.workflow_id == workflow.id,
+            EmailMessage.message_type == "recovery_initial"))).first()
+        if queued:
+            raise HTTPException(400, "The first email is already on its way")
+        await recovery_runner.send_initial(db, workflow, lead, campaign, config)
+        audit(db, "recovery.initial_forced", tenant_id=current.tenant_id, actor_user_id=current.user.id,
+              actor_email=current.user.email, target_type="lead", target_id=lead.id,
+              detail={"workflowId": workflow.id})
+        await db.commit()
+        return _workflow_out(workflow)
     if workflow.followup_count >= config.max_followups:
         raise HTTPException(400, "Every automated follow-up for this sequence has been used")
 
