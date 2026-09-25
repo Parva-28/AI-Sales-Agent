@@ -17,7 +17,12 @@ _scratch = tempfile.TemporaryDirectory(prefix="khoj-regressions-")
 # is green only on a machine whose .env happens to carry a real Twilio token.
 os.environ.update(DATABASE_URL=f"sqlite+aiosqlite:///{Path(_scratch.name).as_posix()}/test.db",
                   DEBUG="false", RUN_SCHEDULER="false", JWT_SECRET="regression-only-" + "x" * 40,
-                  TWILIO_AUTH_TOKEN="regression-only-twilio-token")
+                  TWILIO_AUTH_TOKEN="regression-only-twilio-token",
+                  # A developer's .env may carry real SMS and Calendly keys. Tests that
+                  # need the booking link turn it on themselves; everything else must
+                  # see a server where it is off, or a handoff test becomes a text offer.
+                  SMSGATE_ENABLED="false", CALENDLY_TOKEN="", BOOKING_FOLLOWUP_ENABLED="false",
+                  SMSGATE_WEBHOOK_SIGNING_KEY="")
 
 import httpx
 from sqlalchemy import select

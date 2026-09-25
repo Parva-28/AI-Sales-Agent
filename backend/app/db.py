@@ -50,11 +50,17 @@ def _engine_kwargs() -> dict[str, Any]:
         return {"connect_args": {"check_same_thread": False}}
 
     kwargs: dict[str, Any] = {
+        # A connection the server dropped is still found and replaced before use.
         "pool_pre_ping": True,
         "pool_size": max(1, settings.db_pool_size),
         "max_overflow": max(0, settings.db_max_overflow),
-        # Recycle well inside the idle timeout a managed Postgres applies.
-        "pool_recycle": 300,
+        # Opening a connection to a distant database costs about three seconds,
+        # and a Twilio webhook has about five. Recycling every five minutes put
+        # that cost inside live calls, so connections now live for half an hour
+        # and the most recently used one is handed out first: the warm
+        # connections stay warm and only idle ones age out.
+        "pool_recycle": 1800,
+        "pool_use_lifo": True,
     }
     # Supabase's transaction pooler listens on 6543; treat it as pooled even when
     # DB_POOLED_CONNECTION was not set, or every second query fails.

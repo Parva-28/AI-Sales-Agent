@@ -23,6 +23,7 @@ from twilio.request_validator import RequestValidator
 
 from app.config import settings
 from app.models.db_models import Call
+from app.routers import twilio_webhooks
 from app.services import audio_cache, call_opening
 from app.services.voice_agent import build_context
 from app.services.voice_service import voice_service
@@ -30,6 +31,15 @@ from app.services.voice_service import voice_service
 OPENING = {"reply": "Good morning, this is Rizzon, an AI assistant calling on behalf of Futurrizon.",
            "intent": "continue", "is_objection": False, "callback_at": None}
 WAV = base64.b64encode(b"RIFF----WAVEfmt ").decode()
+
+
+def ready(turn, audio_id, expires=None) -> "call_opening.Opening":
+    """An opening fully prepared while the phone rang."""
+    entry = call_opening.Opening(expires=expires if expires is not None else time.monotonic() + 60,
+                                 turn=turn, audio_id=audio_id)
+    entry.text_ready.set()
+    entry.audio_ready.set()
+    return entry
 
 
 class CallFixture(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +78,7 @@ class PreparedOpeningTests(CallFixture):
              patch.object(voice_service, "is_configured", return_value=(True, [])), \
              patch.object(voice_service, "synthesize_cached", new=AsyncMock(return_value="audio-1")):
             await call_opening.prepare(call.id)
-        prepared = call_opening.take(call.id)
+        prepared = await call_opening.take(call.id)
         self.assertEqual(prepared["turn"]["reply"], OPENING["reply"])
         self.assertEqual(prepared["audio_id"], "audio-1", "the voice is made in advance, not during the webhook")
 
@@ -77,24 +87,90 @@ class PreparedOpeningTests(CallFixture):
         with patch("app.services.call_opening.agent_turn", new=AsyncMock(return_value=OPENING)), \
              patch.object(voice_service, "is_configured", return_value=(False, ["SARVAM_API_KEY"])):
             await call_opening.prepare(call.id)
-        self.assertIsNotNone(call_opening.take(call.id))
-        self.assertIsNone(call_opening.take(call.id), "a second webhook must not replay the same greeting")
+        self.assertIsNotNone(await call_opening.take(call.id))
+        self.assertIsNone(await call_opening.take(call.id), "a second webhook must not replay the same greeting")
 
     async def test_a_stale_opening_is_not_used(self):
         call = await self.a_call()
-        call_opening._prepared[call.id] = (time.monotonic() - 1, {"turn": OPENING, "audio_id": None})
-        self.assertIsNone(call_opening.take(call.id))
+        call_opening._prepared[call.id] = ready(OPENING, None, expires=time.monotonic() - 1)
+        self.assertIsNone(await call_opening.take(call.id))
 
     async def test_a_call_that_never_arrives_is_given_up_on_quietly(self):
         with patch.object(call_opening, "_ROW_ATTEMPTS", 2), patch.object(call_opening, "_ROW_WAIT_SECONDS", 0):
             await call_opening.prepare("call_never_committed")
-        self.assertIsNone(call_opening.take("call_never_committed"))
+        self.assertIsNone(await call_opening.take("call_never_committed"))
 
     async def test_a_failure_while_preparing_never_reaches_the_dialler(self):
         call = await self.a_call()
         with patch("app.services.call_opening.agent_turn", new=AsyncMock(side_effect=RuntimeError("model down"))):
             await call_opening.prepare(call.id)  # must not raise: the call is already ringing
-        self.assertIsNone(call_opening.take(call.id))
+        prepared = await call_opening.take(call.id)
+        self.assertIn("AI assistant calling on behalf of", prepared["turn"]["reply"],
+                      "the prospect still hears a plain greeting")
+        self.assertIsNone(prepared["audio_id"])
+
+
+class GreetingHandoverTests(CallFixture):
+    """The prospect answers while the greeting is still being prepared."""
+
+    async def test_a_greeting_still_being_written_is_waited_for_not_written_twice(self):
+        call = await self.a_call(language="en")
+
+        async def slow_opening(*_args, **_kwargs):
+            await asyncio.sleep(0.4)
+            return OPENING
+
+        with patch("app.services.call_opening.agent_turn", new=slow_opening), \
+             patch.object(voice_service, "is_configured", return_value=(False, ["SARVAM_API_KEY"])), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock()) as live_model:
+            preparing = asyncio.create_task(call_opening.prepare(call.id))
+            await asyncio.sleep(0.1)  # the prospect picks up on the first ring
+            response = await self.answer(call)
+            await preparing
+        self.assertIn(OPENING["reply"], response.text)
+        self.assertEqual(live_model.await_count, 0, "the greeting is never written a second time")
+
+    async def test_a_voice_that_is_not_ready_is_waited_for_briefly_then_skipped(self):
+        call = await self.a_call(language="en-IN")
+        async def late_voice(*_args, **_kwargs):
+            await asyncio.sleep(5)
+            return "audio-late"
+
+        synthesis = AsyncMock(side_effect=late_voice)
+        with patch("app.services.call_opening.agent_turn", new=AsyncMock(return_value=OPENING)), \
+             patch.object(voice_service, "is_configured", return_value=(True, [])), \
+             patch.object(voice_service, "synthesize_cached", new=synthesis), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock()) as live_model:
+            preparing = asyncio.create_task(call_opening.prepare(call.id))
+            await asyncio.sleep(0.1)
+            started = time.monotonic()
+            response = await self.answer(call)
+            elapsed = time.monotonic() - started
+            preparing.cancel()
+        self.assertIn("<Say", response.text, "the written line in the provider's voice")
+        self.assertIn(OPENING["reply"], response.text)
+        self.assertLess(elapsed, call_opening.AUDIO_WAIT_SECONDS + 1.0, "only a short wait for the voice")
+        self.assertEqual(synthesis.await_count, 1, "the voice is not made a second time inside the webhook")
+        self.assertEqual(live_model.await_count, 0)
+
+    async def test_a_model_too_slow_for_the_call_gives_a_plain_greeting(self):
+        call = await self.a_call(language="en")
+
+        async def never_writes(*_args, **_kwargs):
+            await asyncio.sleep(30)
+
+        with patch.object(settings, "voice_reply_budget_seconds", 1.0), \
+             patch("app.services.call_opening.agent_turn", new=never_writes), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock()) as live_model:
+            preparing = asyncio.create_task(call_opening.prepare(call.id))
+            await asyncio.sleep(0.2)
+            started = time.monotonic()
+            response = await self.answer(call)
+            elapsed = time.monotonic() - started
+            preparing.cancel()
+        self.assertIn("AI assistant calling on behalf of", response.text)
+        self.assertLess(elapsed, 1.5, "answered inside Twilio's patience")
+        self.assertEqual(live_model.await_count, 0, "not written twice, even when late")
 
 
 class SynthesisDeadlineTests(unittest.IsolatedAsyncioTestCase):
@@ -126,7 +202,7 @@ class AnswerWebhookTests(CallFixture):
 
     async def test_a_prepared_greeting_is_played_without_asking_the_model_again(self):
         call = await self.a_call()
-        call_opening._prepared[call.id] = (time.monotonic() + 60, {"turn": OPENING, "audio_id": "audio-42"})
+        call_opening._prepared[call.id] = ready(OPENING, "audio-42")
         with patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock()) as model:
             response = await self.answer(call)
         self.assertEqual(response.status_code, 200)
@@ -181,13 +257,31 @@ class AnswerWebhookTests(CallFixture):
         await self.db.refresh(call)
         self.assertTrue(call.transcript, "whatever was said is still on the record")
 
-    async def test_the_model_is_given_the_budget_that_speech_will_not_need(self):
+    async def test_the_model_is_given_what_is_left_of_the_budget(self):
         call = await self.a_call(language="en")
         with patch.object(settings, "voice_reply_budget_seconds", 4.0), \
              patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock(return_value=OPENING)) as model:
             await self.answer(call)
-        self.assertAlmostEqual(model.await_args.kwargs["deadline"], 3.0, delta=0.01,
-                               msg="the model gets the webhook budget less the reserve speech needs")
+        deadline = model.await_args.kwargs["deadline"]
+        self.assertLess(deadline, 3.5, "time spent loading the call and half a second to save it are not the model's")
+        self.assertGreater(deadline, 3.0, "a fast load leaves the model nearly all of it")
+
+    async def test_a_slow_database_load_shrinks_the_model_deadline(self):
+        """Loading the call from a distant database is time Twilio is already counting."""
+        call = await self.a_call(language="en")
+        real_load = twilio_webhooks._load_call
+
+        async def slow_load(*args, **kwargs):
+            await asyncio.sleep(1.5)
+            return await real_load(*args, **kwargs)
+
+        with patch.object(settings, "voice_reply_budget_seconds", 4.0), \
+             patch.object(twilio_webhooks, "_load_call", new=slow_load), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock(return_value=OPENING)) as model:
+            await self.answer(call)
+        deadline = model.await_args.kwargs["deadline"]
+        self.assertLess(deadline, 2.05, "4s budget - 1.5s already spent loading - 0.5s to save")
+        self.assertGreater(deadline, 1.7)
 
 
 class HandoffTests(CallFixture):

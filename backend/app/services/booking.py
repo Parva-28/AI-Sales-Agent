@@ -262,6 +262,18 @@ def consent_decision(text: str) -> str:
     return "unclear"
 
 
+def may_offer(call: Call, tenant: Optional[Tenant], lead: Optional[Lead]) -> bool:
+    """The prompt's quick version of can_offer, from what is already loaded.
+
+    It runs on every turn of a live call, where each database round trip is time
+    Twilio is counting, so it makes none; intercept_turn runs the full check
+    (Do-Not-Call, an existing invite) only when the prospect asks for a person.
+    """
+    return bool(call.channel == "phone" and tenant and lead and lead.tenant_id == call.tenant_id
+                and lead.status != "do_not_call" and not _markers(call)
+                and not unavailable_reason(tenant) and recipient_for(call))
+
+
 async def can_offer(db: AsyncSession, call: Call) -> bool:
     """Whether the agent may offer to text a booking link on this call, right now."""
     if call.channel != "phone" or not call.lead_id or _markers(call):

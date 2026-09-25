@@ -35,10 +35,13 @@ router = APIRouter(prefix="/twilio", tags=["Telephony webhooks"])
 
 MACHINE_ANSWERS = {"machine_end_beep", "machine_end_silence", "machine_end_other", "fax"}
 
-# The model may not spend the whole webhook budget thinking: the reply still has to be
-# voiced and written back after it answers. A provider that is rate limited or slow
-# would otherwise hold the webhook open until Twilio gives up on the call.
-AGENT_SPEECH_RESERVE_SECONDS = 1.0
+# Twilio gives a webhook about five seconds. Loading the call from a distant database
+# can take a good share of that, so the model is given what is actually left, less
+# this much kept back to save the reply. A model that is too slow costs the caller a
+# "sorry, I didn't catch that", not the call.
+SAVE_RESERVE_SECONDS = 0.5
+# Below this, natural speech is not attempted: the provider's own voice is instant.
+MIN_SYNTHESIS_SECONDS = 0.3
 
 
 def twiml(vr: VoiceResponse) -> Response:
@@ -58,33 +61,48 @@ async def _verified_form(request: Request, tenant: Optional[Tenant]) -> dict:
 
 
 async def _load_call(db: AsyncSession, call_id: Optional[str], call_sid: Optional[str] = None) -> tuple[Call, Tenant]:
-    call = await db.get(Call, call_id) if call_id else None
-    if not call and call_sid:
-        call = (await db.execute(select(Call).where(Call.provider_call_sid == call_sid))).scalar_one_or_none()
-    if not call:
+    """The call and its workspace in one round trip: every one costs time Twilio is counting."""
+    query = select(Call, Tenant).join(Tenant, Tenant.id == Call.tenant_id)
+    row = (await db.execute(query.where(Call.id == call_id))).first() if call_id else None
+    if not row and call_sid:
+        row = (await db.execute(query.where(Call.provider_call_sid == call_sid))).first()
+    if not row:
         raise HTTPException(404, "Unknown call")
-    return call, await db.get(Tenant, call.tenant_id)
+    return row[0], row[1]
+
+
+def _remaining(started: Optional[float]) -> float:
+    """Seconds of the webhook's budget still unspent (may be negative)."""
+    if started is None:
+        return settings.voice_reply_budget_seconds
+    return settings.voice_reply_budget_seconds - (time.monotonic() - started)
 
 
 def _time_left(started: Optional[float]) -> float:
     """Seconds of the webhook's budget still unspent, with a floor to try at all."""
-    if started is None:
-        return settings.voice_reply_budget_seconds
-    return max(0.5, settings.voice_reply_budget_seconds - (time.monotonic() - started))
+    return max(0.5, _remaining(started))
+
+
+def _model_deadline(started: Optional[float]) -> float:
+    """What the model may spend: the budget left after loading, less the time to save."""
+    return max(0.1, _remaining(started) - SAVE_RESERVE_SECONDS)
 
 
 async def _speak(target, text: str, language: str, audio_id: Optional[str] = None,
-                 started: Optional[float] = None) -> None:
+                 started: Optional[float] = None, synthesize: bool = True) -> None:
     """Add speech to a VoiceResponse/Gather: natural audio when there is time, else <Say>.
 
     `audio_id` is speech prepared while the phone was ringing. Without it the audio is
     synthesised here, with only the time this webhook has left: Twilio hangs up on a slow
-    answer, and a call in the provider's voice beats no call at all.
+    answer, and a call in the provider's voice beats no call at all. `synthesize=False`
+    says the voice was already tried (while ringing) and must not be made again.
     """
     lang = get_language(language)
     configured, _ = voice_service.is_configured()
-    if audio_id is None and configured and lang["sarvam"]:
-        audio_id = await voice_service.synthesize_cached(text, lang["sarvam"], _time_left(started))
+    budget = _remaining(started) - SAVE_RESERVE_SECONDS
+    if (audio_id is None and synthesize and configured and lang["sarvam"]
+            and budget >= MIN_SYNTHESIS_SECONDS):
+        audio_id = await voice_service.synthesize_cached(text, lang["sarvam"], budget)
     if audio_id:
         target.play(webhook_url(f"/audio/{audio_id}"))
         return
@@ -115,14 +133,14 @@ async def _handoff_number(db: AsyncSession, call: Call) -> Optional[str]:
 
 
 async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
-                 started: Optional[float] = None) -> Response:
+                 started: Optional[float] = None, synthesize: bool = True) -> Response:
     """Record one agent turn on the call and answer Twilio with it."""
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None,
             **({"kind": turn["kind"]} if turn.get("kind") else {}))
     vr = VoiceResponse()
     if turn["intent"] != "continue":
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
-        await _speak(vr, turn["reply"], call.language, audio_id, started)
+        await _speak(vr, turn["reply"], call.language, audio_id, started, synthesize)
         # Someone who has just agreed to a booking text is not also put through.
         transfer_to = (await _handoff_number(db, call)
                        if turn["intent"] == "handoff" and not turn.get("booking_sent") else None)
@@ -134,7 +152,7 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
         vr.hangup()
     else:
         gather = _gather(call)
-        await _speak(gather, turn["reply"], call.language, audio_id, started)
+        await _speak(gather, turn["reply"], call.language, audio_id, started, synthesize)
         vr.append(gather)
         vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
     await db.commit()
@@ -145,11 +163,13 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     return twiml(vr)
 
 
-async def _respond_with_turn(db: AsyncSession, call: Call, mode: str) -> Response:
-    started = time.monotonic()
+async def _respond_with_turn(db: AsyncSession, call: Call, mode: str,
+                             started: Optional[float] = None) -> Response:
+    """Ask the model for the next line. `started` is when the webhook began, so the time
+    already spent loading the call counts against the model's deadline."""
+    started = started if started is not None else time.monotonic()
     ctx = await build_context(db, call)
-    turn = await agent_turn(ctx, call.transcript or [], mode,
-                            deadline=max(1.0, settings.voice_reply_budget_seconds - AGENT_SPEECH_RESERVE_SECONDS))
+    turn = await agent_turn(ctx, call.transcript or [], mode, deadline=_model_deadline(started))
     # A request for a person becomes the booking-link offer when one can be sent.
     turn = await booking.intercept_turn(db, call, turn)
     return await _reply(db, call, turn, started=started)
@@ -211,11 +231,13 @@ async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_
         return twiml(vr)
 
     call.status = "in_progress"
-    prepared = call_opening.take(call.id)
+    # Written (and usually voiced) while the phone rang. A line still being written is
+    # waited for rather than written a second time; a voice still being made is waited
+    # for briefly, then the line is spoken in the provider's voice.
+    prepared = await call_opening.take(call.id, wait=_remaining(started) - SAVE_RESERVE_SECONDS)
     if prepared:
-        # Written and voiced while the phone rang, so Twilio is answered at once.
-        return await _reply(db, call, prepared["turn"], prepared["audio_id"], started)
-    return await _respond_with_turn(db, call, "opening")
+        return await _reply(db, call, prepared["turn"], prepared["audio_id"], started, synthesize=False)
+    return await _respond_with_turn(db, call, "opening", started)
 
 
 @router.post("/voice/turn")
@@ -234,9 +256,7 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
         _append(call, "prospect", speech, confidence=form.get("Confidence"))
         if booking.awaiting_consent(call):
             # The answer to "shall I text you the link?" is read by code, not the model.
-            turn = await booking.consent_turn(
-                db, call, speech,
-                deadline=max(1.0, settings.voice_reply_budget_seconds - AGENT_SPEECH_RESERVE_SECONDS))
+            turn = await booking.consent_turn(db, call, speech, deadline=_model_deadline(started))
             return await _reply(db, call, turn, started=started)
         mode = "wrap_up" if call.turn_count >= MAX_TURNS else "reply"
     else:
@@ -256,7 +276,7 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
             await db.commit()
             return twiml(vr)
         mode = "silence"
-    return await _respond_with_turn(db, call, mode)
+    return await _respond_with_turn(db, call, mode, started)
 
 
 @router.post("/voice/status")
@@ -292,6 +312,7 @@ async def recording(request: Request, call_id: str, db: AsyncSession = Depends(g
 @router.post("/voice/inbound")
 async def inbound(request: Request, db: AsyncSession = Depends(get_db)):
     """A prospect calls the tenant's number (e.g. returning a voicemail)."""
+    started = time.monotonic()
     raw = dict(await request.form())
     to_digits, from_number = phone_digits(raw.get("To")), raw.get("From", "")
     tenant = next((t for t in (await db.execute(select(Tenant).where(Tenant.twilio_from_number.is_not(None)))).scalars()
@@ -320,4 +341,4 @@ async def inbound(request: Request, db: AsyncSession = Depends(get_db)):
     db.add(call)
     await db.flush()
     audit(db, "call.inbound", tenant_id=tenant.id, target_type="call", target_id=call.id, detail={"from": from_number})
-    return await _respond_with_turn(db, call, "inbound")
+    return await _respond_with_turn(db, call, "inbound", started)

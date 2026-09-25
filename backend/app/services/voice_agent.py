@@ -101,7 +101,7 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         recorded=call_is_recorded(call),
         handoff_party=handoff_party(account_type, company),
         can_transfer=bool(call.channel == "phone" and tenant and tenant.handoff_number),
-        can_text_link=await booking.can_offer(db, call),
+        can_text_link=booking.may_offer(call, tenant, lead),
         signoff=signoff(account_type, company),
     )
 
