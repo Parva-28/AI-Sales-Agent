@@ -213,8 +213,11 @@ def resolve_callback(text: str, *, received_at: datetime, tz: str) -> Optional[d
     local_now = received_at.astimezone(zone)
     lowered = " ".join(text.lower().split())
 
-    # "in 30 minutes", "in an hour", "after 2 hours": counted from the reply itself.
-    relative = re.search(r"\b(?:in|after)\s+(half an|an?|\d{1,3})\s*(minutes?|mins?|hours?|hrs?)\b", lowered)
+    # "in 30 minutes", "after 2 hours", or the bare "5 minutes" the model hands back
+    # for "call me in 5 min": counted from the reply itself.
+    relative = (re.search(r"\b(?:in|after|within)\s+(half an|an?|\d{1,3})\s*(minutes?|mins?|hours?|hrs?)\b", lowered)
+                or re.fullmatch(r"(half an|an?|\d{1,3})\s*(minutes?|mins?|hours?|hrs?)(?:\s+(?:from now|later))?",
+                                lowered))
     if relative:
         amount = {"half an": 0.5, "a": 1, "an": 1}.get(relative.group(1)) or int(relative.group(1))
         minutes = amount * (60 if relative.group(2).startswith("h") else 1)

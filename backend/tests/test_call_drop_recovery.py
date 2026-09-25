@@ -140,6 +140,14 @@ class CallbackTimeTests(unittest.TestCase):
         self.assertEqual(self.resolve("in an hour"), self.received + timedelta(hours=1))
         self.assertEqual(self.resolve("in half an hour"), self.received + timedelta(minutes=30))
 
+    def test_a_bare_duration_is_the_same_as_in(self):
+        # "call me in 5 min" comes back from the model as just "5 minutes".
+        self.assertEqual(self.resolve("5 minutes"), self.received + timedelta(minutes=5))
+        self.assertEqual(self.resolve("10 mins"), self.received + timedelta(minutes=10))
+        self.assertEqual(self.resolve("2 hours from now"), self.received + timedelta(hours=2))
+        # A duration inside a longer phrase is how long to talk, not when.
+        self.assertEqual(self.resolve("tomorrow at 3 for 30 minutes"), datetime(2026, 9, 24, 9, 30, tzinfo=UTC))
+
     def test_noon_today_is_twelve_not_midnight(self):
         morning = datetime(2026, 9, 25, 5, 57, tzinfo=UTC)  # 11:27 IST
         self.assertEqual(reply_classifier.resolve_callback("12:00 PM Today", received_at=morning, tz="Asia/Kolkata"),
