@@ -550,10 +550,11 @@ async def enrich_lead(lead: Lead, strict: bool = False) -> bool:
 # How much one invocation may take on. Sized so a chunk finishes well inside a
 # serverless deadline even when a source is slow or a model batch retries.
 CHUNK_SOURCES = 2
-# One model batch per chunk: with BATCH_RETRY_WAITS a single failing batch can
-# take over a minute, and chunks run side by side, so a larger chunk could
-# outlive its lease or the host's deadline.
-CHUNK_QUALIFY_POSTS = LLM_BATCH_SIZE
+# Two model batches per chunk, qualified side by side (qualify_posts runs up to
+# three at once): the same posts in the same batches of eight, in half the chunks.
+# Kept small because with BATCH_RETRY_WAITS a failing batch can take over a
+# minute, and a chunk must finish well inside its lease and a host's deadline.
+CHUNK_QUALIFY_POSTS = LLM_BATCH_SIZE * 2
 # Long enough for a chunk, short enough that a killed worker's run is picked up
 # again quickly rather than looking alive for a quarter of an hour.
 RUN_LEASE_SECONDS = 240

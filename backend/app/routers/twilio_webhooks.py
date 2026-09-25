@@ -22,7 +22,7 @@ from app.core.locks import claim_call_turn
 from app.core.security import decrypt_secret
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache, booking, call_opening, jobs, language_switch, sms_outbox
+from app.services import audio_cache, booking, call_opening, followup, jobs, language_switch, sms_outbox
 from app.services.call_analysis import apply_agent_intent, prospect_spoke
 from app.services.campaign_engine import handle_status
 from app.services.languages import get_language
@@ -441,6 +441,9 @@ async def status(request: Request, call_id: Optional[str] = None, db: AsyncSessi
         # The analysis was queued above or by handle_status; start it now rather
         # than at the next worker tick, so the call page fills in within seconds.
         jobs.run_soon()
+        # Likewise the follow-up text and email this call may have queued.
+        if call.direction == "outbound" and call.channel == "phone":
+            followup.send_queued_soon()
     return Response(status_code=204)
 
 

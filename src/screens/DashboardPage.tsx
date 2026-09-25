@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { CheckCircle2, Circle, Compass, Flame, PhoneCall, Upload } from 'lucide-react';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner, FitPill, FullPageSpinner, PageHeader, Stat } from '../components/ui/Common';
@@ -10,6 +9,9 @@ import { AgentAvatar } from '../components/ui/AgentAvatar';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
+
+// The chart library is the app's largest dependency; the page shows without waiting for it.
+const ActivityChart = lazy(() => import('../components/shared/ActivityChart'));
 import type { AnalyticsOverview, Campaign, DiscoveryRun, Paginated, Lead, TelephonyStatus } from '../lib/types';
 import { timeAgo } from '../lib/format';
 
@@ -130,17 +132,9 @@ export const DashboardPage: React.FC = () => {
         <Card className="lg:col-span-2">
           <h2 className="text-sm font-semibold mb-4">{t('Activity — last 30 days')}</h2>
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={overview.series} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border-soft)" />
-                <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border-soft)', color: 'var(--color-ink)' }} />
-                <Area type="monotone" dataKey="leads" name={t('Leads')} stroke="var(--color-accent)" fill="var(--color-accent)" fillOpacity={0.18} />
-                <Area type="monotone" dataKey="calls" name={t('Calls')} stroke="var(--color-ink)" fill="var(--color-ink)" fillOpacity={0.12} />
-                <Area type="monotone" dataKey="interested" name={t('Hot')} stroke="var(--color-success)" fill="var(--color-brand)" fillOpacity={0.3} />
-              </AreaChart>
-            </ResponsiveContainer>
+            <Suspense fallback={null}>
+              <ActivityChart series={overview.series} labels={{ leads: t('Leads'), calls: t('Calls'), hot: t('Hot') }} />
+            </Suspense>
           </div>
         </Card>
 

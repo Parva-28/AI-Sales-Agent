@@ -179,7 +179,13 @@ async def process(job_id: str) -> None:
                 job.next_attempt_at = utcnow()
             else:
                 job.status, job.finished_at = "done", utcnow()
-            return await db.commit()
+            await db.commit()
+            if more:
+                # Start the next chunk now rather than at the next tick: a discovery
+                # run is a dozen chunks, and waiting a tick between each was most of
+                # its running time. The same claim and lease apply either way.
+                run_soon()
+            return
         job.last_error = failure
         if job.attempts >= MAX_ATTEMPTS:
             job.status, job.finished_at = "failed", utcnow()

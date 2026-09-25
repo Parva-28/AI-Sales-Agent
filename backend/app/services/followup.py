@@ -643,6 +643,32 @@ async def record_dial_failure(db: AsyncSession, call: Call, exc: Exception) -> N
         plan.state, plan.stop_reason, plan.next_attempt_at = "stopped", "invalid_number", None
 
 
+_kicks: set[asyncio.Task] = set()
+
+
+def send_queued_soon() -> None:
+    """Send what a finished call just queued now, instead of at the next outbox tick.
+
+    The recovery email is written by the recovery tick and sent by the email
+    outbox, so those two run in order; texts go in parallel. Each is the same
+    locked job the scheduler runs, so an overlap with a scheduled tick is simply
+    skipped, and every message keeps its own claim. Only where this process stays
+    alive to finish (a serverless host leaves it to the cron ticks).
+    """
+    if not settings.runs_work_in_process:
+        return
+    from app.services import scheduler  # the scheduler imports the dialler, which imports this module
+
+    async def emails() -> None:
+        await scheduler.recovery_tick()
+        await scheduler.email_outbox_tick()
+
+    for job in (emails(), scheduler.sms_outbox_tick()):
+        task = asyncio.create_task(job)
+        _kicks.add(task)
+        task.add_done_callback(_kicks.discard)
+
+
 # ───────────────────────────── Stopping and cancelling ─────────────────────────────
 
 
@@ -1570,12 +1596,13 @@ async def view(db: AsyncSession, lead: Lead) -> dict[str, Any]:
     thread = list(reversed((await db.execute(select(SmsMessage).where(
         SmsMessage.tenant_id == lead.tenant_id, SmsMessage.lead_id == lead.id)
         .order_by(SmsMessage.created_at.desc()).limit(40))).scalars().all()))
-    sms = (await db.execute(select(SmsMessage).where(
-        SmsMessage.tenant_id == lead.tenant_id, SmsMessage.lead_id == lead.id, SmsMessage.direction == "outbound",
-        SmsMessage.purpose.in_(("followup", "followup_reply"))).order_by(SmsMessage.created_at.desc()))).scalars().first()
-    replies = (await db.execute(select(SmsMessage).where(
-        SmsMessage.tenant_id == lead.tenant_id, SmsMessage.lead_id == lead.id, SmsMessage.direction == "inbound",
-        SmsMessage.booking_invite_id.is_(None)).order_by(SmsMessage.created_at.desc()).limit(3))).scalars().all()
+    # Read from the thread already loaded: each query is a round trip to a distant database.
+    sms = next((m for m in reversed(thread) if m.direction == "outbound"
+                and m.purpose in ("followup", "followup_reply")), None)
+    replies = [m for m in reversed(thread) if m.direction == "inbound" and not m.booking_invite_id][:3]
+    day_start = local_day_start(now)
+    attempts = sum(1 for c in calls if day_start <= c.created_at < day_start + timedelta(days=1)
+                   and c.dial_purpose not in ("callback", "scheduled"))
 
     sms_reason = await sms_block(db, lead, plan)
     email_reason = await email_block(db, lead)
@@ -1596,7 +1623,7 @@ async def view(db: AsyncSession, lead: Lead) -> dict[str, Any]:
         "proposedAt": _iso(plan.proposed_at) if plan else None,
         "timezone": tz_name(),
         "callingHours": hours_label(),
-        "attemptsToday": await attempts_today(db, lead.tenant_id, lead.id, now),
+        "attemptsToday": attempts,
         "maxAttemptsPerDay": settings.followup_max_attempts_per_day,
         "attemptNumber": next((cl.attempts for cl in enrolments if latest and cl.id == latest.campaign_lead_id),
                               latest.attempt_number if latest else 0),

@@ -66,6 +66,7 @@ async def received(request: Request, db: AsyncSession = Depends(get_db)) -> Resp
 
     opted_out = 0
     replies: list[str] = []
+    followup_took = False
     for message in _messages(data):
         sender, text = str(message.get("sender") or ""), str(message.get("message") or "")
         message_id = str(message.get("messageId") or "")
@@ -75,11 +76,14 @@ async def received(request: Request, db: AsyncSession = Depends(get_db)) -> Resp
             db, sender, text, message_id, received_at=message.get("receivedAt"),
             sim_number=message.get("simNumber"))
         replies.extend(queued)
+        followup_took = followup_took or bool(taken)
         opted_out += await booking.apply_inbound_sms(db, sender, text, message_id, skip_tenants=taken)
     await db.commit()
     # Only once the schedule a reply confirms is committed.
     for sms_id in replies:
         sms_outbox.send_soon(sms_id)
+    if followup_took:
+        followup.send_queued_soon()  # an "email me instead" email leaves now, not at the next tick
     logger.info("SMS webhook %s handled; %s workspace opt-out(s), %s follow-up repl(ies)",
                 data.get("event"), opted_out, len(replies))
     return Response(status_code=200)
