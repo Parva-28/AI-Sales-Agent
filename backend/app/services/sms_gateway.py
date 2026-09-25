@@ -196,6 +196,8 @@ async def send(message_id: str, phone: str, text: str) -> GatewayState:
     }
     if settings.smsgate_device_id:
         body["deviceId"] = settings.smsgate_device_id
+    if settings.smsgate_sim_number:
+        body["simNumber"] = settings.smsgate_sim_number
     response = await _request("POST", "/messages", json=body)
     if response.status_code == 409:
         # Already enqueued by an earlier attempt whose response we never saw.

@@ -27,7 +27,7 @@ from app.models.db_models import (BusinessProfile, Call, Campaign, CampaignLead,
 from app.services import call_opening
 from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
                                         schedule_retry)
-from app.services import jobs, recovery
+from app.services import followup, jobs, recovery
 from app.services.phones import phone_digits
 from app.services.targeting import location_matches
 from app.services.telephony import TelephonyError, place_call, telephony_status
@@ -174,6 +174,7 @@ async def _sweep_stale_calls(db: AsyncSession, now: datetime) -> None:
     for call in stale:
         call.status, call.error = "failed", "No status update received from the telephony provider."
         call.ended_at = now
+        call.contact_outcome = followup.TECHNICAL  # we lost track of it; nothing says their phone rang
         if call.campaign_lead_id:
             cl = await db.get(CampaignLead, call.campaign_lead_id)
             campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
@@ -213,7 +214,12 @@ async def create_and_dial(db: AsyncSession, tenant: Tenant, lead: Lead, campaign
         call.provider_call_sid = await place_call(tenant, call, voicemail_detection=campaign.voicemail_enabled if campaign else True)
     except TelephonyError as e:
         call.status, call.error, call.ended_at = "failed", str(e), utcnow()
-        if cl:
+        await followup.record_dial_failure(db, call, e)
+        if cl and call.contact_outcome == followup.INVALID:
+            # A number Twilio calls invalid is not tried again.
+            cl.status, cl.outcome, cl.next_attempt_at = "skipped", followup.INVALID, None
+            cl.skip_reason = "Invalid phone number"
+        elif cl:
             schedule_retry(cl, campaign, "failed")
         raise
     audit(db, "call.placed", tenant_id=tenant.id, target_type="call", target_id=call.id,
@@ -278,7 +284,17 @@ async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime)
             continue
         tz = (valid_tz(lead.timezone) if campaign.respect_lead_timezone else None) or campaign.default_timezone
         # Callbacks the prospect asked for are honoured at the agreed time, even outside the window.
-        if cl.status != "callback_scheduled" and not within_window(now, tz, campaign.window_start, campaign.window_end):
+        requested = cl.status == "callback_scheduled"
+        if not requested and not within_window(now, tz, campaign.window_start, campaign.window_end):
+            continue
+        # Calling hours, the daily attempt limit, one call per lead at a time, and a
+        # prospect who is being asked for a time by SMS (services/followup.py).
+        gate = await followup.dial_gate(db, lead, now, campaign=campaign, requested=requested)
+        if gate:
+            if gate.retry_at:
+                cl.next_attempt_at = gate.retry_at
+            elif gate.reason.startswith("plan_"):
+                cl.status, cl.next_attempt_at = "followup", None  # the lead's plan carries it now
             continue
         if phone_digits(lead.phone) in on_a_call:
             continue  # stays due; dialled on a later tick, once that call has ended
@@ -288,7 +304,9 @@ async def _process_campaign(db: AsyncSession, campaign: Campaign, now: datetime)
                    "Unusually high call volume was detected. Contact support to resume.", f"/campaigns/{campaign.id}")
             return
         try:
-            await create_and_dial(db, tenant, lead, campaign, cl, lead.preferred_language or campaign.language)
+            placed = await create_and_dial(db, tenant, lead, campaign, cl, lead.preferred_language or campaign.language)
+            if requested:
+                placed.dial_purpose = "callback"
             capacity -= 1
             on_a_call.add(phone_digits(lead.phone))
         except TelephonyError as e:
@@ -352,11 +370,20 @@ async def _place_due_retries(db: AsyncSession, now: datetime) -> None:
                 or phone_digits(lead.phone) in await _numbers_on_a_call(db, tenant.id)):
             previous.next_retry_at = now + timedelta(minutes=5)  # busy right now; look again shortly
             continue
+        requested = previous.agent_outcome == "callback" and previous.callback_requested_at is not None
+        gate = await followup.dial_gate(db, lead, now, requested=requested)
+        if gate:
+            # Outside calling hours or over today's limit: look again when allowed. A
+            # lead whose plan is waiting on their reply is not rung meanwhile.
+            previous.next_retry_at = gate.retry_at
+            continue
         if not await check_call_velocity(db, tenant.id):
             continue
         try:
             retry = await create_and_dial(db, tenant, lead, None, None, previous.language)
             retry.attempt_number = previous.attempt_number + 1
+            if requested:
+                retry.dial_purpose = "callback"
         except TelephonyError as e:
             logger.warning("Retry dial failed for call %s: %s", previous.id, e)
             notify(db, tenant.id, "call.retry_failed", "Could not retry a call",
@@ -413,9 +440,13 @@ async def _place_due_recovery_callbacks(db: AsyncSession, now: datetime) -> None
         if not await check_call_velocity(db, tenant.id):
             workflow.callback_at = now + timedelta(minutes=30)
             continue
+        if await followup.call_in_progress(db, lead):
+            workflow.callback_at = now + timedelta(minutes=2)  # never two calls to one person at once
+            continue
         try:
             call = await create_and_dial(db, tenant, lead, campaign, None,
                                          lead.preferred_language or (campaign.language if campaign else "en"))
+            call.dial_purpose = "callback"
         except TelephonyError as e:
             logger.warning("Recovery callback dial failed for workflow %s: %s", workflow.id, e)
             workflow.last_error = str(e)[:300]
@@ -434,8 +465,15 @@ async def tick() -> None:
     async with SessionLocal() as db:
         try:
             await _sweep_stale_calls(db, now)
+            if settings.automatic_calls_paused:
+                # Nothing is dialled automatically; what goes overdue meanwhile is
+                # expired rather than saved up to fire all at once on resume.
+                await followup.expire_stale(db, now)
+                await db.commit()
+                return
             await _place_due_retries(db, now)
             await _place_due_recovery_callbacks(db, now)
+            await followup.place_due(db, now)
             await _start_due_campaigns(db, now)
             await db.commit()
             running = (await db.execute(select(Campaign).where(Campaign.status == "running"))).scalars().all()
@@ -456,7 +494,8 @@ async def tick() -> None:
 TWILIO_TERMINAL = {"completed", "busy", "no-answer", "failed", "canceled"}
 
 
-async def handle_status(db: AsyncSession, call: Call, twilio_status: str, duration: int, answered_by: Optional[str]) -> None:
+async def handle_status(db: AsyncSession, call: Call, twilio_status: str, duration: int, answered_by: Optional[str],
+                        sip_code: str = "") -> None:
     if answered_by:
         call.answered_by = answered_by
     if twilio_status == "ringing" and call.status == "queued":
@@ -492,7 +531,18 @@ async def handle_status(db: AsyncSession, call: Call, twilio_status: str, durati
         logger.exception("Recovery handling failed for call %s", call.id)
         recovered = False
 
-    if call.status == "completed" and any(t.get("speaker") == "prospect" for t in call.transcript or []):
+    # What the attempt achieved with the person, apart from what the provider said:
+    # "completed" with only a "hello?" is not a conversation (services/followup.py).
+    contact = followup.classify(call, sip_code)
+    call.contact_outcome = contact
+    outbound_phone = call.direction == "outbound" and call.channel == "phone"
+    # Someone who picked up and hung up before any conversation is asked for a good
+    # time by SMS or email, rather than rung straight back.
+    ask_instead = bool(outbound_phone and contact == followup.ENDED_EARLY and not recovered
+                       and await followup.can_ask_for_time(db, call))
+
+    if (call.status == "completed" and any(t.get("speaker") == "prospect" for t in call.transcript or [])
+            and contact != followup.ENDED_EARLY):
         # Queued rather than spawned: analysis resolves the enrolment, so losing
         # it to a process that ended would strand the lead. The row is claimed
         # by the jobs worker and survives a restart either way.
@@ -503,26 +553,52 @@ async def handle_status(db: AsyncSession, call: Call, twilio_status: str, durati
             # Redialling immediately is exactly what made them hang up, so the
             # enrolment stands down and the email sequence carries the lead.
             cl.status, cl.outcome = "completed", recovery.OUTCOME_IMMEDIATE_DISCONNECT
+        elif ask_instead:
+            # The lead's plan waits for their answer; the enrolment is parked with it.
+            cl.status, cl.outcome, cl.next_attempt_at = "followup", followup.ENDED_EARLY, None
+        elif contact == followup.INVALID:
+            cl.status, cl.outcome, cl.next_attempt_at = "skipped", followup.INVALID, None
+            cl.skip_reason = "Invalid phone number"
         else:
-            outcome = call.status if call.status in ("busy", "no_answer", "failed", "voicemail") else "no_answer"
-            schedule_retry(cl, campaign, outcome)
+            schedule_retry(cl, campaign, followup.retry_outcome(call, contact))
         call.analyzed = True
-        call.summary = (f"Answered, then hung up after {recovery.connected_seconds(call)}s without speaking. "
-                        "Recovery email sequence started." if recovered else
-                        {"voicemail": "Reached voicemail — left the campaign message.",
-                         "busy": "Line was busy.", "no_answer": "No answer.",
-                         "failed": "Call could not be connected.",
-                         "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation."))
-    elif not cl and call.direction == "outbound" and call.channel == "phone":
+        call.summary = _summary(call, contact, recovered, ask_instead)
+    elif not cl and outbound_phone:
         # A "Call now" that nobody picked up. Campaign calls are retried through
         # their enrolment; this one has only itself to count attempts on. A drop
         # now being recovered by email is not redialled — that email is the next
         # contact, and two channels at once is what makes outreach feel like spam.
         # A booking follow-up is already the one extra call the prospect gets;
         # retrying it would turn one follow-up into several.
-        if not recovered and not call.booking_invite_id:
-            schedule_call_retry(call, await db.get(Lead, call.lead_id) if call.lead_id else None)
+        if not recovered and not call.booking_invite_id and not ask_instead and contact != followup.INVALID:
+            schedule_call_retry(call, await db.get(Lead, call.lead_id) if call.lead_id else None,
+                                followup.retry_outcome(call, contact))
         call.analyzed = True
-        call.summary = {"voicemail": "Reached voicemail — left a message.",
-                        "busy": "Line was busy.", "no_answer": "No answer.", "failed": "Call could not be connected.",
-                        "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation.")
+        call.summary = _summary(call, contact, recovered, ask_instead)
+
+    if outbound_phone:
+        # One record per lead, one email and one SMS per attempt. A failure here must
+        # not lose the call's own result, so it runs inside its own savepoint.
+        try:
+            async with db.begin_nested():
+                await followup.after_attempt(db, call, cl, campaign, recovered=recovered)
+        except Exception:
+            logger.exception("Follow-up handling failed for call %s", call.id)
+
+
+def _summary(call: Call, contact: str, recovered: bool, asked: bool) -> str:
+    if recovered:
+        return (f"Answered, then hung up after {recovery.connected_seconds(call)}s without speaking. "
+                "Recovery email sequence started.")
+    if contact == followup.ENDED_EARLY:
+        return ("Answered, but the call ended before any conversation. "
+                + ("Asked for a suitable time by SMS/email instead of calling straight back." if asked
+                   else "It will be retried."))
+    if contact == followup.INVALID:
+        return "The number appears to be invalid, so it will not be called again."
+    if contact == followup.UNREACHABLE:
+        return "The call could not be connected; the network did not say why."
+    return {"voicemail": "Reached voicemail — left a message.",
+            "busy": "Line was busy.", "no_answer": "No answer.",
+            "failed": "Call could not be connected.",
+            "canceled": "Call was canceled."}.get(call.status, "Call ended without a conversation.")

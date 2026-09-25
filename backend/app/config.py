@@ -190,6 +190,9 @@ class Settings(BaseSettings):
     # A follow-up call waits unless the gateway phone was seen this recently: a
     # STOP sitting on an offline phone has not reached us yet.
     smsgate_max_silence_minutes: int = 60
+    # Dual-SIM gateway phone: send from this SIM (1 or 2) and treat only replies
+    # received on it as answers to our texts. 0 leaves the phone's default SIM.
+    smsgate_sim_number: int = 0
     # Calendly read API (Personal Access Token). Webhooks are not used, so the
     # free plan works: bookings are verified by reading the API.
     calendly_token: str = ""
@@ -203,6 +206,40 @@ class Settings(BaseSettings):
     booking_followup_minutes: int = 1440
     booking_max_followup_calls: int = 1
     booking_link_expiry_days: int = 14
+
+    # ── Missed-call follow-up and callback scheduling (India) ──
+    # Unsuccessful automatic calls are retried after these waits, only inside the
+    # calling hours below, at most `followup_max_attempts_per_day` automatic calls
+    # per lead per local day. Voicemail keeps the campaign/"Call now" retry policy.
+    followup_enabled: bool = True
+    # Stops every automatic dialler (campaigns, retries, requested callbacks, booking
+    # follow-ups); "Call now" still works. On by default until the Twilio account is
+    # restored: set AUTOMATIC_CALLS_PAUSED=false to resume. While paused, retries and
+    # callbacks overdue by more than `followup_stale_after_minutes` are expired, so
+    # resuming never fires a backlog in one burst.
+    automatic_calls_paused: bool = True
+    followup_stale_after_minutes: int = 60
+    followup_timezone: str = "Asia/Kolkata"
+    followup_call_window_start: str = "09:00"
+    followup_call_window_end: str = "19:00"
+    # The calling hours apply every day unless this is set.
+    followup_weekdays_only: bool = False
+    followup_busy_retry_minutes: int = 15
+    followup_no_answer_retry_minutes: int = 30
+    followup_unreachable_retry_minutes: int = 60
+    followup_max_attempts_per_day: int = 3
+    # One email and one SMS per unsuccessful attempt, each only when that channel
+    # is configured and the lead has not opted out of it.
+    followup_email_enabled: bool = True
+    followup_sms_enabled: bool = True
+    # Where replies to follow-up emails go (a person reads them). Falls back to
+    # RESEND_REPLY_TO, then to the sending address.
+    followup_reply_to: str = ""
+    # Signs messages when a workspace has no company name.
+    followup_default_company: str = "Khoj AI"
+    # Let the AI read an SMS reply the fixed rules could not. It only fills a
+    # validated structure; code decides what happens.
+    followup_sms_ai_parse: bool = True
 
     @property
     def cors_origin_list(self) -> List[str]:

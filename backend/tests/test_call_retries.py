@@ -142,6 +142,7 @@ class StandaloneRetryTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.services.campaign_engine.create_and_dial", new=dialer), \
              patch("app.services.campaign_engine.telephony_status", return_value={"ready": True, "reason": ""}), \
              patch("app.services.campaign_engine.within_window", return_value=True), \
+             patch("app.services.followup.in_calling_hours", return_value=True), \
              patch("app.services.campaign_engine.check_call_velocity", new=AsyncMock(return_value=True)), \
              patch.object(settings, "max_concurrent_calls_per_tenant", 10):
             await _process_campaign(self.db, campaign, utcnow())
@@ -193,10 +194,13 @@ class RetryGuardTests(unittest.IsolatedAsyncioTestCase):
         await self.db.flush()
         return call
 
-    async def run_tick(self) -> AsyncMock:
+    async def run_tick(self, calling_hours: bool = True) -> AsyncMock:
         dialer = AsyncMock(return_value=Call(tenant_id=self.tenant.id, attempt_number=2))
+        # These tests are about the other guards; calling hours are pinned so the
+        # result does not depend on the time of day the suite runs.
         with patch("app.services.campaign_engine.create_and_dial", new=dialer), \
-             patch("app.services.campaign_engine.telephony_status", return_value={"ready": True, "reason": ""}):
+             patch("app.services.campaign_engine.telephony_status", return_value={"ready": True, "reason": ""}), \
+             patch("app.services.followup.in_calling_hours", return_value=calling_hours):
             await _place_due_retries(self.db, utcnow())
         return dialer
 
@@ -205,6 +209,12 @@ class RetryGuardTests(unittest.IsolatedAsyncioTestCase):
         dialer = await self.run_tick()
         self.assertEqual(dialer.await_count, 1)
         self.assertIsNone(call.next_retry_at, "the marker is cleared so it cannot fire twice")
+
+    async def test_a_retry_due_outside_calling_hours_waits_rather_than_dropping(self):
+        call = await self.due_call(await self.lead())
+        dialer = await self.run_tick(calling_hours=False)
+        self.assertEqual(dialer.await_count, 0)
+        self.assertIsNotNone(call.next_retry_at, "moved to the next calling window, not lost")
 
     async def test_a_prospect_who_already_responded_is_not_called_again(self):
         lead = await self.lead()

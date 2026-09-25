@@ -600,13 +600,17 @@ def same_number(a: Optional[str], b: Optional[str]) -> bool:
     return n >= 8 and da[-n:] == db_[-n:]
 
 
-async def apply_inbound_sms(db: AsyncSession, sender: str, text: str, message_id: str = "") -> int:
+async def apply_inbound_sms(db: AsyncSession, sender: str, text: str, message_id: str = "",
+                            skip_tenants: Optional[set[str]] = None) -> int:
     """A text the gateway phone received. Record it; STOP opts the number out.
 
     Matched to every workspace that texted this number a booking link in the
     last 90 days; a reply from anyone else is not stored. Idempotent: the phone
     retries its webhook, and a repeat changes nothing. Returns how many
     workspaces the number was newly opted out of. The caller commits.
+
+    `skip_tenants` are workspaces where the text answers a missed-call follow-up
+    instead (services/followup.py took it); a STOP is still honoured there.
     """
     if len(phone_digits(sender)) < 8:
         return 0
@@ -622,6 +626,8 @@ async def apply_inbound_sms(db: AsyncSession, sender: str, text: str, message_id
     key = f"in:{message_id}" if message_id else f"in:{digest}"
     opted_out = 0
     for tenant_id, invites in by_tenant.items():
+        if skip_tenants and tenant_id in skip_tenants and not stop_requested:
+            continue
         latest = invites[0]
         reply = SmsMessage(tenant_id=tenant_id, booking_invite_id=latest.id, lead_id=latest.lead_id,
                            direction="inbound", purpose="reply", provider="smsgate",
@@ -813,7 +819,8 @@ async def _follow_up(invite_id: str) -> int:
                            "No follow-up call: the text was never confirmed as sent."))
             await db.commit()
             return 0
-        waiting = await _temporary_block(db, tenant)
+        waiting = ("Automatic calls are paused on this server (AUTOMATIC_CALLS_PAUSED)."
+                   if settings.automatic_calls_paused else await _temporary_block(db, tenant))
         if waiting:
             release(BLOCKED_RETRY, f"Follow-up call waiting: {waiting}")
             await db.commit()
@@ -891,6 +898,12 @@ async def _follow_up(invite_id: str) -> int:
             await db.commit()
             return 0
 
+        from app.services import followup  # the follow-up service imports this module lazily too
+
+        if await followup.call_in_progress(db, lead):
+            release(BUSY_RETRY)  # never two calls to one person at once
+            await db.commit()
+            return 0
         source = await db.get(Call, invite.source_call_id)
         language = lead.preferred_language or (source.language if source else None) \
             or (campaign.language if campaign else None) or "en"

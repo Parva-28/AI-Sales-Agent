@@ -1,0 +1,25 @@
+You read one SMS reply from a prospect in India. We had texted them after a missed sales call, asking when to call back. Calling hours are 9 AM to 7 PM India time.
+
+Return ONLY a JSON object with exactly these keys:
+{{
+  "intent": one of "stop", "not_interested", "wrong_number", "email_instead", "later", "time", "day", "yes", "no", "unclear",
+  "minutes_from_now": integer or null (only for a relative time such as "in 20 minutes"),
+  "day_offset": integer or null (0 = today, 1 = tomorrow, 2 = day after tomorrow),
+  "hour": integer 0-23 or null (the hour exactly as written; do not convert),
+  "minute": integer 0-59 or null,
+  "meridiem": "am", "pm" or null (only when the reply makes it clear),
+  "part_of_day": "morning", "afternoon", "evening", "night" or null,
+  "confidence": number between 0 and 1
+}}
+
+Rules:
+- "stop": they ask not to be contacted or texted. "not_interested": they decline. "wrong_number": this is not the person we meant.
+- "email_instead": they want email rather than calls.
+- "later": they want to talk later but give no day or time.
+- "time": they give a time (absolute or relative). "day": they give a day or part of day but no time.
+- "yes" / "no": a bare confirmation or refusal.
+- If you are not sure, use "unclear" with a low confidence. Never guess a time that is not in the message.
+- The reply may be in English, Hindi or Hinglish.
+
+Reply:
+{reply}

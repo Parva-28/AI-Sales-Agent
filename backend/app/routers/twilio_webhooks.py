@@ -426,7 +426,9 @@ async def status(request: Request, call_id: Optional[str] = None, db: AsyncSessi
         duration = int(form.get("CallDuration") or 0)
     except ValueError:
         duration = 0
-    await handle_status(db, call, form.get("CallStatus", ""), duration, form.get("AnsweredBy"))
+    # SipResponseCode tells a number that does not exist (404) from a phone that is off.
+    await handle_status(db, call, form.get("CallStatus", ""), duration, form.get("AnsweredBy"),
+                        sip_code=str(form.get("SipResponseCode") or ""))
     if call.direction == "inbound" and call.ended_at and not call.analyzed:
         # A provider webhook can be retried, and this endpoint can be served by a
         # process that ends the moment it answers. Queueing is idempotent on

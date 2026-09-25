@@ -174,14 +174,23 @@ async def _update_enrolment(db: AsyncSession, call: Call, lead: Optional[Lead], 
                f"The AI will call back at {call.callback_requested_at.isoformat()} (UTC).", f"/calls/{call.id}")
 
 
-def schedule_retry(cl: CampaignLead, campaign: Optional[Campaign], outcome: str) -> None:
-    """No answer / busy / voicemail / failure: retry until reached or attempts run out."""
+def schedule_retry(cl: CampaignLead, campaign: Optional[Campaign], outcome: str,
+                   lead: Optional[Lead] = None) -> None:
+    """No answer / busy / unreachable / voicemail / failure: retry until reached or attempts run out.
+
+    Busy, no answer and unreachable wait the follow-up policy's own intervals, moved
+    into calling hours; voicemail and our own failures keep the campaign interval.
+    """
+    from app.services import followup  # followup reads call records this module writes
+
     max_attempts = campaign.max_attempts if campaign else 1
     interval = campaign.retry_interval_minutes if campaign else 120
     cl.outcome = outcome
     if cl.attempts < max_attempts:
-        cl.status = outcome if outcome in ("no_answer", "busy", "failed", "voicemail") else "no_answer"
-        cl.next_attempt_at = utcnow() + timedelta(minutes=interval)
+        cl.status = ("failed" if outcome == "unreachable" else
+                     outcome if outcome in ("no_answer", "busy", "failed", "voicemail") else "no_answer")
+        cl.next_attempt_at = (followup.retry_time(outcome, utcnow(), campaign, lead)
+                              if followup.policy_applies(outcome) else utcnow() + timedelta(minutes=interval))
     else:
         cl.status, cl.next_attempt_at = "unreachable", None
 
@@ -211,15 +220,21 @@ async def planned_retry_at(db: AsyncSession, call: Call):
     return next_time_within_window(due, (lead.timezone if lead else None) or "UTC")
 
 
-def schedule_call_retry(call: Call, lead: Optional[Lead] = None) -> None:
+def schedule_call_retry(call: Call, lead: Optional[Lead] = None, outcome: Optional[str] = None) -> None:
     """A "Call now" nobody answered is retried on the platform's default schedule.
 
     Campaign calls are retried through their CampaignLead, which counts attempts
     against the campaign's own rules. A call placed outside a campaign has no such
-    record, so the attempt count lives on the call itself.
+    record, so the attempt count lives on the call itself. Busy, no answer and
+    unreachable follow the missed-call policy's intervals and calling hours.
     """
+    from app.services import followup  # followup reads call records this module writes
+
     if call.retry_cancelled or call.attempt_number >= settings.call_max_attempts:
         call.next_retry_at = None
+        return
+    if followup.policy_applies(outcome):
+        call.next_retry_at = followup.retry_time(outcome, utcnow())
         return
     due = utcnow() + timedelta(minutes=settings.call_retry_minutes)
     call.next_retry_at = next_time_within_window(due, (lead.timezone if lead else None) or "UTC")

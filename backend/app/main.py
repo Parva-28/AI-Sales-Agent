@@ -122,6 +122,13 @@ async def health_check(response: Response):
         "speech_configured": voice_service.stt_available(),
         "telephony_configured": settings.twilio_configured,
         "payments_configured": bool(settings.stripe_secret_key),
+        # Yes/no only: enough to confirm a deploy's settings without showing them.
+        "followup": {
+            "automatic_calls_paused": settings.automatic_calls_paused,
+            "reply_to_configured": bool(settings.followup_reply_to or settings.resend_reply_to),
+            "email_configured": settings.email_configured,
+            "sms_configured": settings.sms_configured and bool(settings.smsgate_webhook_signing_key),
+        },
     }
 
 

@@ -19,6 +19,7 @@ from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import call_out, iso
 from app.db import get_db
 from app.models.db_models import BusinessProfile, Call, Campaign, CampaignLead, DoNotCall, Lead
+from app.services import followup
 from app.services.call_analysis import analyze_call
 from app.services.campaign_engine import create_and_dial
 from app.services.languages import LANGUAGES, list_languages
@@ -239,6 +240,8 @@ async def dial(body: DialRequest, request: Request, current: CurrentUser = Depen
         raise HTTPException(403, "This number is on your Do-Not-Call list.")
     if await remaining_voice_seconds(db, current.tenant) <= 0:
         raise HTTPException(402, "Monthly voice minutes are used up.")
+    if await followup.call_in_progress(db, lead):
+        raise HTTPException(409, "This lead is already on a call. Wait for it to finish.")
     if not await check_call_velocity(db, current.tenant_id):
         await db.commit()
         raise HTTPException(429, "Call volume limit reached. Try again later.")

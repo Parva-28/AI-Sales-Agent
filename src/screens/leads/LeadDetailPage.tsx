@@ -16,6 +16,7 @@ import { EnrichmentPanel, queueMessage, type QueueResult } from '../../component
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { RecoveryPanel } from '../../components/shared/RecoveryPanel';
 import { BookingPanel } from '../../components/shared/BookingPanel';
+import { FollowupPanel } from '../../components/shared/FollowupPanel';
 import { LanguageSelect, SwitchingNote } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -430,6 +431,9 @@ export const LeadDetailPage: React.FC = () => {
               </p>
             )}
           </Card>
+
+          {/* Renders itself away until the lead has been called. */}
+          <FollowupPanel leadId={lead.id} />
 
           {/* Renders itself away unless the prospect asked for a person and got a booking link. */}
           <BookingPanel leadId={lead.id} />

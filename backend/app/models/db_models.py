@@ -398,6 +398,14 @@ class Call(Base):
     # about. no_answer | busy | voicemail | immediate_disconnect | conversation
     # | technical_failure | canceled
     outcome_class: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    # What the attempt achieved with the person, separate from the provider's status:
+    # conversation | busy | unreachable | no_answer | voicemail | ended_before_conversation
+    # | conversation_interrupted | callback_requested | invalid_number | technical_failure
+    # | not_interested. See services/followup.py.
+    contact_outcome: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # Why this call was placed when it was not a routine attempt: "callback" for a time
+    # the prospect asked for. Callbacks do not count towards the daily attempt limit.
+    dial_purpose: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
 
@@ -929,6 +937,50 @@ class SmsMessage(Base):
     sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     delivered_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class ContactPlan(Base):
+    """The follow-up state for one lead after calls that did not reach them.
+
+    One row per lead (the unique constraint makes a retried webhook reuse it). It
+    records the latest outcome, owns callbacks the prospect asked for by SMS or that
+    a person scheduled, and pauses automatic calling while a reply is awaited.
+    Routine retries are still carried by the campaign enrolment or the call, so the
+    existing diallers place them; `services/followup.py` gates every dialler.
+    """
+
+    __tablename__ = "contact_plans"
+    __table_args__ = (UniqueConstraint("tenant_id", "lead_id", name="uq_contact_plan_lead"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("cpl"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # idle | retry_scheduled | callback_scheduled | dialing | awaiting_reply
+    # | awaiting_confirmation | email_only | done | cancelled | stopped
+    state: Mapped[str] = mapped_column(String(30), default="idle", index=True)
+    last_call_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    last_outcome: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    last_attempt_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # Set only while the plan itself will dial (a requested or rescheduled callback).
+    next_attempt_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    next_source: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # automatic | lead_requested | manual
+    retry_reason: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # An alternative time offered by SMS, waiting for the prospect's YES.
+    proposed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # "tomorrow morning": the day (YYYY-MM-DD, local) and part of day still missing a time.
+    pending_day: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    pending_part: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    # The number our follow-up texts went to; replies are matched against it.
+    sms_phone: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    last_sms_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_inbound_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    auto_replies: Mapped[int] = mapped_column(Integer, default=0)
+    callback_call_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    stop_reason: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 

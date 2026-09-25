@@ -35,20 +35,21 @@ LEASE_SECONDS = 120
 BATCH_SIZE = 10
 
 
-async def _send_one(db: AsyncSession, message: EmailMessage) -> tuple[bool, str]:
-    """Attempt one message. Returns whether it left and a short reason."""
+async def _send_one(db: AsyncSession, message: EmailMessage) -> tuple[bool, str, bool]:
+    """Attempt one message. Returns whether it left, a short reason, and whether
+    the provider said trying again cannot help (an unverified sender, say)."""
     provider = get_provider()
     if not provider.configured():
-        return False, "Email provider is not configured"
+        return False, "Email provider is not configured", False
 
     # A suppression added after the message was queued still stops it: this is
     # the last gate before an address that asked not to be contacted is used.
     if await recovery.is_suppressed(db, message.tenant_id, message.to_email):
-        return False, "Recipient is on the do-not-email list"
+        return False, "Recipient is on the do-not-email list", True
     # Belt and braces with the claim query: a draft that still needs a person
     # must not leave even if it were somehow claimed.
     if message.approval_status not in ("not_required", "approved"):
-        return False, "This draft has not been approved"
+        return False, "This draft has not been approved", False
 
     references: list[str] = []
     if message.thread_root_id:
@@ -72,15 +73,15 @@ async def _send_one(db: AsyncSession, message: EmailMessage) -> tuple[bool, str]
     try:
         result = await provider.send(outbound)
     except EmailError as exc:
-        return False, str(exc)[:300]
+        return False, str(exc)[:300], not exc.retryable
     except Exception as exc:  # never let one bad message stop the worker
         logger.exception("Unexpected failure sending email %s", message.id)
-        return False, f"{type(exc).__name__}"[:300]
+        return False, f"{type(exc).__name__}"[:300], False
 
     message.provider_message_id = result.provider_message_id
     if result.message_id:
         message.message_id = result.message_id
-    return True, "Sent"
+    return True, "Sent", False
 
 
 async def process(message_id: str) -> None:
@@ -90,7 +91,7 @@ async def process(message_id: str) -> None:
         if not message or message.delivery_status not in ("queued", "sending"):
             return
 
-        sent, reason = await _send_one(db, message)
+        sent, reason, permanent = await _send_one(db, message)
         now = utcnow()
         message.attempts += 1
         message.lease_until = None
@@ -107,8 +108,9 @@ async def process(message_id: str) -> None:
                                                      "workflowId": message.workflow_id})
         else:
             message.last_error = reason
-            terminal = (reason == "Recipient is on the do-not-email list"
-                        or message.attempts >= MAX_ATTEMPTS)
+            # A refusal the provider calls permanent (e.g. Resend's test sender writing
+            # to someone other than the account owner) is shown as failed at once.
+            terminal = permanent or message.attempts >= MAX_ATTEMPTS
             if terminal:
                 message.delivery_status = "failed"
                 message.next_attempt_at = None

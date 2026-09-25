@@ -357,6 +357,9 @@ export interface Call {
   /** A meeting the prospect agreed to on the call (UTC). */
   meetingAt?: string | null;
   outcomeClass?: string | null;
+  /** What the attempt achieved with the person, apart from the provider's status. */
+  contactOutcome?: ContactOutcome | null;
+  dialPurpose?: string | null;
   attemptNumber: number;
   nextRetryAt: string | null;
   retryCancelled: boolean;
@@ -906,4 +909,77 @@ export interface IntegrationStatus {
   events: string[];
   secret?: string | null;
   apiKey?: string;
+}
+
+// ── Missed-call follow-up (GET /leads/:id/followup) ──
+
+export type ContactOutcome =
+  | 'conversation'
+  | 'busy'
+  | 'unreachable'
+  | 'no_answer'
+  | 'voicemail'
+  | 'ended_before_conversation'
+  | 'conversation_interrupted'
+  | 'callback_requested'
+  | 'invalid_number'
+  | 'technical_failure'
+  | 'not_interested';
+
+export type FollowupState =
+  | 'idle'
+  | 'retry_scheduled'
+  | 'callback_scheduled'
+  | 'dialing'
+  | 'awaiting_reply'
+  | 'awaiting_confirmation'
+  | 'email_only'
+  | 'done'
+  | 'cancelled'
+  | 'stopped';
+
+export interface FollowupView {
+  leadId: string;
+  enabled: boolean;
+  /** AUTOMATIC_CALLS_PAUSED on the server: nothing is dialled automatically. */
+  automaticCallsPaused: boolean;
+  state: FollowupState;
+  stopReason: string | null;
+  note: string;
+  latestOutcome: ContactOutcome | null;
+  latestCallId: string | null;
+  latestProviderStatus: string | null;
+  lastAttemptAt: string | null;
+  nextAttemptAt: string | null;
+  /** automatic | lead_requested | manual */
+  nextSource: string | null;
+  retryReason: string | null;
+  proposedAt: string | null;
+  timezone: string;
+  callingHours: string;
+  attemptsToday: number;
+  maxAttemptsPerDay: number;
+  attemptNumber: number;
+  email: {
+    available: boolean;
+    reason: string | null;
+    warning: string | null;
+    latest: { id: string; status: string; to: string; createdAt: string | null; sentAt: string | null; error: string; callId: string | null } | null;
+  };
+  sms: {
+    available: boolean;
+    reason: string | null;
+    latest: {
+      id: string;
+      status: string;
+      to: string;
+      purpose: string;
+      createdAt: string | null;
+      sentAt: string | null;
+      deliveredAt: string | null;
+      error: string;
+      body: string;
+    } | null;
+  };
+  replies: { id: string; body: string; receivedAt: string | null }[];
 }

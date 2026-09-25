@@ -24,14 +24,14 @@ from app.core.entitlements import ensure_active, remaining_lead_quota
 from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
-from app.models.db_models import (BookingInvite, BusinessProfile, Call, DoNotCall, EnrichmentJob, Lead, SmsMessage,
+from app.models.db_models import (BookingInvite, BusinessProfile, Call, ContactPlan, DoNotCall, EnrichmentJob, Lead, SmsMessage,
                                   utcnow)
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
 from app.services.languages import resolve_language
 from app.services.targeting import places_for
-from app.services import market_intel
+from app.services import followup, market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import excel_rounded, normalize_phone, phone_digits
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
@@ -554,6 +554,50 @@ async def get_lead(lead_id: str, current: CurrentUser = Depends(get_current_user
     return {**lead_out(lead), "calls": [call_out(c, include_transcript=False) for c in calls]}
 
 
+@router.get("/{lead_id}/followup")
+async def get_followup(lead_id: str, current: CurrentUser = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)):
+    """Latest outcome, next attempt, retry reason and email/SMS status for a lead."""
+    lead = await _get_lead(db, current, lead_id)
+    return await followup.view(db, lead)
+
+
+@router.post("/{lead_id}/followup/cancel")
+async def cancel_followup(lead_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
+                          db: AsyncSession = Depends(get_db)):
+    """Stop the pending automatic call or booked callback for this lead."""
+    lead = await _get_lead(db, current, lead_id)
+    await followup.cancel(db, lead, actor=current.user.email)
+    audit(db, "lead.followup_cancelled", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="lead", target_id=lead.id, ip=client_ip(request))
+    await db.commit()
+    return await followup.view(db, lead)
+
+
+class FollowupReschedule(BaseModel):
+    # "2026-09-26T16:30" is read as India time; an ISO time with an offset is taken as given.
+    at: str
+
+
+@router.post("/{lead_id}/followup/reschedule")
+async def reschedule_followup(lead_id: str, body: FollowupReschedule, request: Request,
+                              current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Book the next call for a time a person chose, replacing any automatic retry."""
+    lead = await _get_lead(db, current, lead_id)
+    at = followup.parse_local(body.at)
+    if not at:
+        raise HTTPException(400, "Send the time as YYYY-MM-DDTHH:MM.")
+    try:
+        await followup.reschedule(db, lead, at, actor=current.user.email)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    audit(db, "lead.followup_rescheduled", tenant_id=current.tenant_id, actor_user_id=current.id,
+          actor_email=current.user.email, target_type="lead", target_id=lead.id,
+          detail={"at": at.isoformat()}, ip=client_ip(request))
+    await db.commit()
+    return await followup.view(db, lead)
+
+
 @router.patch("/{lead_id}")
 async def update_lead(lead_id: str, body: LeadUpdate, request: Request,
                       current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -591,6 +635,7 @@ async def update_lead(lead_id: str, body: LeadUpdate, request: Request,
 async def _delete_booking_links(db: AsyncSession, tenant_id: str, lead_id: str) -> None:
     """A deleted lead takes its booking links and texts with it (SQLite does not cascade)."""
     await db.execute(delete(SmsMessage).where(SmsMessage.tenant_id == tenant_id, SmsMessage.lead_id == lead_id))
+    await db.execute(delete(ContactPlan).where(ContactPlan.tenant_id == tenant_id, ContactPlan.lead_id == lead_id))
     await db.execute(delete(BookingInvite).where(BookingInvite.tenant_id == tenant_id, BookingInvite.lead_id == lead_id))
 
 

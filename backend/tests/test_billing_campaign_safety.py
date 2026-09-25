@@ -32,7 +32,9 @@ os.environ.update(DATABASE_URL=f"sqlite+aiosqlite:///{Path(_scratch.name).as_pos
                   # need the booking link turn it on themselves; everything else must
                   # see a server where it is off, or a handoff test becomes a text offer.
                   SMSGATE_ENABLED="false", CALENDLY_TOKEN="", BOOKING_FOLLOWUP_ENABLED="false",
-                  SMSGATE_WEBHOOK_SIGNING_KEY="")
+                  SMSGATE_WEBHOOK_SIGNING_KEY="",
+                  # Production ships with automatic calls paused; the tests exercise the diallers.
+                  AUTOMATIC_CALLS_PAUSED="false")
 
 import httpx
 from sqlalchemy import select

@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import get_db
-from app.services import booking, sms_gateway
+from app.services import booking, followup, sms_gateway, sms_outbox
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks/sms", tags=["sms-webhooks"])
@@ -65,10 +65,21 @@ async def received(request: Request, db: AsyncSession = Depends(get_db)) -> Resp
         return Response(status_code=200)
 
     opted_out = 0
+    replies: list[str] = []
     for message in _messages(data):
-        opted_out += await booking.apply_inbound_sms(
-            db, str(message.get("sender") or ""), str(message.get("message") or ""),
-            str(message.get("messageId") or ""))
+        sender, text = str(message.get("sender") or ""), str(message.get("message") or "")
+        message_id = str(message.get("messageId") or "")
+        # A reply to a missed-call follow-up text is that conversation's; the booking
+        # handler records the rest, and honours STOP everywhere either way.
+        taken, queued = await followup.apply_inbound_sms(
+            db, sender, text, message_id, received_at=message.get("receivedAt"),
+            sim_number=message.get("simNumber"))
+        replies.extend(queued)
+        opted_out += await booking.apply_inbound_sms(db, sender, text, message_id, skip_tenants=taken)
     await db.commit()
-    logger.info("SMS webhook %s handled; %s workspace opt-out(s)", data.get("event"), opted_out)
+    # Only once the schedule a reply confirms is committed.
+    for sms_id in replies:
+        sms_outbox.send_soon(sms_id)
+    logger.info("SMS webhook %s handled; %s workspace opt-out(s), %s follow-up repl(ies)",
+                data.get("event"), opted_out, len(replies))
     return Response(status_code=200)

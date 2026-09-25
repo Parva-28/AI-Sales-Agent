@@ -8,6 +8,8 @@ import { ScoreRing } from '../../components/ui/ScoreRing';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
 import { CallWaveform } from '../../components/ui/CallWaveform';
 import { BookingPanel } from '../../components/shared/BookingPanel';
+import { FollowupPanel, OUTCOME_LABEL } from '../../components/shared/FollowupPanel';
+import { Badge } from '../../components/ui/Badge';
 import { SwitchingNote, useLanguageName } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import type { Call, LanguageEvent } from '../../lib/types';
@@ -120,6 +122,10 @@ export const CallDetailPage: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight">{t('Call with {name}', { name })}</h1>
             <StatusBadge status={call.status} />
+            {/* The provider's status above; what the attempt achieved with the person here. */}
+            {call.contactOutcome && OUTCOME_LABEL[call.contactOutcome] && (
+              <Badge variant={OUTCOME_LABEL[call.contactOutcome].tone}>{t(OUTCOME_LABEL[call.contactOutcome].label)}</Badge>
+            )}
             {call.interestLevel && <StatusBadge status={call.interestLevel} label={t('{level} lead', { level: titleCase(t(call.interestLevel)) })} />}
           </div>
           <p className="text-sm text-text-secondary mt-1">
@@ -239,6 +245,8 @@ export const CallDetailPage: React.FC = () => {
               )}
             </Card>
           )}
+
+          {call.leadId && call.direction === 'outbound' && call.channel === 'phone' && <FollowupPanel leadId={call.leadId} />}
 
           <BookingPanel callId={call.id} />
 
