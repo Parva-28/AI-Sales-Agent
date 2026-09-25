@@ -970,7 +970,18 @@ export interface FollowupView {
     available: boolean;
     reason: string | null;
     warning: string | null;
-    latest: { id: string; status: string; to: string; createdAt: string | null; sentAt: string | null; error: string; callId: string | null } | null;
+    latest: {
+      id: string;
+      status: string;
+      to: string;
+      /** followup = the missed-call email; recovery = the call-drop recovery email that stands in for it. */
+      kind: 'followup' | 'recovery';
+      subject: string;
+      createdAt: string | null;
+      sentAt: string | null;
+      error: string;
+      callId: string | null;
+    } | null;
   };
   sms: {
     available: boolean;
@@ -988,4 +999,6 @@ export interface FollowupView {
     } | null;
   };
   replies: { id: string; body: string; receivedAt: string | null }[];
+  /** Every text to and from this lead, oldest first. */
+  smsThread: { id: string; direction: 'inbound' | 'outbound'; body: string; status: string; purpose: string; at: string | null; error: string }[];
 }

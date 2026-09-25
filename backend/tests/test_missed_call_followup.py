@@ -205,6 +205,19 @@ class FollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not set up", view["sms"]["reason"])
         self.assertIn("onboarding@resend.dev", view["email"]["warning"] or "")
 
+    async def test_the_card_shows_the_recovery_email_when_that_was_the_email_sent(self):
+        lead = await self.a_lead()
+        call = await self.a_call(lead)
+        await self.finish(call, "no-answer")
+        self.db.add(EmailMessage(tenant_id=self.tenant.id, lead_id=lead.id, direction="outbound",
+                                 message_type="recovery_initial", to_email=lead.email, subject="About your requirement",
+                                 delivery_status="sent", idempotency_key="rcv-test", sent_at=NOW + timedelta(minutes=1),
+                                 created_at=NOW + timedelta(minutes=1)))
+        await self.db.flush()
+        with patch.multiple(settings, **SMS_ON, **EMAIL_ON):
+            view = await followup.view(self.db, lead)
+        self.assertEqual((view["email"]["latest"]["kind"], view["email"]["latest"]["status"]), ("recovery", "sent"))
+
     # ── The dial gate ──
 
     async def test_gate_enforces_hours_daily_limit_and_one_call_at_a_time(self):
@@ -323,6 +336,10 @@ class FollowupTests(unittest.IsolatedAsyncioTestCase):
         await self.reply("In 20 minutes", message_id="m-1")
         self.assertEqual(len(await self.texts(lead, "inbound")), 1)
         self.assertEqual(len(await self.texts(lead)), 2, "the follow-up and one confirmation")
+        with patch.multiple(settings, **SMS_ON, **EMAIL_ON):
+            view = await followup.view(self.db, lead)
+        self.assertEqual([m["direction"] for m in view["smsThread"]], ["outbound", "inbound", "outbound"],
+                         "the whole SMS conversation, oldest first")
 
     async def test_an_ambiguous_sender_changes_nothing(self):
         lead, _, call = await self.texted()

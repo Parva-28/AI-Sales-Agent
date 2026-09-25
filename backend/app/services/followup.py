@@ -1519,6 +1519,10 @@ async def _act(db: AsyncSession, plan: ContactPlan, lead: Lead, inbound: SmsMess
 # ───────────────────────────── For the UI ─────────────────────────────
 
 
+FOLLOWUP_EMAIL_TYPES = ("missed_call_followup", "recovery_initial", "recovery_followup", "recovery_reply",
+                        "recovery_faq_answer")
+
+
 def _iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() if value else None
 
@@ -1556,10 +1560,16 @@ async def view(db: AsyncSession, lead: Lead) -> dict[str, Any]:
     upcoming.sort(key=lambda item: item[0])
     nxt = upcoming[0] if upcoming else None
 
+    # Whichever follow-up email actually went: ours, or the call-drop recovery email
+    # that stands in for it when the prospect hung up within seconds.
     email = (await db.execute(select(EmailMessage).where(
         EmailMessage.tenant_id == lead.tenant_id, EmailMessage.lead_id == lead.id,
-        EmailMessage.direction == "outbound", EmailMessage.message_type == "missed_call_followup")
+        EmailMessage.direction == "outbound", EmailMessage.message_type.in_(FOLLOWUP_EMAIL_TYPES))
         .order_by(EmailMessage.created_at.desc()))).scalars().first()
+    # The whole SMS conversation with this lead, oldest first: our texts and their replies.
+    thread = list(reversed((await db.execute(select(SmsMessage).where(
+        SmsMessage.tenant_id == lead.tenant_id, SmsMessage.lead_id == lead.id)
+        .order_by(SmsMessage.created_at.desc()).limit(40))).scalars().all()))
     sms = (await db.execute(select(SmsMessage).where(
         SmsMessage.tenant_id == lead.tenant_id, SmsMessage.lead_id == lead.id, SmsMessage.direction == "outbound",
         SmsMessage.purpose.in_(("followup", "followup_reply"))).order_by(SmsMessage.created_at.desc()))).scalars().first()
@@ -1593,6 +1603,8 @@ async def view(db: AsyncSession, lead: Lead) -> dict[str, Any]:
         "email": {
             "available": email_reason is None, "reason": email_reason, "warning": email_sender_warning(),
             "latest": {"id": email.id, "status": email.delivery_status, "to": email.to_email,
+                       "kind": "recovery" if email.message_type.startswith("recovery") else "followup",
+                       "subject": email.subject,
                        "createdAt": _iso(email.created_at), "sentAt": _iso(email.sent_at),
                        "error": email.last_error or "", "callId": (email.meta or {}).get("callId")} if email else None,
         },
@@ -1604,4 +1616,7 @@ async def view(db: AsyncSession, lead: Lead) -> dict[str, Any]:
                        "body": sms.body} if sms else None,
         },
         "replies": [{"id": r.id, "body": r.body, "receivedAt": _iso(r.created_at)} for r in replies],
+        "smsThread": [{"id": m.id, "direction": m.direction, "body": m.body, "status": m.status,
+                       "purpose": m.purpose, "at": _iso(m.sent_at or m.created_at), "error": m.last_error or ""}
+                      for m in thread],
     }

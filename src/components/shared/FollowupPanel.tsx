@@ -218,8 +218,14 @@ export const FollowupPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
         <Row label={t('Email')}>
           <span className="inline-flex items-center gap-1.5">
             <Mail className="w-3.5 h-3.5 text-text-muted" />
-            {email ? t(MSG_LABEL[email.status] || email.status) : view.email.available ? t('Not sent yet') : t('Unavailable')}
+            {email ? t(MSG_LABEL[email.status] || email.status) : view.email.available ? t('None sent for this lead yet') : t('Unavailable')}
           </span>
+          {email && (
+            <span className="block text-xs text-text-secondary">
+              {email.kind === 'recovery' ? t('Call-drop recovery email') : t('Missed-call email')} · {email.to}
+              {email.sentAt && ` · ${fmtIn(email.sentAt, tz)}`}
+            </span>
+          )}
           {email?.error && <span className="block text-xs text-danger">{email.error}</span>}
           {!email && view.email.reason && <span className="block text-xs text-text-muted">{view.email.reason}</span>}
           {view.email.warning && <span className="block text-xs text-warning">{view.email.warning}</span>}
@@ -233,11 +239,31 @@ export const FollowupPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
           {!sms && view.sms.reason && <span className="block text-xs text-text-muted">{view.sms.reason}</span>}
           {sms && !view.sms.available && view.sms.reason && <span className="block text-xs text-text-muted">{view.sms.reason}</span>}
         </Row>
-        {view.replies.length > 0 && (
-          <Row label={t('Latest reply')}>
-            <span className="italic">“{view.replies[0].body}”</span>
-            <span className="block text-xs text-text-muted">{fmtIn(view.replies[0].receivedAt, tz)}</span>
-          </Row>
+        {view.smsThread.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <p className="text-sm text-text-muted">{t('SMS conversation')}</p>
+            <ul className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {view.smsThread.map((m) => {
+                const theirs = m.direction === 'inbound';
+                return (
+                  <li key={m.id} className={`flex ${theirs ? 'justify-start' : 'justify-end'}`}>
+                    <div
+                      className={`max-w-[85%] rounded-lg border px-3 py-2 text-sm break-words ${
+                        theirs ? 'bg-canvas border-border-hairline' : 'bg-accent-tint border-accent/30'
+                      }`}
+                    >
+                      <p className="whitespace-pre-wrap">{m.body}</p>
+                      <p className="mt-1 text-[11px] text-text-muted">
+                        {theirs ? t('Lead') : t('Us')} · {fmtIn(m.at, tz)}
+                        {!theirs && ` · ${t(MSG_LABEL[m.status] || m.status)}`}
+                      </p>
+                      {m.error && m.status === 'failed' && <p className="text-[11px] text-danger">{m.error}</p>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
         {view.note && <p className="text-xs text-text-secondary">{view.note}</p>}
       </div>
