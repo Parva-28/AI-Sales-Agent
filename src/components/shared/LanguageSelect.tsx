@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import type { Language } from '../../lib/types';
 import { Select } from '../ui/Field';
+import { useI18n } from '../../lib/i18n';
 
 let cache: Language[] | null = null;
 
@@ -21,6 +22,7 @@ export function useLanguages(): Language[] {
 }
 
 export const LanguageSelect: React.FC<{ value: string; onChange: (v: string) => void; id?: string }> = ({ value, onChange, id }) => {
+  const { t } = useI18n();
   const langs = useLanguages();
   return (
     <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -28,7 +30,7 @@ export const LanguageSelect: React.FC<{ value: string; onChange: (v: string) => 
       {langs.map((l) => (
         <option key={l.code} value={l.code}>
           {l.name}
-          {l.naturalVoice ? ' · natural voice' : ''}
+          {l.naturalVoice ? t(' · natural voice') : ''}
         </option>
       ))}
     </Select>

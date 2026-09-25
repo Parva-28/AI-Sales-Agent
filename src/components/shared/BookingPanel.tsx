@@ -9,6 +9,7 @@ import { ErrorBanner } from '../ui/Common';
 import { api, errorText } from '../../lib/api';
 import type { BookingInvite, BookingStage, SmsRecord } from '../../lib/types';
 import { fmtDateTime } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 const STAGE: Record<BookingStage, { label: string; tone: 'success' | 'accent' | 'danger' | 'warning' | 'muted' }> = {
   waiting: { label: 'Waiting for booking', tone: 'accent' },
@@ -41,6 +42,7 @@ const SMS_LABEL: Record<SmsRecord['status'], string> = {
 const FINAL_STAGES: BookingStage[] = ['booked', 'stopped', 'expired', 'followup_completed'];
 
 type StepState = 'done' | 'pending' | 'failed' | 'idle';
+type Translate = ReturnType<typeof useI18n>['t'];
 
 const Step: React.FC<{ state: StepState; title: string; detail?: React.ReactNode }> = ({ state, title, detail }) => (
   <li className="flex gap-3">
@@ -72,18 +74,18 @@ const Step: React.FC<{ state: StepState; title: string; detail?: React.ReactNode
   </li>
 );
 
-const smsStep = (sms: SmsRecord | undefined): { state: StepState; title: string; detail?: React.ReactNode } => {
-  if (!sms) return { state: 'idle', title: 'SMS not queued' };
+const smsStep = (sms: SmsRecord | undefined, t: Translate): { state: StepState; title: string; detail?: React.ReactNode } => {
+  if (!sms) return { state: 'idle', title: t('SMS not queued') };
   const when = sms.deliveredAt || sms.sentAt || sms.createdAt;
-  if (sms.status === 'failed') return { state: 'failed', title: SMS_LABEL.failed, detail: sms.lastError || 'The gateway reported a failure.' };
+  if (sms.status === 'failed') return { state: 'failed', title: t(SMS_LABEL.failed), detail: sms.lastError || t('The gateway reported a failure.') };
   if (sms.status === 'sent' || sms.status === 'delivered')
-    return { state: 'done', title: SMS_LABEL[sms.status], detail: `${fmtDateTime(when)} · to ${sms.recipient}` };
+    return { state: 'done', title: t(SMS_LABEL[sms.status]), detail: `${fmtDateTime(when)} · ${t('to {phone}', { phone: sms.recipient })}` };
   return {
     state: 'pending',
-    title: SMS_LABEL[sms.status],
+    title: t(SMS_LABEL[sms.status]),
     detail: (
       <>
-        {`To ${sms.recipient}`}
+        {t('To {phone}', { phone: sms.recipient })}
         {sms.lastError && <span className="block text-warning">{sms.lastError}</span>}
       </>
     )
@@ -91,6 +93,7 @@ const smsStep = (sms: SmsRecord | undefined): { state: StepState; title: string;
 };
 
 const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = ({ invite, onChanged }) => {
+  const { t } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -120,42 +123,44 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      setError('Could not copy. The link is: ' + invite.bookingUrl);
+      setError(t('Could not copy. The link is: {url}', { url: invite.bookingUrl }));
     }
   };
 
-  const sms = smsStep(latestSms);
+  const sms = smsStep(latestSms, t);
   const followup: { state: StepState; title: string; detail?: React.ReactNode } = (() => {
     const call = invite.lastFollowupCall;
     const callLink = call ? (
       <Link to={`/calls/${call.id}`} className="text-accent font-semibold hover:underline">
-        Open the follow-up call
+        {t('Open the follow-up call')}
       </Link>
     ) : null;
     switch (invite.stage) {
       case 'followup_scheduled':
-        return { state: 'pending', title: 'Follow-up scheduled', detail: `The AI calls again at ${fmtDateTime(invite.nextFollowupAt)} if they have not booked.` };
+        return { state: 'pending', title: t('Follow-up scheduled'), detail: t('The AI calls again at {time} if they have not booked.', { time: fmtDateTime(invite.nextFollowupAt) }) };
       case 'followup_calling':
-        return { state: 'pending', title: 'Follow-up call in progress', detail: callLink };
+        return { state: 'pending', title: t('Follow-up call in progress'), detail: callLink };
       case 'followup_completed':
-        return { state: 'done', title: 'Follow-up completed', detail: callLink };
+        return { state: 'done', title: t('Follow-up completed'), detail: callLink };
       case 'paused':
-        return { state: 'failed', title: 'Follow-up paused', detail: invite.error || 'Calendly could not be checked. The AI will not call until it can.' };
-      case 'stopped':
-        return { state: 'idle', title: 'Stopped', detail: `No follow-up call: ${STOP_REASON[invite.stopReason || ''] || invite.stopReason || 'stopped'}.` };
+        return { state: 'failed', title: t('Follow-up paused'), detail: invite.error || t('Calendly could not be checked. The AI will not call until it can.') };
+      case 'stopped': {
+        const reason = STOP_REASON[invite.stopReason || ''];
+        return { state: 'idle', title: t('Stopped'), detail: t('No follow-up call: {reason}.', { reason: reason ? t(reason) : invite.stopReason || t('stopped') }) };
+      }
       case 'expired':
-        return { state: 'idle', title: 'Link expired', detail: fmtDateTime(invite.expiresAt) };
+        return { state: 'idle', title: t('Link expired'), detail: fmtDateTime(invite.expiresAt) };
       case 'booked':
-        return { state: 'idle', title: 'No follow-up needed', detail: callLink };
+        return { state: 'idle', title: t('No follow-up needed'), detail: callLink };
       default:
-        if (invite.followupsOff) return { state: 'idle', title: 'Automatic follow-up is off', detail: invite.followupsOff };
+        if (invite.followupsOff) return { state: 'idle', title: t('Automatic follow-up is off'), detail: invite.followupsOff };
         if (invite.maxFollowupCalls === 0)
-          return { state: 'idle', title: 'No follow-up call', detail: 'Follow-up calls are set to none in Settings → Calling.' };
-        if (invite.error) return { state: 'idle', title: 'No follow-up call', detail: invite.error };
+          return { state: 'idle', title: t('No follow-up call'), detail: t('Follow-up calls are set to none in Settings → Calling.') };
+        if (invite.error) return { state: 'idle', title: t('No follow-up call'), detail: invite.error };
         return {
           state: 'idle',
-          title: 'Follow-up not scheduled yet',
-          detail: 'The clock starts when the gateway confirms the text was sent.'
+          title: t('Follow-up not scheduled yet'),
+          detail: t('The clock starts when the gateway confirms the text was sent.')
         };
     }
   })();
@@ -164,13 +169,13 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-text-secondary">
-          Asked for a person on the{' '}
+          {t('Asked for a person during a call.')}{' '}
           <Link to={`/calls/${invite.sourceCallId}`} className="text-accent font-semibold hover:underline">
-            call
+            {t('Open the call')}
           </Link>{' '}
-          · link valid until {fmtDateTime(invite.expiresAt)}
+          · {t('Link valid until {date}', { date: fmtDateTime(invite.expiresAt) })}
         </p>
-        <Badge variant={stage.tone}>{stage.label}</Badge>
+        <Badge variant={stage.tone}>{t(stage.label)}</Badge>
       </div>
 
       <ErrorBanner message={error} />
@@ -178,26 +183,26 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
       <ol className="space-y-3">
         <Step
           state={invite.consentRecordedAt ? 'done' : 'idle'}
-          title="Consent received"
-          detail={invite.consentRecordedAt ? `${fmtDateTime(invite.consentRecordedAt)} · agreed to a text at ${invite.phone}` : undefined}
+          title={t('Consent received')}
+          detail={invite.consentRecordedAt ? `${fmtDateTime(invite.consentRecordedAt)} · ${t('agreed to a text at {phone}', { phone: invite.phone })}` : undefined}
         />
         <Step {...sms} />
         <Step
           state={invite.firstOpenedAt ? 'done' : 'idle'}
-          title={invite.firstOpenedAt ? 'Link opened' : 'Link not opened yet'}
+          title={invite.firstOpenedAt ? t('Link opened') : t('Link not opened yet')}
           detail={invite.firstOpenedAt ? fmtDateTime(invite.firstOpenedAt) : undefined}
         />
         {invite.status === 'booked' ? (
           <Step
             state="done"
-            title={`Booked for ${fmtDateTime(invite.meetingStartAt)}`}
-            detail={`Confirmed with Calendly${invite.matchMethod && invite.matchMethod !== 'token' ? ` (matched by ${invite.matchMethod})` : ''} · ${fmtDateTime(invite.bookedAt)}`}
+            title={t('Booked for {time}', { time: fmtDateTime(invite.meetingStartAt) })}
+            detail={`${t('Confirmed with Calendly')}${invite.matchMethod && invite.matchMethod !== 'token' ? ` ${t('(matched by {method})', { method: invite.matchMethod })}` : ''} · ${fmtDateTime(invite.bookedAt)}`}
           />
         ) : (
           <Step
             state={open ? 'pending' : 'idle'}
-            title="Waiting for booking"
-            detail="Shown as booked only once Calendly confirms it."
+            title={t('Waiting for booking')}
+            detail={t('Shown as booked only once Calendly confirms it.')}
           />
         )}
         <Step {...followup} />
@@ -205,7 +210,7 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
 
       {replies.length > 0 && (
         <div className="border-[1.5px] border-ink bg-canvas p-3 space-y-1">
-          <p className="term-label text-text-secondary">Their replies</p>
+          <p className="term-label text-text-secondary">{t('Their replies')}</p>
           {replies.map((m) => (
             <p key={m.id} className="text-sm">
               “{m.body}” <span className="text-xs text-text-muted">· {fmtDateTime(m.createdAt)}</span>
@@ -216,11 +221,11 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
 
       {texts.length > 1 && (
         <details className="text-xs text-text-secondary">
-          <summary className="cursor-pointer">All texts ({texts.length})</summary>
+          <summary className="cursor-pointer">{t('All texts ({n})', { n: texts.length })}</summary>
           <ul className="mt-2 space-y-1">
             {texts.map((m) => (
               <li key={m.id}>
-                {fmtDateTime(m.createdAt)} · {m.purpose === 'resend' ? 'resent' : 'first text'} · {SMS_LABEL[m.status]}
+                {fmtDateTime(m.createdAt)} · {m.purpose === 'resend' ? t('resent') : t('first text')} · {t(SMS_LABEL[m.status])}
                 {m.lastError && m.status === 'failed' ? ` — ${m.lastError}` : ''}
               </li>
             ))}
@@ -237,7 +242,7 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
           disabled={!open}
           onClick={() => act('resend', () => api.post(`/bookings/${invite.id}/resend`))}
         >
-          Resend link
+          {t('Resend link')}
         </Button>
         {followupPending && (
           <Button
@@ -247,11 +252,11 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
             isLoading={busy === 'stop'}
             onClick={() => act('stop', () => api.post(`/bookings/${invite.id}/stop`))}
           >
-            Stop follow-up
+            {t('Stop follow-up')}
           </Button>
         )}
         <Button variant="ghost" size="sm" leftIcon={<Copy className="w-4 h-4" />} onClick={copy}>
-          {copied ? 'Copied' : 'Copy booking link'}
+          {copied ? t('Copied') : t('Copy booking link')}
         </Button>
       </div>
     </div>
@@ -265,6 +270,7 @@ const InviteCard: React.FC<{ invite: BookingInvite; onChanged: () => void }> = (
  * Renders nothing when no link was ever sent for this lead or call.
  */
 export const BookingPanel: React.FC<{ leadId?: string; callId?: string }> = ({ leadId, callId }) => {
+  const { t } = useI18n();
   const [items, setItems] = useState<BookingInvite[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const path = leadId ? `/bookings/leads/${leadId}` : `/bookings/calls/${callId}`;
@@ -309,7 +315,7 @@ export const BookingPanel: React.FC<{ leadId?: string; callId?: string }> = ({ l
         ) : (
           <MessageSquareText className="w-4 h-4 text-accent" />
         )}
-        Booking link
+        {t('Booking link')}
       </h2>
       {items.map((invite, i) => (
         <div key={invite.id} className={clsx(i > 0 && 'border-t-[1.5px] border-ink pt-4')}>

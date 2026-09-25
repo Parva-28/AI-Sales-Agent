@@ -194,7 +194,7 @@ export const OnboardingPage: React.FC = () => {
     <div className="min-h-screen bg-canvas pt-[env(safe-area-inset-top)]">
       <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-border-hairline bg-surface">
         <span className="font-display text-base font-bold tracking-tight">
-          KHOJ.AI <span className="script-indic">खोज.AI</span>
+          {t('KHOJ.AI')} <span className="script-indic">{t('खोज.AI')}</span>
         </span>
         <div className="flex items-center gap-4">
           <ol className="hidden sm:flex items-center gap-2 text-xs">

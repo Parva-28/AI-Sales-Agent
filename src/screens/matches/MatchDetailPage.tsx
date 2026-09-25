@@ -13,8 +13,10 @@ import { api, errorText } from '../../lib/api';
 import { AVAILABILITY_LABELS, ENGAGEMENT_LABELS, MATCH_STATUS_LABELS, usePersona } from '../../lib/persona';
 import type { AgentSession, AgentTranscriptLine, Match, Meeting } from '../../lib/types';
 import { fmtDateTime } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, onFinished }) => {
+  const { t } = useI18n();
   const [language, setLanguage] = useState('en');
   const [session, setSession] = useState<AgentSession | null>(null);
   const [lines, setLines] = useState<AgentTranscriptLine[]>([]);
@@ -76,11 +78,11 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
   if (result) {
     return (
       <Card className="space-y-3">
-        <h2 className="text-sm font-semibold">What the agent told you</h2>
+        <h2 className="text-sm font-semibold">{t('What the agent told you')}</h2>
         <p className="text-sm">{result.summary}</p>
         {result.openPoints.length > 0 && (
           <div>
-            <p className="text-xs text-text-muted mb-1">{match.talentName} needs to confirm:</p>
+            <p className="text-xs text-text-muted mb-1">{t('{name} needs to confirm:', { name: match.talentName })}</p>
             <ul className="text-sm list-disc pl-5 space-y-0.5">
               {result.openPoints.map((p, i) => (
                 <li key={i}>{p}</li>
@@ -88,7 +90,7 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
             </ul>
           </div>
         )}
-        {result.nextStep && <p className="text-sm"><strong>Next step:</strong> {result.nextStep}</p>}
+        {result.nextStep && <p className="text-sm"><strong>{t('Next step:')}</strong> {result.nextStep}</p>}
       </Card>
     );
   }
@@ -98,7 +100,7 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold flex items-center gap-1.5">
           <MessagesSquare className="w-4 h-4 text-accent" />
-          {session ? `Talking to ${match.talent?.agentName || 'the agent'}` : `Talk to ${match.talentName}'s agent`}
+          {session ? t('Talking to {agent}', { agent: match.talent?.agentName || t('the agent') }) : t('Talk to {name}\'s agent', { name: match.talentName })}
         </h2>
         {!session && <LanguageSelect value={language} onChange={setLanguage} />}
       </div>
@@ -107,11 +109,10 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
       {!session ? (
         <>
           <p className="text-sm text-text-secondary">
-            Ask about experience, availability, rate or fit. The agent answers only from {match.talentName}'s profile and CV, and books a meeting
-            when you want to move forward.
+            {t('Ask about experience, availability, rate or fit. The agent answers only from {name}\'s profile and CV, and books a meeting when you want to move forward.', { name: match.talentName })}
           </p>
           <Button isLoading={busy} onClick={start}>
-            Start the conversation
+            {t('Start the conversation')}
           </Button>
         </>
       ) : (
@@ -132,23 +133,23 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
             <div ref={bottom} />
           </div>
           {ended ? (
-            <InfoBanner tone="success">The agent closed the conversation. End it to get the summary.</InfoBanner>
+            <InfoBanner tone="success">{t('The agent closed the conversation. End it to get the summary.')}</InfoBanner>
           ) : (
             <div className="flex gap-2">
               <Input
                 value={text}
-                placeholder="Ask about experience, availability, rate…"
+                placeholder={t('Ask about experience, availability, rate…')}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && !busy && send()}
               />
               <Button isLoading={busy} onClick={send} leftIcon={<Send className="w-4 h-4" />}>
-                Send
+                {t('Send')}
               </Button>
             </div>
           )}
           <div className="flex justify-end">
             <Button variant="outline" isLoading={busy} onClick={finish}>
-              End and summarise
+              {t('End and summarise')}
             </Button>
           </div>
         </>
@@ -158,6 +159,7 @@ const AgentChat: React.FC<{ match: Match; onFinished: () => void }> = ({ match, 
 };
 
 const ProposeMeeting: React.FC<{ match: Match; onDone: () => void }> = ({ match, onDone }) => {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [startAt, setStartAt] = useState('');
   const [duration, setDuration] = useState(30);
@@ -190,21 +192,21 @@ const ProposeMeeting: React.FC<{ match: Match; onDone: () => void }> = ({ match,
   if (!open)
     return (
       <Button variant="secondary" leftIcon={<CalendarPlus className="w-4 h-4" />} onClick={() => setOpen(true)}>
-        Propose a meeting
+        {t('Propose a meeting')}
       </Button>
     );
 
   return (
     <Card className="space-y-3">
-      <h2 className="text-sm font-semibold">Propose a meeting</h2>
+      <h2 className="text-sm font-semibold">{t('Propose a meeting')}</h2>
       <ErrorBanner message={error} />
       <div className="grid sm:grid-cols-2 gap-3">
         <div>
-          <Label hint="your local time">When</Label>
+          <Label hint={t('your local time')}>{t('When')}</Label>
           <Input type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
         </div>
         <div>
-          <Label>Length</Label>
+          <Label>{t('Length')}</Label>
           <Select value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
             {[15, 30, 45, 60].map((d) => (
               <option key={d} value={d}>
@@ -215,15 +217,15 @@ const ProposeMeeting: React.FC<{ match: Match; onDone: () => void }> = ({ match,
         </div>
       </div>
       <div>
-        <Label hint="optional">What you want to cover</Label>
+        <Label hint="optional">{t('What you want to cover')}</Label>
         <Textarea rows={2} value={agenda} onChange={(e) => setAgenda(e.target.value)} />
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={() => setOpen(false)}>
-          Cancel
+          {t('Cancel')}
         </Button>
         <Button isLoading={busy} disabled={!startAt} onClick={propose}>
-          Send invitation
+          {t('Send invitation')}
         </Button>
       </div>
     </Card>
@@ -231,6 +233,7 @@ const ProposeMeeting: React.FC<{ match: Match; onDone: () => void }> = ({ match,
 };
 
 export const MatchDetailPage: React.FC = () => {
+  const { t } = useI18n();
   const { matchId } = useParams();
   const { individual } = usePersona();
   const [match, setMatch] = useState<Match | null>(null);
@@ -279,7 +282,7 @@ export const MatchDetailPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <Link to="/matches" className="inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-text-primary">
-        <ArrowLeft className="w-4 h-4" /> All matches
+        <ArrowLeft className="w-4 h-4" /> {t('All matches')}
       </Link>
 
       <PageHeader
@@ -300,7 +303,7 @@ export const MatchDetailPage: React.FC = () => {
 
           {match.meetings.length > 0 && (
             <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Meetings</h2>
+              <h2 className="text-sm font-semibold">{t('Meetings')}</h2>
               <ul className="divide-y divide-border-hairline">
                 {match.meetings.map((m) => {
                   const mySide = individual ? 'talent' : 'company';
@@ -310,7 +313,7 @@ export const MatchDetailPage: React.FC = () => {
                       <div className="min-w-0">
                         <p className="text-sm font-medium">{m.title}</p>
                         <p className="text-xs text-text-muted">
-                          {fmtDateTime(m.startAt)} · {m.durationMinutes} min · proposed by {m.proposedBy === 'company' ? match.companyName : match.talentName}
+                          {fmtDateTime(m.startAt)} · {t('{n} min · proposed by {who}', { n: m.durationMinutes, who: m.proposedBy === 'company' ? match.companyName : match.talentName })}
                         </p>
                         {m.agenda && <p className="text-sm text-text-secondary mt-1">{m.agenda}</p>}
                       </div>
@@ -319,17 +322,17 @@ export const MatchDetailPage: React.FC = () => {
                         {canDecide && (
                           <>
                             <Button size="sm" isLoading={busy} leftIcon={<Check className="w-3.5 h-3.5" />} onClick={() => decide(m, true)}>
-                              Accept
+                              {t('Accept')}
                             </Button>
                             <Button size="sm" variant="outline" isLoading={busy} leftIcon={<X className="w-3.5 h-3.5" />} onClick={() => decide(m, false)}>
-                              Decline
+                              {t('Decline')}
                             </Button>
                           </>
                         )}
                         {m.status === 'confirmed' && (
                           <a href={m.joinUrl} target="_blank" rel="noreferrer">
                             <Button size="sm" variant="secondary" leftIcon={<Video className="w-3.5 h-3.5" />}>
-                              Join
+                              {t('Join')}
                             </Button>
                           </a>
                         )}
@@ -343,10 +346,10 @@ export const MatchDetailPage: React.FC = () => {
 
           <Card className="space-y-3">
             <h2 className="text-sm font-semibold">
-              {individual ? 'What your agent said on your behalf' : 'Conversations with the agent'}
+              {individual ? t('What your agent said on your behalf') : t('Conversations with the agent')}
             </h2>
             {match.sessions.length === 0 ? (
-              <p className="text-sm text-text-muted">No conversation yet.</p>
+              <p className="text-sm text-text-muted">{t('No conversation yet.')}</p>
             ) : (
               <ul className="divide-y divide-border-hairline">
                 {match.sessions.map((s) => (
@@ -357,12 +360,12 @@ export const MatchDetailPage: React.FC = () => {
                         {s.outcome ? ` · ${s.outcome.replace(/_/g, ' ')}` : ''}
                       </p>
                       <Button size="sm" variant="ghost" onClick={() => openTranscript(s)}>
-                        Read transcript
+                        {t('Read transcript')}
                       </Button>
                     </div>
                     {s.summary && <p className="text-sm mt-1">{s.summary}</p>}
                     {s.openPoints.length > 0 && (
-                      <p className="text-xs text-warning mt-1">To confirm: {s.openPoints.join(' · ')}</p>
+                      <p className="text-xs text-warning mt-1">{t('To confirm:')} {s.openPoints.join(' · ')}</p>
                     )}
                   </li>
                 ))}
@@ -379,7 +382,7 @@ export const MatchDetailPage: React.FC = () => {
                       )}
                     >
                       <span className="block text-[10px] uppercase tracking-wide text-text-muted mb-0.5">
-                        {l.speaker === 'agent' ? 'Agent' : match.companyName}
+                        {l.speaker === 'agent' ? t('Agent') : match.companyName}
                       </span>
                       {l.text}
                     </p>
@@ -393,13 +396,13 @@ export const MatchDetailPage: React.FC = () => {
         <div className="space-y-6">
           {match.fit.total > 0 && (
             <Card className="space-y-3">
-              <h2 className="text-sm font-semibold">Role fit</h2>
+              <h2 className="text-sm font-semibold">{t('Role fit')}</h2>
               <div className="flex items-center gap-4">
                 <ScoreRing score={match.fit.total} size="md" />
                 <div className="text-sm space-y-0.5">
-                  <div>Skills <strong className="num-mono">{match.fit.skills}</strong></div>
-                  <div>Experience <strong className="num-mono">{match.fit.experience}</strong></div>
-                  <div>Availability <strong className="num-mono">{match.fit.availability}</strong></div>
+                  <div>{t('Skills')} <strong className="num-mono">{match.fit.skills}</strong></div>
+                  <div>{t('Experience')} <strong className="num-mono">{match.fit.experience}</strong></div>
+                  <div>{t('Availability')} <strong className="num-mono">{match.fit.availability}</strong></div>
                 </div>
               </div>
               {match.fit.reasoning && <p className="text-sm text-text-secondary">{match.fit.reasoning}</p>}
@@ -410,13 +413,13 @@ export const MatchDetailPage: React.FC = () => {
                   ))}
                 </ul>
               )}
-              {match.gaps.length > 0 && <p className="text-xs text-warning">Gaps: {match.gaps.join(' · ')}</p>}
+              {match.gaps.length > 0 && <p className="text-xs text-warning">{t('Gaps:')} {match.gaps.join(' · ')}</p>}
             </Card>
           )}
 
           {card && (
             <Card className="space-y-2">
-              <h2 className="text-sm font-semibold">{individual ? 'Your profile as they see it' : match.talentName}</h2>
+              <h2 className="text-sm font-semibold">{individual ? t('Your profile as they see it') : match.talentName}</h2>
               <p className="text-sm font-medium">{card.headline}</p>
               <p className="text-sm text-text-secondary">{card.summary}</p>
               <div className="flex flex-wrap gap-1.5 pt-1">
@@ -427,9 +430,9 @@ export const MatchDetailPage: React.FC = () => {
                 ))}
               </div>
               <p className="text-xs text-text-muted pt-1">
-                {AVAILABILITY_LABELS[card.availability]}
-                {card.engagement.length ? ` · ${card.engagement.map((e) => ENGAGEMENT_LABELS[e]).join(', ')}` : ''}
-                {card.yearsExperience ? ` · ${card.yearsExperience} years` : ''}
+                {t(AVAILABILITY_LABELS[card.availability])}
+                {card.engagement.length ? ` · ${card.engagement.map((e) => t(ENGAGEMENT_LABELS[e])).join(', ')}` : ''}
+                {card.yearsExperience ? ` · ${t('{n} years', { n: card.yearsExperience })}` : ''}
                 {card.rateExpectation ? ` · ${card.rateExpectation}` : ''}
               </p>
             </Card>
@@ -437,7 +440,7 @@ export const MatchDetailPage: React.FC = () => {
 
           {match.roleDescription && (
             <Card className="space-y-2">
-              <h2 className="text-sm font-semibold">The role</h2>
+              <h2 className="text-sm font-semibold">{t('The role')}</h2>
               <p className="text-sm text-text-secondary whitespace-pre-wrap">{match.roleDescription}</p>
             </Card>
           )}

@@ -9,8 +9,10 @@ import { api, errorText } from '../../lib/api';
 import { MATCH_STATUS_LABELS, usePersona } from '../../lib/persona';
 import type { Match } from '../../lib/types';
 import { fmtDateTime, timeAgo } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 export const MatchesPage: React.FC = () => {
+  const { t } = useI18n();
   const { individual } = usePersona();
   const [matches, setMatches] = useState<Match[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,16 +30,16 @@ export const MatchesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={individual ? 'Companies interested in you' : 'People you are talking to'}
+        title={individual ? t('Companies interested in you') : t('People you are talking to')}
         subtitle={
           individual
-            ? 'Every company that opened a conversation with your agent, and where each one stands.'
-            : 'Every conversation your team started with someone, and where each one stands.'
+            ? t('Every company that opened a conversation with your agent, and where each one stands.')
+            : t('Every conversation your team started with someone, and where each one stands.')
         }
         actions={
           !individual && (
             <Link to="/talent">
-              <Button leftIcon={<Users className="w-4 h-4" />}>Find people</Button>
+              <Button leftIcon={<Users className="w-4 h-4" />}>{t('Find people')}</Button>
             </Link>
           )
         }
@@ -46,15 +48,15 @@ export const MatchesPage: React.FC = () => {
 
       {matches.length === 0 ? (
         <EmptyState
-          title={individual ? 'No companies yet' : 'No conversations yet'}
+          title={individual ? t('No companies yet') : t('No conversations yet')}
           description={
             individual
-              ? 'Publish your profile and companies searching for your skills will reach your agent here.'
-              : 'Find someone under Find people and talk to their AI agent.'
+              ? t('Publish your profile and companies searching for your skills will reach your agent here.')
+              : t('Find someone under Find people and talk to their AI agent.')
           }
           action={
             <Link to={individual ? '/my-profile' : '/talent'}>
-              <Button size="sm">{individual ? 'My profile' : 'Find people'}</Button>
+              <Button size="sm">{individual ? t('My profile') : t('Find people')}</Button>
             </Link>
           }
         />
@@ -81,8 +83,8 @@ export const MatchesPage: React.FC = () => {
                         <p className="text-sm text-text-muted mt-1.5 line-clamp-2">{m.sessions[m.sessions.length - 1].summary}</p>
                       )}
                       <p className="text-xs text-text-muted mt-2">
-                        {m.sessions.length} agent {m.sessions.length === 1 ? 'conversation' : 'conversations'}
-                        {nextMeeting ? ` · meeting ${fmtDateTime(nextMeeting.startAt)}` : ''} · updated {timeAgo(m.updatedAt)}
+                        {t(m.sessions.length === 1 ? '{n} agent conversation' : '{n} agent conversations', { n: m.sessions.length })}
+                        {nextMeeting ? ` · ${t('meeting {time}', { time: fmtDateTime(nextMeeting.startAt) })}` : ''} · {t('updated {when}', { when: timeAgo(m.updatedAt) })}
                       </p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">

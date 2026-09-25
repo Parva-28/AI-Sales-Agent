@@ -120,7 +120,7 @@ export const DeliveryHistory: React.FC = () => {
           {withNode(
             t('Background sending is turned off on this server ({setting}), so queued events wait.'),
             'setting',
-            <code>RUN_SCHEDULER=false</code>
+            <code>{t('RUN_SCHEDULER=false')}</code>
           )}
         </InfoBanner>
       )}

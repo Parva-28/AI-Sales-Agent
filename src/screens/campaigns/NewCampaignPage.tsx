@@ -11,6 +11,7 @@ import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import type { Campaign, Lead, Paginated } from '../../lib/types';
 import { fromLocalInput } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 const DEFAULT_QUESTIONS = [
   'What is driving this requirement right now?',
@@ -27,6 +28,7 @@ function timezones(): string[] {
 }
 
 export const NewCampaignPage: React.FC = () => {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { tenant } = useAuth();
@@ -85,8 +87,8 @@ export const NewCampaignPage: React.FC = () => {
 
   const submit = async (launch: boolean) => {
     setError(null);
-    if (!form.name.trim()) return setError('Give the campaign a name.');
-    if (form.mode === 'calling_only' && selected.length === 0) return setError('Select at least one lead to call.');
+    if (!form.name.trim()) return setError(t('Give the campaign a name.'));
+    if (form.mode === 'calling_only' && selected.length === 0) return setError(t('Select at least one lead to call.'));
     setBusy(true);
     try {
       const campaign = await api.post<Campaign & { enrollment: { added: number; skipped: { reason: string }[] } }>('/campaigns', {
@@ -117,18 +119,18 @@ export const NewCampaignPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <PageHeader title="New AI calling campaign" subtitle="The AI agent uses your business profile and FAQs, plus the questions you set here." />
+      <PageHeader title={t('New AI calling campaign')} subtitle={t('The AI agent uses your business profile and FAQs, plus the questions you set here.')} />
       <ErrorBanner message={error} />
 
       <Card className="space-y-4">
-        <h2 className="text-sm font-semibold">1 · Campaign</h2>
+        <h2 className="text-sm font-semibold">{t('1 · Campaign')}</h2>
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <Label>Name</Label>
-            <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. SharePoint migration — India Q4" />
+            <Label>{t('Name')}</Label>
+            <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('e.g. SharePoint migration — India Q4')} />
           </div>
           <div>
-            <Label>Type</Label>
+            <Label>{t('Type')}</Label>
             <div className="grid grid-cols-2 gap-2">
               {[
                 { id: 'calling_only', label: 'Calling only', icon: Upload, hint: 'Call leads you choose' },
@@ -145,50 +147,49 @@ export const NewCampaignPage: React.FC = () => {
                   )}
                 >
                   <m.icon className="w-3.5 h-3.5 text-accent" />
-                  <span className="block font-semibold mt-1">{m.label}</span>
-                  <span className="text-text-muted">{m.hint}</span>
+                  <span className="block font-semibold mt-1">{t(m.label)}</span>
+                  <span className="text-text-muted">{t(m.hint)}</span>
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <Label>Agent name</Label>
+            <Label>{t('Agent name')}</Label>
             <Input value={form.agentName} onChange={(e) => set('agentName', e.target.value)} />
           </div>
           <div>
-            <Label hint="leads with their own language override this">Call language</Label>
+            <Label hint={t('leads with their own language override this')}>{t('Call language')}</Label>
             <LanguageSelect value={form.language} onChange={(v) => set('language', v)} />
           </div>
           <div className="sm:col-span-2">
-            <Label hint="optional · leave empty to call anywhere">Target regions</Label>
+            <Label hint={t('optional · leave empty to call anywhere')}>{t('Target regions')}</Label>
             <Input
               value={form.regionsText}
               onChange={(e) => set('regionsText', e.target.value)}
-              placeholder="e.g. Gujarat, Maharashtra, United Kingdom"
+              placeholder={t('e.g. Gujarat, Maharashtra, United Kingdom')}
             />
             <p className="text-xs text-text-secondary mt-1">
-              Leads known to be elsewhere are not enrolled. A city counts toward its state — Surat is in Gujarat.
-              Leads with no location are kept, since nothing shows they are outside.
+              {t('Leads known to be elsewhere are not enrolled. A city counts toward its state — Surat is in Gujarat. Leads with no location are kept, since nothing shows they are outside.')}
             </p>
           </div>
         </div>
         <div>
-          <Label hint="what a successful call achieves">Objective</Label>
-          <Textarea rows={2} value={form.objective} onChange={(e) => set('objective', e.target.value)} placeholder="Qualify need, timeline and budget, and book a 30-minute call with our solutions architect." />
+          <Label hint={t('what a successful call achieves')}>{t('Objective')}</Label>
+          <Textarea rows={2} value={form.objective} onChange={(e) => set('objective', e.target.value)} placeholder={t('Qualify need, timeline and budget, and book a 30-minute call with our solutions architect.')} />
         </div>
         <div>
-          <Label>Qualifying questions</Label>
+          <Label>{t('Qualifying questions')}</Label>
           <div className="space-y-2">
             {form.qualifyingQuestions.map((q, i) => (
               <div key={i} className="flex gap-2">
                 <Input value={q} onChange={(e) => set('qualifyingQuestions', form.qualifyingQuestions.map((x, idx) => (idx === i ? e.target.value : x)))} />
-                <button type="button" aria-label="Remove question" className="p-2 text-text-muted hover:text-danger" onClick={() => set('qualifyingQuestions', form.qualifyingQuestions.filter((_, idx) => idx !== i))}>
+                <button type="button" aria-label={t('Remove question')} className="p-2 text-text-muted hover:text-danger" onClick={() => set('qualifyingQuestions', form.qualifyingQuestions.filter((_, idx) => idx !== i))}>
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             ))}
             <Button size="sm" variant="ghost" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => set('qualifyingQuestions', [...form.qualifyingQuestions, ''])}>
-              Add question
+              {t('Add question')}
             </Button>
           </div>
         </div>
@@ -196,22 +197,22 @@ export const NewCampaignPage: React.FC = () => {
 
       <Card className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">2 · Who to call</h2>
+          <h2 className="text-sm font-semibold">{t('2 · Who to call')}</h2>
           <span className="text-xs text-text-muted">{selected.length} selected</span>
         </div>
         {form.mode === 'leads_and_calling' && (
           <div className="p-3 bg-accent-tint/40 rounded-2xl">
-            <Label>Auto-enroll discovered leads with fit ≥ {form.autoEnrollMinFit} (and a phone number)</Label>
+            <Label>{t('Auto-enroll discovered leads with fit ≥ {fit} (and a phone number)', { fit: form.autoEnrollMinFit })}</Label>
             <input type="range" min={50} max={95} step={5} value={form.autoEnrollMinFit} onChange={(e) => set('autoEnrollMinFit', Number(e.target.value))} className="w-full accent-accent" />
           </div>
         )}
         <div className="flex gap-2">
-          <Input placeholder="Filter leads…" value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} />
+          <Input placeholder={t('Filter leads…')} value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} />
           <Button variant="outline" size="md" onClick={() => setSelected(Array.from(new Set([...selected, ...visibleLeads.map((l) => l.id)])))}>
-            Select all
+            {t('Select all')}
           </Button>
           <Button variant="ghost" size="md" onClick={() => setSelected([])}>
-            Clear
+            {t('Clear')}
           </Button>
         </div>
         {leads === null ? (
@@ -219,7 +220,7 @@ export const NewCampaignPage: React.FC = () => {
             <Spinner />
           </div>
         ) : leads.length === 0 ? (
-          <p className="text-sm text-text-muted">No leads with phone numbers yet. Import a list or enrich discovered leads first.</p>
+          <p className="text-sm text-text-muted">{t('No leads with phone numbers yet. Import a list or enrich discovered leads first.')}</p>
         ) : (
           <div className="max-h-80 overflow-y-auto border border-border-hairline rounded-2xl divide-y divide-border-hairline">
             {visibleLeads.map((l) => (
@@ -232,9 +233,9 @@ export const NewCampaignPage: React.FC = () => {
                 />
                 {l.origin !== 'imported' && <FitPill score={l.fit.total} />}
                 <span className="flex-1 min-w-0">
-                  <span className="block truncate font-medium">{l.prospectName || l.companyName || 'Unnamed'}</span>
+                  <span className="block truncate font-medium">{l.prospectName || l.companyName || t('Unnamed')}</span>
                   <span className="block truncate text-xs text-text-muted">
-                    {l.phone} · {l.timezone || 'time zone unknown'} · {l.status.replace(/_/g, ' ')}
+                    {l.phone} · {l.timezone || t('time zone unknown')} · {l.status.replace(/_/g, ' ')}
                   </span>
                 </span>
               </label>
@@ -244,23 +245,23 @@ export const NewCampaignPage: React.FC = () => {
       </Card>
 
       <Card className="space-y-4">
-        <h2 className="text-sm font-semibold">3 · When to call</h2>
+        <h2 className="text-sm font-semibold">{t('3 · When to call')}</h2>
         <div className="flex gap-2">
           {(['now', 'later'] as const).map((s) => (
             <button key={s} type="button" onClick={() => set('scheduleType', s)} className={clsx('px-3 py-1.5 rounded-xl text-sm border', form.scheduleType === s ? (s === 'later' ? 'border-warning bg-schedule/50 text-ink font-semibold' : 'border-success bg-brand/50 text-ink font-semibold') : 'border-border-hairline')}>
-              {s === 'now' ? 'Start immediately' : 'Schedule start'}
+              {s === 'now' ? t('Start immediately') : t('Schedule start')}
             </button>
           ))}
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {form.scheduleType === 'later' && (
             <div>
-              <Label>Start at</Label>
+              <Label>{t('Start at')}</Label>
               <Input type="datetime-local" value={form.startAt} onChange={(e) => set('startAt', e.target.value)} />
             </div>
           )}
           <div>
-            <Label>Call window from</Label>
+            <Label>{t('Call window from')}</Label>
             <Input type="time" value={form.windowStart} onChange={(e) => set('windowStart', e.target.value)} />
           </div>
           <div>
@@ -268,7 +269,7 @@ export const NewCampaignPage: React.FC = () => {
             <Input type="time" value={form.windowEnd} onChange={(e) => set('windowEnd', e.target.value)} />
           </div>
           <div>
-            <Label hint="when a lead's zone is unknown">Default time zone</Label>
+            <Label hint={t('when a lead\'s zone is unknown')}>{t('Default time zone')}</Label>
             <Select value={form.defaultTimezone} onChange={(e) => set('defaultTimezone', e.target.value)}>
               {timezones().map((tz) => (
                 <option key={tz} value={tz}>
@@ -281,17 +282,17 @@ export const NewCampaignPage: React.FC = () => {
         <Toggle
           checked={form.respectLeadTimezone}
           onChange={(v) => set('respectLeadTimezone', v)}
-          label="Call within each prospect's local business hours"
-          description="Uses the lead's time zone (from location or phone number). Weekends are skipped. Callbacks the prospect asks for are honoured at the agreed time."
+          label={t('Call within each prospect\'s local business hours')}
+          description={t('Uses the lead\'s time zone (from location or phone number). Weekends are skipped. Callbacks the prospect asks for are honoured at the agreed time.')}
         />
       </Card>
 
       <Card className="space-y-4">
-        <h2 className="text-sm font-semibold">4 · Retries, voicemail & repeat</h2>
-        <p className="text-sm text-text-secondary">Routine retries stop after a prospect responds. Your team handles follow-up; only an explicit callback requested by the prospect can run automatically.</p>
+        <h2 className="text-sm font-semibold">{t('4 · Retries, voicemail & repeat')}</h2>
+        <p className="text-sm text-text-secondary">{t('Routine retries stop after a prospect responds. Your team handles follow-up; only an explicit callback requested by the prospect can run automatically.')}</p>
         <div className="grid sm:grid-cols-3 gap-4">
           <div>
-            <Label hint="including the first call">Max attempts per lead</Label>
+            <Label hint={t('including the first call')}>{t('Max attempts per lead')}</Label>
             <Select value={form.maxAttempts} onChange={(e) => set('maxAttempts', Number(e.target.value))}>
               {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
                 <option key={n} value={n}>
@@ -301,7 +302,7 @@ export const NewCampaignPage: React.FC = () => {
             </Select>
           </div>
           <div>
-            <Label hint="when nobody answers">Retry after</Label>
+            <Label hint={t('when nobody answers')}>{t('Retry after')}</Label>
             <Select value={form.retryIntervalMinutes} onChange={(e) => set('retryIntervalMinutes', Number(e.target.value))}>
               {[
                 [30, '30 minutes'],
@@ -317,25 +318,23 @@ export const NewCampaignPage: React.FC = () => {
             </Select>
           </div>
           <div>
-            <Label>Repeat campaign</Label>
+            <Label>{t('Repeat campaign')}</Label>
             <Select value={form.recurrence} onChange={(e) => set('recurrence', e.target.value as Campaign['recurrence'])}>
-              <option value="none">Don't repeat</option>
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly (calendar month)</option>
+              <option value="none">{t('Don\'t repeat')}</option>
+              <option value="daily">{t('Daily')}</option>
+              <option value="weekly">{t('Weekly')}</option>
+              <option value="monthly">{t('Monthly (calendar month)')}</option>
             </Select>
-            {form.recurrence === 'monthly' && <p className="text-xs text-text-secondary mt-2">After each run finishes, repeat next calendar month on the original start day and time in {form.defaultTimezone}. Short months use their last day.</p>}
+            {form.recurrence === 'monthly' && <p className="text-xs text-text-secondary mt-2">{t('After each run finishes, repeat next calendar month on the original start day and time in {zone}. Short months use their last day.', { zone: form.defaultTimezone })}</p>}
           </div>
         </div>
-        <Toggle checked={form.voicemailEnabled} onChange={(v) => set('voicemailEnabled', v)} label="Leave a voicemail when a machine answers" />
+        <Toggle checked={form.voicemailEnabled} onChange={(v) => set('voicemailEnabled', v)} label={t('Leave a voicemail when a machine answers')} />
         {form.voicemailEnabled && (
           <div>
-            <Label hint="leave empty and the AI writes one per prospect">Voicemail message</Label>
+            <Label hint={t('leave empty and the AI writes one per prospect')}>{t('Voicemail message')}</Label>
             <Textarea rows={2} value={form.voicemailMessage} onChange={(e) => set('voicemailMessage', e.target.value)} />
             <p className="text-xs text-text-secondary mt-2">
-              Left empty, the AI writes the message for each prospect: who is calling, why — summarised from their own
-              posted requirement — and the time of the next automatic attempt. It says it is an AI, speaks the
-              campaign's language, and may only use facts from your profile and FAQs.
+              {t('Left empty, the AI writes the message for each prospect: who is calling, why — summarised from their own posted requirement — and the time of the next automatic attempt. It says it is an AI, speaks the campaign\'s language, and may only use facts from your profile and FAQs.')}
             </p>
           </div>
         )}
@@ -343,23 +342,21 @@ export const NewCampaignPage: React.FC = () => {
 
       <Card className="space-y-4">
         <div>
-          <h2 className="text-sm font-semibold">5 · When someone hangs up</h2>
+          <h2 className="text-sm font-semibold">{t('5 · When someone hangs up')}</h2>
           <p className="text-xs text-text-secondary mt-1">
-            A prospect who answers and rings off in a few seconds usually did not trust an unexpected
-            automated call. Rather than redial, the platform emails them the context the call never got
-            to, reads their reply, and books a time if they ask for one.
+            {t('A prospect who answers and rings off in a few seconds usually did not trust an unexpected automated call. Rather than redial, the platform emails them the context the call never got to, reads their reply, and books a time if they ask for one.')}
           </p>
         </div>
         <Toggle
           checked={form.recoveryEnabled}
           onChange={(v) => set('recoveryEnabled', v)}
-          label="Email prospects who hang up on the AI call"
+          label={t('Email prospects who hang up on the AI call')}
         />
         {form.recoveryEnabled && (
           <>
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <Label hint="answered, then gone without speaking">Treat a hangup within</Label>
+                <Label hint={t('answered, then gone without speaking')}>{t('Treat a hangup within')}</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
@@ -372,7 +369,7 @@ export const NewCampaignPage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <Label hint="gives the call time to settle">Send the first email after</Label>
+                <Label hint={t('gives the call time to settle')}>{t('Send the first email after')}</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
@@ -385,7 +382,7 @@ export const NewCampaignPage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <Label>Wait between follow-ups</Label>
+                <Label>{t('Wait between follow-ups')}</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
@@ -398,7 +395,7 @@ export const NewCampaignPage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <Label hint="after the first email; then it stops">Maximum follow-ups</Label>
+                <Label hint={t('after the first email; then it stops')}>{t('Maximum follow-ups')}</Label>
                 <Input
                   type="number"
                   min={0}
@@ -411,31 +408,30 @@ export const NewCampaignPage: React.FC = () => {
             <Toggle
               checked={form.recoveryAutoCallback}
               onChange={(v) => set('recoveryAutoCallback', v)}
-              label="Book the callback automatically when a prospect names a time"
+              label={t('Book the callback automatically when a prospect names a time')}
             />
             <Toggle
               checked={form.recoveryAutoReply}
               onChange={(v) => set('recoveryAutoReply', v)}
-              label="Reply asking for a time when a prospect is interested but does not give one"
+              label={t('Reply asking for a time when a prospect is interested but does not give one')}
             />
             <Toggle
               checked={form.recoveryBusinessHoursOnly}
               onChange={(v) => set('recoveryBusinessHoursOnly', v)}
-              label="Keep callbacks inside the calling window above"
+              label={t('Keep callbacks inside the calling window above')}
             />
             <Toggle
               checked={form.recoveryMentionSource}
               onChange={(v) => set('recoveryMentionSource', v)}
-              label="Say the requirement was publicly posted"
+              label={t('Say the requirement was publicly posted')}
             />
             <Toggle
               checked={form.recoveryRequireApproval}
               onChange={(v) => set('recoveryRequireApproval', v)}
-              label="Hold AI replies for my approval before they send"
+              label={t('Hold AI replies for my approval before they send')}
             />
             <p className="text-xs text-text-secondary">
-              A prospect who declines, asks to be removed, or whose address bounces is never emailed again,
-              and the lead comes back to you with the reason.
+              {t('A prospect who declines, asks to be removed, or whose address bounces is never emailed again, and the lead comes back to you with the reason.')}
             </p>
           </>
         )}
@@ -443,10 +439,10 @@ export const NewCampaignPage: React.FC = () => {
 
       <div className="flex flex-wrap justify-end gap-2 pb-6">
         <Button variant="outline" size="lg" isLoading={busy} onClick={() => submit(false)} leftIcon={<Save className="w-4 h-4" />}>
-          Save as draft
+          {t('Save as draft')}
         </Button>
         <Button variant={form.scheduleType === 'later' ? 'schedule' : 'brand'} size="lg" isLoading={busy} onClick={() => submit(true)} leftIcon={<Rocket className="w-4 h-4" />}>
-          {form.scheduleType === 'later' ? 'Schedule campaign' : 'Launch campaign'}
+          {form.scheduleType === 'later' ? t('Schedule campaign') : t('Launch campaign')}
         </Button>
       </div>
     </div>

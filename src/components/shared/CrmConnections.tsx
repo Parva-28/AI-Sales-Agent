@@ -154,7 +154,7 @@ const HubSpotForm: React.FC<FormProps> = ({ onStatus, run, busy, onMessage }) =>
       }}
     >
       <p className="text-[11px] text-text-muted">{t('A private-app token with CRM contacts read/write scopes.')}</p>
-      <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="pat-…" autoComplete="off" />
+      <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={t('pat-…')} autoComplete="off" />
       <Button type="submit" size="sm" disabled={!token.trim()} isLoading={busy === 'connect-hubspot'}>
         {t('Connect')}
       </Button>
@@ -220,7 +220,7 @@ const ZohoForm: React.FC<Props> = ({ status, onStatus, run, busy, onMessage }) =
       </div>
       <div>
         <Label htmlFor="zoho-client-id">{t('Client ID')}</Label>
-        <Input id="zoho-client-id" value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} placeholder="1000.XXXXXXXX" autoComplete="off" />
+        <Input id="zoho-client-id" value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} placeholder={t('1000.XXXXXXXX')} autoComplete="off" />
       </div>
       <div>
         <Label htmlFor="zoho-client-secret">{t('Client Secret')}</Label>

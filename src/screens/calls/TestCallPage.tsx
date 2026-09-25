@@ -12,6 +12,7 @@ import { LanguageSelect, useLanguages } from '../../components/shared/LanguageSe
 import { api, errorText } from '../../lib/api';
 import { AudioLevelMeter } from '../../lib/audioLevel';
 import type { Call, Lead, Paginated } from '../../lib/types';
+import { useI18n } from '../../lib/i18n';
 
 interface TurnResponse {
   reply: string;
@@ -42,6 +43,7 @@ const SpeechRecognitionImpl: SpeechCtor | undefined =
   (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
 export const TestCallPage: React.FC = () => {
+  const { t } = useI18n();
   const [params] = useSearchParams();
   const languages = useLanguages();
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -171,7 +173,7 @@ export const TestCallPage: React.FC = () => {
         recorder.current = rec;
         setRecording(true);
       } catch {
-        setError('Microphone access was denied.');
+        setError(t('Microphone access was denied.'));
       }
     } else if (SpeechRecognitionImpl) {
       const r = new SpeechRecognitionImpl();
@@ -181,7 +183,7 @@ export const TestCallPage: React.FC = () => {
         const said = e.results[0][0].transcript;
         if (said) send({ text: said });
       };
-      r.onerror = () => setError('Speech recognition failed — type your reply instead.');
+      r.onerror = () => setError(t('Speech recognition failed — type your reply instead.'));
       r.onend = () => setRecording(false);
       recognition.current = r;
       r.start();
@@ -212,8 +214,8 @@ export const TestCallPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-3xl">
       <PageHeader
-        title="Test call in your browser"
-        subtitle="Play the prospect and talk to Rizzon, your AI agent, before it calls anyone. Uses the same agent, profile and FAQs as real phone calls."
+        title={t('Test call in your browser')}
+        subtitle={t('Play the prospect and talk to Rizzon, your AI agent, before it calls anyone. Uses the same agent, profile and FAQs as real phone calls.')}
       />
       <ErrorBanner message={error} />
 
@@ -221,23 +223,23 @@ export const TestCallPage: React.FC = () => {
         <Card className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <Label>Lead (the AI will reference their requirement)</Label>
+              <Label>{t('Lead (the AI will reference their requirement)')}</Label>
               <Select value={leadId} onChange={(e) => setLeadId(e.target.value)}>
-                <option value="">Choose a lead…</option>
+                <option value="">{t('Choose a lead…')}</option>
                 {leads.map((l) => (
                   <option key={l.id} value={l.id}>
-                    {l.prospectName || l.companyName || 'Unnamed'} — {l.requirementTitle || l.sourcePlatform}
+                    {l.prospectName || l.companyName || t('Unnamed')} — {l.requirementTitle || l.sourcePlatform}
                   </option>
                 ))}
               </Select>
             </div>
             <div>
-              <Label>Language</Label>
+              <Label>{t('Language')}</Label>
               <LanguageSelect value={language} onChange={setLanguage} />
             </div>
           </div>
           <Button size="lg" disabled={!leadId} isLoading={busy} onClick={start} leftIcon={<Headphones className="w-4 h-4" />}>
-            Start test call
+            {t('Start test call')}
           </Button>
         </Card>
       )}
@@ -246,15 +248,15 @@ export const TestCallPage: React.FC = () => {
         <Card className="space-y-4">
           {/* Only animate while a call is actually up; a finished transcript gets the still. */}
           <div className="flex items-center gap-3 border-b-[1.5px] border-ink pb-3">
-            <AgentAvatar className="w-10 h-10" still={!callId} label="Rizzon" />
+            <AgentAvatar className="w-10 h-10" still={!callId} label={t('Rizzon')} />
             <div className="min-w-0">
-              <div className="term-label text-text-primary">RIZZON</div>
+              <div className="term-label text-text-primary">{t('RIZZON')}</div>
               <div className="text-xs text-text-secondary">
-                {callId ? (busy ? 'Thinking…' : 'On the call — listening') : 'Call ended'}
+                {callId ? (busy ? 'Thinking…' : t('On the call — listening')) : t('Call ended')}
               </div>
             </div>
           </div>
-          {callId && <CallWaveform label="Test call in progress" className="py-1" getLevel={getLevel} />}
+          {callId && <CallWaveform label={t('Test call in progress')} className="py-1" getLevel={getLevel} />}
           <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
             {lines.map((l, i) => (
               <div key={i} className={clsx('flex', l.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
@@ -263,7 +265,7 @@ export const TestCallPage: React.FC = () => {
                 </div>
               </div>
             ))}
-            {busy && <div className="text-xs text-text-muted">Rizzon is thinking…</div>}
+            {busy && <div className="text-xs text-text-muted">{t('Rizzon is thinking…')}</div>}
             <div ref={bottom} />
           </div>
           {callId && (
@@ -276,7 +278,7 @@ export const TestCallPage: React.FC = () => {
                   leftIcon={recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                   className={clsx(recording && 'animate-pulse')}
                 >
-                  {recording ? 'Stop' : 'Speak'}
+                  {recording ? t('Stop') : t('Speak')}
                 </Button>
               )}
               <form
@@ -286,18 +288,18 @@ export const TestCallPage: React.FC = () => {
                   if (text.trim()) send({ text: text.trim() });
                 }}
               >
-                <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="…or type what the prospect says" disabled={busy || recording} />
-                <Button type="submit" variant="outline" disabled={busy || !text.trim()} aria-label="Send">
+                <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('…or type what the prospect says')} disabled={busy || recording} />
+                <Button type="submit" variant="outline" disabled={busy || !text.trim()} aria-label={t('Send')}>
                   <Send className="w-4 h-4" />
                 </Button>
               </form>
               <Button variant="danger" onClick={end} isLoading={busy && ended} leftIcon={<PhoneOff className="w-4 h-4" />}>
-                End
+                {t('End')}
               </Button>
             </div>
           )}
           {!micAvailable && callId && (
-            <p className="text-xs text-text-muted">Voice input isn't available in this browser for this language — type your replies.</p>
+            <p className="text-xs text-text-muted">{t('Voice input isn\'t available in this browser for this language — type your replies.')}</p>
           )}
         </Card>
       )}
@@ -305,21 +307,21 @@ export const TestCallPage: React.FC = () => {
       {result && (
         <Card className="space-y-3">
           <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold">Call analysed</h2>
+            <h2 className="text-base font-semibold">{t('Call analysed')}</h2>
             {result.interestLevel && <StatusBadge status={result.interestLevel} />}
           </div>
           <p className="text-sm text-text-secondary">{result.summary}</p>
           {result.nextBestAction && (
             <InfoBanner tone="success">
-              <strong>Next-best action:</strong> {result.nextBestAction}
+              <strong>{t('Next-best action:')}</strong> {result.nextBestAction}
             </InfoBanner>
           )}
           <div className="flex gap-2">
             <Link to={`/calls/${result.id}`}>
-              <Button>View full analysis</Button>
+              <Button>{t('View full analysis')}</Button>
             </Link>
             <Button variant="outline" onClick={() => { setResult(null); setLines([]); }}>
-              New test call
+              {t('New test call')}
             </Button>
           </div>
         </Card>

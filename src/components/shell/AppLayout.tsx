@@ -153,6 +153,7 @@ const SECTION_TITLES: { match: string; label: string }[] = [
 ];
 
 const SysClock: React.FC = () => {
+  const { t } = useI18n();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -160,7 +161,7 @@ const SysClock: React.FC = () => {
   }, []);
   return (
     <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-ink bg-surface term-label text-text-secondary">
-      SYS.TIME
+      {t('SYS.TIME')}
       <span className="num-mono text-text-primary">{now.toLocaleTimeString('en-GB')}</span>
     </span>
   );
@@ -289,7 +290,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
   const sidebar = (
     <div className="flex flex-col h-full">
       <div className="px-3 py-2 border-b border-white/10 bg-ink flex items-center justify-between">
-        <span className="term-label text-priority">V2.4 · RT-VOICE</span>
+        <span className="term-label text-priority">{t('V2.4 · RT-VOICE')}</span>
         <span className="w-2 h-2 bg-priority" aria-hidden />
       </div>
 
@@ -297,7 +298,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         <AgentAvatar className="w-9 h-9" onDark />
         <span className="min-w-0">
           <span className="block font-display text-lg font-bold tracking-tight text-priority">
-            KHOJ.AI <span className="text-white script-indic">खोज.AI</span>
+            {t('KHOJ.AI')} <span className="text-white script-indic">{t('खोज.AI')}</span>
           </span>
           <span className="block term-label text-surface-dim mt-1 leading-relaxed">
             {t(admin ? 'PLATFORM CONTROL // DEVELOPER' : individual ? 'WORK DISCOVERY // YOUR AGENT' : 'AUTONOMOUS WORK DISCOVERY & RECON')}
@@ -394,7 +395,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
           </button>
 
           <span className="hidden sm:inline-flex items-center gap-2 term-label text-text-secondary">
-            KHOJ_OS
+            {t('KHOJ_OS')}
             <span className="px-2 py-1 border border-ink bg-surface-dim text-text-primary">{section}</span>
           </span>
 

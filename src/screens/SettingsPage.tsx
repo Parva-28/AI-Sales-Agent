@@ -170,7 +170,7 @@ const CallingTab: React.FC = () => {
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <Label>{t('Account SID')}</Label>
-              <Input value={creds.accountSid} onChange={(e) => setCreds({ ...creds, accountSid: e.target.value })} placeholder="AC…" />
+              <Input value={creds.accountSid} onChange={(e) => setCreds({ ...creds, accountSid: e.target.value })} placeholder={t('AC…')} />
             </div>
             <div>
               <Label>{t('Auth token')}</Label>
@@ -523,7 +523,7 @@ const IntegrationsTab: React.FC = () => {
               { events: s.events.join(', ') }
             ),
             'header',
-            <code>X-ASA-Signature</code>
+            <code>{t('X-ASA-Signature')}</code>
           )}
         </p>
         <div className="flex gap-2">

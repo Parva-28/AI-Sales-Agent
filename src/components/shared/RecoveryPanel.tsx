@@ -9,6 +9,7 @@ import { ErrorBanner, Spinner } from '../ui/Common';
 import { api, errorText } from '../../lib/api';
 import type { LeadRecovery, RecoveryMessage, RecoveryStatus } from '../../lib/types';
 import { fmtDateTime } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 /** Plain words for each state, so nobody has to learn the enum. */
 const STATUS_LABEL: Record<RecoveryStatus, string> = {
@@ -58,6 +59,7 @@ const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, 
 );
 
 const Message: React.FC<{ m: RecoveryMessage }> = ({ m }) => {
+  const { t } = useI18n();
   const inbound = m.direction === 'inbound';
   const who = inbound ? 'Prospect' : m.authoredBy === 'user' ? 'You' : 'AI';
   return (
@@ -86,12 +88,12 @@ const Message: React.FC<{ m: RecoveryMessage }> = ({ m }) => {
         {m.analysis && (
           <div className="border-t border-border-soft pt-1.5 mt-1.5 space-y-0.5">
             <p className="term-label text-text-secondary">
-              AI read this as {m.analysis.intent} · {Math.round(m.analysis.confidence * 100)}% confident
+              {t('AI read this as {intent} · {pct}% confident', { intent: m.analysis.intent, pct: Math.round(m.analysis.confidence * 100) })}
             </p>
             {m.analysis.summary && <p className="text-xs text-text-secondary">{m.analysis.summary}</p>}
             {m.analysis.requestedTimeText && (
               <p className="text-xs text-text-secondary">
-                Time they asked for: “{m.analysis.requestedTimeText}”
+                {t('Time they asked for: “{time}”', { time: m.analysis.requestedTimeText })}
                 {m.analysis.resolvedCallbackAt && ` → ${fmtDateTime(m.analysis.resolvedCallbackAt)}`}
               </p>
             )}
@@ -109,6 +111,7 @@ const Message: React.FC<{ m: RecoveryMessage }> = ({ m }) => {
  * this workflow, and an empty panel on every lead page would be noise.
  */
 export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
+  const { t } = useI18n();
   const [data, setData] = useState<LeadRecovery | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -152,11 +155,11 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold flex items-center gap-1.5">
-          <Mail className="w-4 h-4 text-accent" /> Recovery &amp; engagement
+          <Mail className="w-4 h-4 text-accent" /> {t('Recovery & engagement')}
         </h2>
         {workflow && (
           <Badge variant={TONE[workflow.status] || 'muted'}>
-            {workflow.paused ? 'Paused' : STATUS_LABEL[workflow.status]}
+            {workflow.paused ? t('Paused') : STATUS_LABEL[workflow.status]}
           </Badge>
         )}
       </div>
@@ -166,41 +169,40 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
       {workflow && (
         <>
           <p className="text-sm text-text-secondary">
-            They answered the AI call and hung up after{' '}
-            <strong className="num-mono text-ink">{workflow.disconnectSeconds}s</strong> without speaking, so the
-            conversation moved to email.
+            {t('They answered the AI call and hung up after')}{' '}
+            <strong className="num-mono text-ink">{workflow.disconnectSeconds}s</strong> {t('without speaking, so the conversation moved to email.')}
           </p>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <Field label="First email">
-              {workflow.initialEmailSentAt ? fmtDateTime(workflow.initialEmailSentAt) : 'Not sent yet'}
+            <Field label={t('First email')}>
+              {workflow.initialEmailSentAt ? fmtDateTime(workflow.initialEmailSentAt) : t('Not sent yet')}
             </Field>
-            <Field label="Follow-ups sent">{workflow.followupCount}</Field>
-            <Field label="Next follow-up">
+            <Field label={t('Follow-ups sent')}>{workflow.followupCount}</Field>
+            <Field label={t('Next follow-up')}>
               {workflow.paused
-                ? 'Paused'
+                ? t('Paused')
                 : workflow.nextFollowupAt
                   ? fmtDateTime(workflow.nextFollowupAt)
-                  : 'None scheduled'}
+                  : t('None scheduled')}
             </Field>
-            <Field label="Last reply">
-              {workflow.lastReplyAt ? fmtDateTime(workflow.lastReplyAt) : 'No reply yet'}
+            <Field label={t('Last reply')}>
+              {workflow.lastReplyAt ? fmtDateTime(workflow.lastReplyAt) : t('No reply yet')}
             </Field>
-            <Field label="AI read the reply as">
+            <Field label={t('AI read the reply as')}>
               {workflow.replyIntent
                 ? `${workflow.replyIntent} · ${Math.round(workflow.replyConfidence * 100)}%`
                 : '—'}
             </Field>
-            <Field label="Callback">
+            <Field label={t('Callback')}>
               {workflow.callbackAt
                 ? `${fmtDateTime(workflow.callbackAt)}${workflow.callbackTimezone ? ` (${workflow.callbackTimezone})` : ''}`
-                : 'Not booked'}
+                : t('Not booked')}
             </Field>
           </div>
 
           {workflow.handoverReason && (
             <div className="border-[1.5px] border-ink bg-warning-tint p-3 text-sm">
-              <strong>Back with you:</strong>{' '}
+              <strong>{t('Back with you:')}</strong>{' '}
               {HANDOVER_LABEL[workflow.handoverReason] || workflow.handoverReason}
               {workflow.replySummary && <span className="block mt-1 text-text-secondary">{workflow.replySummary}</span>}
             </div>
@@ -208,7 +210,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
 
           {data.emailSuppressed && (
             <div className="border-[1.5px] border-ink bg-coral-tint p-3 text-sm">
-              This address is on your do-not-email list. Nothing further will be sent to it.
+              {t('This address is on your do-not-email list. Nothing further will be sent to it.')}
             </div>
           )}
 
@@ -226,7 +228,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                     )
                   }
                 >
-                  {workflow.paused ? 'Resume' : 'Pause'}
+                  {workflow.paused ? t('Resume') : t('Pause')}
                 </Button>
                 <Button
                   variant="outline"
@@ -235,7 +237,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                   leftIcon={<Send className="w-4 h-4" />}
                   onClick={() => act('followup', () => api.post(`/recovery/workflows/${workflow.id}/send-followup`))}
                 >
-                  {workflow.initialEmailSentAt ? 'Send follow-up now' : 'Send first email now'}
+                  {workflow.initialEmailSentAt ? t('Send follow-up now') : t('Send first email now')}
                 </Button>
                 <Button
                   variant="danger"
@@ -244,12 +246,12 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                   leftIcon={<XCircle className="w-4 h-4" />}
                   onClick={() => act('cancel', () => api.post(`/recovery/workflows/${workflow.id}/cancel`))}
                 >
-                  Stop recovery
+                  {t('Stop recovery')}
                 </Button>
               </>
             )}
             <Button variant="outline" size="sm" onClick={() => setReplyOpen((v) => !v)}>
-              Write a reply
+              {t('Write a reply')}
             </Button>
             <Button
               variant="outline"
@@ -258,31 +260,31 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
               leftIcon={<ShieldOff className="w-4 h-4" />}
               onClick={() => act('suppress', () => api.post(`/recovery/leads/${leadId}/do-not-email`, { reason: 'manual' }))}
             >
-              Do not email
+              {t('Do not email')}
             </Button>
           </div>
 
           {replyOpen && (
             <div className="border-[1.5px] border-ink p-3 space-y-3">
               <div>
-                <Label>Subject</Label>
+                <Label>{t('Subject')}</Label>
                 <Input
                   value={reply.subject}
                   onChange={(e) => setReply({ ...reply, subject: e.target.value })}
-                  placeholder="Re: your requirement"
+                  placeholder={t('Re: your requirement')}
                 />
               </div>
               <div>
-                <Label>Message</Label>
+                <Label>{t('Message')}</Label>
                 <Textarea
                   rows={5}
                   value={reply.body}
                   onChange={(e) => setReply({ ...reply, body: e.target.value })}
-                  placeholder="Write to the prospect in your own words…"
+                  placeholder={t('Write to the prospect in your own words…')}
                 />
               </div>
               <p className="text-xs text-text-muted">
-                This goes into the same email thread, and stops the automated follow-ups.
+                {t('This goes into the same email thread, and stops the automated follow-ups.')}
               </p>
               <Button
                 size="sm"
@@ -296,14 +298,14 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                   })
                 }
               >
-                Send
+                {t('Send')}
               </Button>
             </div>
           )}
 
           <div className="flex flex-wrap items-end gap-2 border-t border-border-soft pt-3">
             <div className="w-56">
-              <Label hint="the prospect's local time">Book or move the callback</Label>
+              <Label hint={t('the prospect\'s local time')}>{t('Book or move the callback')}</Label>
               <Input
                 value={callbackAt}
                 onChange={(e) => setCallbackAt(e.target.value)}
@@ -326,7 +328,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
                 })
               }
             >
-              Set callback
+              {t('Set callback')}
             </Button>
           </div>
         </>
@@ -334,7 +336,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
 
       {messages.length > 0 && (
         <div className="space-y-3 border-t-[1.5px] border-ink pt-3">
-          <h3 className="term-label text-text-secondary">Email conversation</h3>
+          <h3 className="term-label text-text-secondary">{t('Email conversation')}</h3>
           {messages.map((m) => (
             <Message key={m.id} m={m} />
           ))}

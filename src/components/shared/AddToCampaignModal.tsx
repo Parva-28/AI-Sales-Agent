@@ -6,6 +6,7 @@ import { Button } from '../ui/Button';
 import { ErrorBanner, Spinner, StatusBadge } from '../ui/Common';
 import { api, errorText } from '../../lib/api';
 import type { Campaign } from '../../lib/types';
+import { useI18n } from '../../lib/i18n';
 
 export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; onClose: () => void; onDone?: () => void }> = ({
   leadIds,
@@ -13,6 +14,7 @@ export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; on
   onClose,
   onDone
 }) => {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; on
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} title="Add to campaign" subtitle={`${leadIds.length} lead(s) selected`} maxWidth="max-w-lg">
+    <Modal isOpen={open} onClose={onClose} title={t('Add to campaign')} subtitle={t('{n} lead(s) selected', { n: leadIds.length })} maxWidth="max-w-lg">
       <div className="space-y-3">
         <ErrorBanner message={error} />
         {result && <div className="p-3 text-sm bg-success-tint text-success rounded-ctrl">{result}</div>}
@@ -53,14 +55,14 @@ export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; on
           leftIcon={<Plus className="w-4 h-4" />}
           onClick={() => navigate(`/campaigns/new?leadIds=${leadIds.join(',')}`)}
         >
-          Create a new campaign with these leads
+          {t('Create a new campaign with these leads')}
         </Button>
         {campaigns === null ? (
           <div className="flex justify-center py-6">
             <Spinner />
           </div>
         ) : campaigns.length === 0 ? (
-          <p className="text-sm text-text-muted text-center py-4">No campaigns yet.</p>
+          <p className="text-sm text-text-muted text-center py-4">{t('No campaigns yet.')}</p>
         ) : (
           <div className="divide-y divide-border-hairline border border-border-hairline rounded-2xl">
             {campaigns.map((c) => (
@@ -73,7 +75,7 @@ export const AddToCampaignModal: React.FC<{ leadIds: string[]; open: boolean; on
                   </div>
                 </div>
                 <Button size="sm" variant="outline" isLoading={busy === c.id} onClick={() => add(c)}>
-                  Add
+                  {t('Add')}
                 </Button>
               </div>
             ))}

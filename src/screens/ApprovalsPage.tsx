@@ -9,6 +9,7 @@ import { EmptyState, ErrorBanner, FullPageSpinner, PageHeader, Tabs } from '../c
 import { api, errorText } from '../lib/api';
 import type { DraftQueue, EmailDraft } from '../lib/types';
 import { fmtDateTime } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 
 /**
  * The human approval queue.
@@ -37,6 +38,7 @@ const Draft: React.FC<{
   onReject: (note: string) => void;
   onSave: (subject: string, body: string) => void;
 }> = ({ draft, busy, onApprove, onReject, onSave }) => {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(draft.subject);
   const [body, setBody] = useState(draft.body);
@@ -62,7 +64,7 @@ const Draft: React.FC<{
           </Badge>
           {draft.authoredBy === 'user' && (
             <Badge size="sm" variant="muted">
-              edited by a person
+              {t('edited by a person')}
             </Badge>
           )}
           <span className="text-[11px] text-text-muted">{fmtDateTime(draft.createdAt)}</span>
@@ -72,12 +74,12 @@ const Draft: React.FC<{
             {draft.leadName || draft.toEmail}
             {draft.leadCompany && <span className="text-text-secondary"> · {draft.leadCompany}</span>}
           </p>
-          <p className="text-[11px] text-text-muted truncate">To {draft.toEmail}</p>
+          <p className="text-[11px] text-text-muted truncate">{t('To {email}', { email: draft.toEmail })}</p>
         </div>
         {draft.answerSources.length > 0 && (
           <p className="text-[11px] text-text-secondary">
             <ShieldCheck className="inline h-3 w-3 mr-1 align-[-2px]" />
-            Built only from your stored profile:{' '}
+            {t('Built only from your stored profile:')}{' '}
             <span className="num-mono">{draft.answerSources.join(', ')}</span>
           </p>
         )}
@@ -87,7 +89,7 @@ const Draft: React.FC<{
         {editing ? (
           <>
             <div>
-              <Label htmlFor={`s-${draft.id}`}>Subject</Label>
+              <Label htmlFor={`s-${draft.id}`}>{t('Subject')}</Label>
               <Input
                 id={`s-${draft.id}`}
                 value={subject}
@@ -96,7 +98,7 @@ const Draft: React.FC<{
               />
             </div>
             <div>
-              <Label htmlFor={`b-${draft.id}`}>Message</Label>
+              <Label htmlFor={`b-${draft.id}`}>{t('Message')}</Label>
               <Textarea
                 id={`b-${draft.id}`}
                 rows={12}
@@ -114,12 +116,12 @@ const Draft: React.FC<{
         )}
 
         <div>
-          <Label htmlFor={`n-${draft.id}`}>Note (optional, kept in the audit trail)</Label>
+          <Label htmlFor={`n-${draft.id}`}>{t('Note (optional, kept in the audit trail)')}</Label>
           <Input
             id={`n-${draft.id}`}
             value={note}
             maxLength={300}
-            placeholder="Why you approved or rejected this"
+            placeholder={t('Why you approved or rejected this')}
             onChange={(e) => setNote(e.target.value)}
           />
         </div>
@@ -129,7 +131,7 @@ const Draft: React.FC<{
         {editing ? (
           <>
             <Button size="sm" disabled={busy || !dirty} onClick={() => onSave(subject, body)}>
-              Save changes
+              {t('Save changes')}
             </Button>
             <Button
               size="sm"
@@ -141,19 +143,19 @@ const Draft: React.FC<{
                 setEditing(false);
               }}
             >
-              Cancel
+              {t('Cancel')}
             </Button>
           </>
         ) : (
           <>
             <Button size="sm" disabled={busy} onClick={() => onApprove(note)}>
-              <Check className="h-3.5 w-3.5" /> Approve and send
+              <Check className="h-3.5 w-3.5" /> {t('Approve and send')}
             </Button>
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditing(true)}>
-              <PencilLine className="h-3.5 w-3.5" /> Edit
+              <PencilLine className="h-3.5 w-3.5" /> {t('Edit')}
             </Button>
             <Button size="sm" variant="danger" disabled={busy} onClick={() => onReject(note)}>
-              <X className="h-3.5 w-3.5" /> Reject
+              <X className="h-3.5 w-3.5" /> {t('Reject')}
             </Button>
           </>
         )}
@@ -163,6 +165,7 @@ const Draft: React.FC<{
 };
 
 export const ApprovalsPage: React.FC = () => {
+  const { t } = useI18n();
   const [status, setStatus] = useState('pending');
   const [queue, setQueue] = useState<DraftQueue | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -210,14 +213,14 @@ export const ApprovalsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Approvals"
+        title={t('Approvals')}
         subtitle={subtitle}
         actions={
           <Tabs
             tabs={[
-              { id: 'pending', label: `Pending${queue?.pendingCount ? ` (${queue.pendingCount})` : ''}` },
-              { id: 'approved', label: 'Approved' },
-              { id: 'rejected', label: 'Rejected' }
+              { id: 'pending', label: `${t('Pending')}${queue?.pendingCount ? ` (${queue.pendingCount})` : ''}` },
+              { id: 'approved', label: t('Approved') },
+              { id: 'rejected', label: t('Rejected') }
             ]}
             active={status}
             onChange={setStatus}
@@ -231,11 +234,11 @@ export const ApprovalsPage: React.FC = () => {
       ) : drafts.length === 0 ? (
         <EmptyState
           icon={<Mail className="h-5 w-5" />}
-          title={status === 'pending' ? 'Nothing waiting on you' : `No ${status} drafts`}
+          title={status === 'pending' ? t('Nothing waiting on you') : t('No {status} drafts', { status: t(status) })}
           description={
             status === 'pending'
-              ? 'Drafts appear here only when a campaign is set to hold AI-written email for review.'
-              : 'Nothing has been decided in this workspace yet.'
+              ? t('Drafts appear here only when a campaign is set to hold AI-written email for review.')
+              : t('Nothing has been decided in this workspace yet.')
           }
         />
       ) : (
@@ -266,12 +269,12 @@ export const ApprovalsPage: React.FC = () => {
                 </div>
                 <p className="text-sm font-semibold text-text-primary">{d.subject}</p>
                 <p className="text-[11px] text-text-muted mb-2">
-                  To {d.toEmail} · {d.deliveryStatus}
+                  {t('To {email}', { email: d.toEmail })} · {t(d.deliveryStatus)}
                 </p>
                 <p className="text-sm text-text-secondary whitespace-pre-wrap">{d.body}</p>
                 {d.reviewNote && (
                   <p className="text-xs text-text-muted mt-3 pt-3 border-t border-border-hairline">
-                    Note: {d.reviewNote}
+                    {t('Note:')} {d.reviewNote}
                   </p>
                 )}
               </Card>

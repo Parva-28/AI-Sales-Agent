@@ -116,7 +116,7 @@ export const OpportunityPreview: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const name = (id: string) => sources.find((s) => s.id === id)?.name || id;
+  const name = (id: string) => t(sources.find((s) => s.id === id)?.name || id);
   const plan = profile.buyerChannels;
   const running = run?.status === 'running';
   const searched = run?.sources.length ? run.sources : sources.filter((s) => s.recommended).map((s) => s.id);
@@ -185,7 +185,7 @@ export const OpportunityPreview: React.FC<{
       <Card className={clsx(running && 'border-accent/40')}>
         <div className="flex items-center gap-3">
           {running || starting ? (
-            <AgentAvatar className="w-9 h-9" label="Discovery running" />
+            <AgentAvatar className="w-9 h-9" label={t('Discovery running')} />
           ) : run?.status === 'completed' ? (
             <CheckCircle2 className="w-6 h-6 text-success" />
           ) : (

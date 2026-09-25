@@ -10,6 +10,7 @@ import type { AdminRecovery, AdminTenant, AuditEntry, BusinessProfile, FraudFlag
 import { RecoveryFunnel } from '../components/shared/RecoveryFunnel';
 import { fmtDate, fmtDateTime } from '../lib/format';
 import { sinceText, useLiveData } from '../lib/useLiveData';
+import { useI18n } from '../lib/i18n';
 
 /** A framed terminal compartment with a titled header bar. */
 const Panel: React.FC<{ title: string; meta?: React.ReactNode; children: React.ReactNode }> = ({ title, meta, children }) => (
@@ -51,6 +52,7 @@ interface SystemHealth {
 
 /** Whether this instance can actually do the work, not just how much it has done. */
 const SystemStatusPanel: React.FC = () => {
+  const { t } = useI18n();
   const { data, error, updatedAt, refresh } = useLiveData<SystemHealth>(() => api.get<SystemHealth>('/health'), 60000);
   if (!data) return error ? <ErrorBanner message={error} /> : null;
   const { database } = data;
@@ -62,36 +64,36 @@ const SystemStatusPanel: React.FC = () => {
   ].filter(Boolean);
   return (
     <Panel
-      title="SYSTEM STATUS"
+      title={t('SYSTEM STATUS')}
       meta={
-        <button type="button" onClick={refresh} title="Refresh now">
-          {updatedAt ? `CHECKED ${sinceText(updatedAt).toUpperCase()}` : ''}
+        <button type="button" onClick={refresh} title={t('Refresh now')}>
+          {updatedAt ? t('CHECKED {when}', { when: sinceText(updatedAt).toUpperCase() }) : ''}
         </button>
       }
     >
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y divide-ink/15">
         <Readout
-          label="DATABASE"
+          label={t('DATABASE')}
           value={database.ok ? 'UP' : 'DOWN'}
           tone={database.ok ? 'text-success' : 'text-danger'}
           hint={database.ok ? database.dialect : database.error || 'unreachable'}
         />
         <Readout
-          label="SCHEMA"
+          label={t('SCHEMA')}
           value={database.schemaRevision || '—'}
-          hint="migration this instance is on"
+          hint={t('migration this instance is on')}
         />
         <Readout
-          label="BACKGROUND JOBS"
+          label={t('BACKGROUND JOBS')}
           value={data.scheduler_running ? 'RUNNING' : 'OFF'}
           tone={data.scheduler_running ? 'text-success' : 'text-warning'}
-          hint={data.scheduler_running ? 'campaigns, discovery, delivery' : 'RUN_SCHEDULER is false here'}
+          hint={data.scheduler_running ? t('campaigns, discovery, delivery') : t('RUN_SCHEDULER is false here')}
         />
         <Readout
-          label="INTEGRATIONS"
+          label={t('INTEGRATIONS')}
           value={missing.length ? `${4 - missing.length}/4` : 'ALL SET'}
           tone={missing.length ? 'text-warning' : 'text-success'}
-          hint={missing.length ? `not configured: ${missing.join(', ')}` : 'AI, speech, telephony, payments'}
+          hint={missing.length ? t('not configured: {list}', { list: missing.join(', ') }) : t('AI, speech, telephony, payments')}
         />
       </div>
     </Panel>
@@ -99,6 +101,7 @@ const SystemStatusPanel: React.FC = () => {
 };
 
 const OverviewTab: React.FC = () => {
+  const { t } = useI18n();
   const [o, setO] = useState<Record<string, number> | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -112,58 +115,58 @@ const OverviewTab: React.FC = () => {
   return (
     <div className="space-y-5">
       <SystemStatusPanel />
-      <Panel title="PLATFORM TELEMETRY // LIVE" meta={`${o.tenants} WORKSPACES · ${o.users} USERS`}>
+      <Panel title={t('PLATFORM TELEMETRY // LIVE')} meta={t('{workspaces} WORKSPACES · {users} USERS', { workspaces: o.tenants, users: o.users })}>
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y divide-ink/15">
-          <Readout label="WORKSPACES" value={o.tenants} meter={Math.min(100, o.tenants * 5)} hint={`${o.activeTrials} on trial · ${o.paying} paying`} />
-          <Readout label="MRR" value={`$${o.mrr}`} meter={conversion} hint={`${Math.round(conversion)}% paid conversion`} />
-          <Readout label="USERS" value={o.users} meter={Math.min(100, o.users * 5)} hint={`${(o.users / Math.max(1, o.tenants)).toFixed(1)} per workspace`} />
+          <Readout label={t('WORKSPACES')} value={o.tenants} meter={Math.min(100, o.tenants * 5)} hint={t('{trials} on trial · {paying} paying', { trials: o.activeTrials, paying: o.paying })} />
+          <Readout label={t('MRR')} value={`$${o.mrr}`} meter={conversion} hint={t('{pct}% paid conversion', { pct: Math.round(conversion) })} />
+          <Readout label={t('USERS')} value={o.users} meter={Math.min(100, o.users * 5)} hint={t('{n} per workspace', { n: (o.users / Math.max(1, o.tenants)).toFixed(1) })} />
           <Readout
-            label="SUSPENDED"
+            label={t('SUSPENDED')}
             value={o.suspended}
             tone={o.suspended ? 'text-danger' : 'text-text-primary'}
             meterTone="coral"
             meter={o.tenants ? (o.suspended / o.tenants) * 100 : 0}
-            hint="enforcement actions"
+            hint={t('enforcement actions')}
           />
         </div>
       </Panel>
 
       <div className="grid lg:grid-cols-2 gap-5">
-        <Panel title="WORKLOAD // THIS MONTH">
+        <Panel title={t('WORKLOAD // THIS MONTH')}>
           <div className="grid grid-cols-2 divide-x divide-ink/15">
-            <Readout label="AI CALLS" value={o.callsThisMonth} hint={`${o.voiceMinutesThisMonth} voice minutes`} />
-            <Readout label="AI REQUESTS" value={o.aiRequestsThisMonth} hint="analysis, qualification, agents" />
+            <Readout label={t('AI CALLS')} value={o.callsThisMonth} hint={t('{n} voice minutes', { n: o.voiceMinutesThisMonth })} />
+            <Readout label={t('AI REQUESTS')} value={o.aiRequestsThisMonth} hint={t('analysis, qualification, agents')} />
           </div>
           <div className="px-3.5 pb-3.5">
-            <Readout label="LEADS (ALL TIME)" value={o.leadsTotal} hint="discovered, imported and API-created" />
+            <Readout label={t('LEADS (ALL TIME)')} value={o.leadsTotal} hint={t('discovered, imported and API-created')} />
             <Readout
-              label="CAMPAIGNS"
+              label={t('CAMPAIGNS')}
               value={o.campaignsRunning}
-              hint={`${o.campaignsRunning} live of ${o.campaignsTotal} total`}
+              hint={t('{live} live of {total} total', { live: o.campaignsRunning, total: o.campaignsTotal })}
               tone={o.campaignsRunning > 0 ? 'text-success' : undefined}
             />
           </div>
         </Panel>
 
-        <Panel title="NEEDS ATTENTION" meta={attention ? 'ACTION REQUIRED' : 'ALL CLEAR'}>
+        <Panel title={t('NEEDS ATTENTION')} meta={attention ? t('ACTION REQUIRED') : t('ALL CLEAR')}>
           <div className="grid grid-cols-2 divide-x divide-ink/15">
             <Readout
-              label="OFFERING APPROVALS"
+              label={t('OFFERING APPROVALS')}
               value={o.pendingApprovals}
               tone={o.pendingApprovals ? 'text-warning' : 'text-text-primary'}
-              hint="AI could not decide"
+              hint={t('AI could not decide')}
             />
             <Readout
-              label="OPEN FRAUD FLAGS"
+              label={t('OPEN FRAUD FLAGS')}
               value={o.openFraudFlags}
               tone={o.openFraudFlags ? 'text-danger' : 'text-text-primary'}
-              hint="velocity, disposable email, call volume"
+              hint={t('velocity, disposable email, call volume')}
             />
           </div>
           <p className="px-3.5 pb-3.5 text-[13px] text-text-secondary">
             {attention
-              ? 'Queued items block customers from calling. Clear approvals first — AI calling stays locked until an offering is approved.'
-              : 'No approvals waiting and no open flags. Rules keep running in the background.'}
+              ? t('Queued items block customers from calling. Clear approvals first — AI calling stays locked until an offering is approved.')
+              : t('No approvals waiting and no open flags. Rules keep running in the background.')}
           </p>
         </Panel>
       </div>
@@ -172,6 +175,7 @@ const OverviewTab: React.FC = () => {
 };
 
 const TenantsTab: React.FC = () => {
+  const { t } = useI18n();
   const [rows, setRows] = useState<AdminTenant[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () => api.get<AdminTenant[]>('/admin/tenants').then(setRows).catch((e) => setError(errorText(e)));
@@ -188,81 +192,81 @@ const TenantsTab: React.FC = () => {
   };
   if (!rows) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
   return (
-    <Panel title="WORKSPACE REGISTRY" meta={`${rows.length} RECORDS`}>
+    <Panel title={t('WORKSPACE REGISTRY')} meta={t('{n} RECORDS', { n: rows.length })}>
       <ErrorBanner message={error} className="m-4" />
       <div className="overflow-x-auto">
         <table className="w-full text-sm min-w-[980px]">
           <thead className="text-left text-text-muted border-b-[1.5px] border-ink bg-surface-dim">
             <tr>
-              <th className="px-4 py-2.5">Workspace</th>
-              <th className="px-3 py-2.5">Plan</th>
-              <th className="px-3 py-2.5">Validation</th>
-              <th className="px-3 py-2.5">Usage this month</th>
-              <th className="px-3 py-2.5">State</th>
-              <th className="px-4 py-2.5 text-right">Actions</th>
+              <th className="px-4 py-2.5">{t('Workspace')}</th>
+              <th className="px-3 py-2.5">{t('Plan')}</th>
+              <th className="px-3 py-2.5">{t('Validation')}</th>
+              <th className="px-3 py-2.5">{t('Usage this month')}</th>
+              <th className="px-3 py-2.5">{t('State')}</th>
+              <th className="px-4 py-2.5 text-right">{t('Actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ink/15">
-            {rows.map((t) => {
-              const leadPct = t.leadQuota ? (t.usage.leads / t.leadQuota) * 100 : 0;
-              const voicePct = t.voiceMinutesQuota ? (t.usage.voiceMinutes / t.voiceMinutesQuota) * 100 : 0;
+            {rows.map((w) => {
+              const leadPct = w.leadQuota ? (w.usage.leads / w.leadQuota) * 100 : 0;
+              const voicePct = w.voiceMinutesQuota ? (w.usage.voiceMinutes / w.voiceMinutesQuota) * 100 : 0;
               return (
-                <tr key={t.id} className="hover:bg-surface-dim">
+                <tr key={w.id} className="hover:bg-surface-dim">
                   <td className="px-4 py-3">
-                    <div className="font-semibold">{t.name}</div>
+                    <div className="font-semibold">{w.name}</div>
                     <div className="term-label text-text-muted mt-0.5">
-                      {t.ownerEmail} · {t.accountType} · SINCE {fmtDate(t.createdAt)}
+                      {w.ownerEmail} · {w.accountType} · {t('SINCE {date}', { date: fmtDate(w.createdAt) })}
                     </div>
                   </td>
                   <td className="px-3 py-3 w-40">
-                    <Select value={t.plan} onChange={(e) => patch(t.id, { plan: e.target.value })}>
+                    <Select value={w.plan} onChange={(e) => patch(w.id, { plan: e.target.value })}>
                       {['trial', 'starter', 'growth', 'enterprise'].map((p) => (
                         <option key={p} value={p}>
                           {p}
                         </option>
                       ))}
                     </Select>
-                    {t.plan === 'trial' && <div className="term-label text-text-muted mt-1">ENDS {fmtDate(t.trialEndsAt)}</div>}
+                    {w.plan === 'trial' && <div className="term-label text-text-muted mt-1">{t('ENDS {date}', { date: fmtDate(w.trialEndsAt) })}</div>}
                   </td>
                   <td className="px-3 py-3">
-                    <StatusBadge status={t.validationStatus} />
+                    <StatusBadge status={w.validationStatus} />
                   </td>
                   <td className="px-3 py-3 w-56 space-y-1.5">
                     <div className="flex items-center justify-between term-label text-text-muted">
-                      <span>LEADS</span>
+                      <span>{t('LEADS')}</span>
                       <span className="num-mono text-text-primary">
-                        {t.usage.leads}/{t.leadQuota}
+                        {w.usage.leads}/{w.leadQuota}
                       </span>
                     </div>
                     <Meter value={leadPct} tone={leadPct > 90 ? 'coral' : 'accent'} />
                     <div className="flex items-center justify-between term-label text-text-muted">
-                      <span>VOICE MIN</span>
+                      <span>{t('VOICE MIN')}</span>
                       <span className="num-mono text-text-primary">
-                        {t.usage.voiceMinutes}/{t.voiceMinutesQuota}
+                        {w.usage.voiceMinutes}/{w.voiceMinutesQuota}
                       </span>
                     </div>
                     <Meter value={voicePct} tone={voicePct > 90 ? 'coral' : 'accent'} />
-                    <div className="term-label text-text-muted">{t.usage.aiRequests} AI REQUESTS</div>
+                    <div className="term-label text-text-muted">{t('{n} AI REQUESTS', { n: w.usage.aiRequests })}</div>
                   </td>
                   <td className="px-3 py-3">
-                    <StatusBadge status={t.status} />
+                    <StatusBadge status={w.status} />
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                    {t.plan === 'trial' && (
-                      <Button size="sm" variant="ghost" onClick={() => patch(t.id, { extendTrialDays: 14 })}>
-                        +14d trial
+                    {w.plan === 'trial' && (
+                      <Button size="sm" variant="ghost" onClick={() => patch(w.id, { extendTrialDays: 14 })}>
+                        {t('+14d trial')}
                       </Button>
                     )}
                     <Button
                       size="sm"
-                      variant={t.status === 'active' ? 'outline' : 'brand'}
+                      variant={w.status === 'active' ? 'outline' : 'brand'}
                       onClick={() =>
-                        t.status === 'active'
-                          ? confirm(`Suspend ${t.name}?`) && patch(t.id, { status: 'suspended' })
-                          : patch(t.id, { status: 'active' })
+                        w.status === 'active'
+                          ? confirm(t('Suspend {name}?', { name: w.name })) && patch(w.id, { status: 'suspended' })
+                          : patch(w.id, { status: 'active' })
                       }
                     >
-                      {t.status === 'active' ? 'Suspend' : 'Reactivate'}
+                      {w.status === 'active' ? t('Suspend') : t('Reactivate')}
                     </Button>
                   </td>
                 </tr>
@@ -276,6 +280,7 @@ const TenantsTab: React.FC = () => {
 };
 
 const ApprovalsTab: React.FC = () => {
+  const { t } = useI18n();
   const [rows, setRows] = useState<(BusinessProfile & { tenant: Tenant })[] | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -294,8 +299,8 @@ const ApprovalsTab: React.FC = () => {
   if (!rows) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
   if (rows.length === 0)
     return (
-      <Panel title="APPROVAL QUEUE" meta="EMPTY">
-        <EmptyState icon={<Check className="w-5 h-5" />} title="NO OFFERINGS WAITING FOR REVIEW" />
+      <Panel title={t('APPROVAL QUEUE')} meta="EMPTY">
+        <EmptyState icon={<Check className="w-5 h-5" />} title={t('NO OFFERINGS WAITING FOR REVIEW')} />
       </Panel>
     );
   return (
@@ -304,33 +309,33 @@ const ApprovalsTab: React.FC = () => {
       {rows.map((p) => (
         <Panel
           key={p.id}
-          title={`REVIEW // ${(p.companyName || p.tenant.name).toUpperCase()}`}
-          meta={`AI CONFIDENCE ${Math.round(p.validationConfidence * 100)}%`}
+          title={`${t('REVIEW')} // ${(p.companyName || p.tenant.name).toUpperCase()}`}
+          meta={t('AI CONFIDENCE {pct}%', { pct: Math.round(p.validationConfidence * 100) })}
         >
           <div className="p-4 space-y-3">
             <div className="term-label text-text-muted">
-              {p.website || 'NO WEBSITE'} · {p.industry || 'INDUSTRY N/A'} · ANALYSED {fmtDateTime(p.analyzedAt)}
+              {p.website || t('NO WEBSITE')} · {p.industry || t('INDUSTRY N/A')} · {t('ANALYSED {date}', { date: fmtDateTime(p.analyzedAt) })}
             </div>
             <Meter value={Math.round(p.validationConfidence * 100)} />
             <p className="text-sm">{p.description}</p>
             <div className="text-sm text-text-secondary">
-              <span className="term-label">OFFERINGS:</span> {p.services.map((s) => s.name).join(', ') || '—'}
+              <span className="term-label">{t('OFFERINGS:')}</span> {p.services.map((s) => s.name).join(', ') || '—'}
             </div>
             <div className="p-3 bg-warning-tint border border-ink text-sm">
-              <span className="term-label">AI NOTE:</span> {p.validationReason || '—'}
+              <span className="term-label">{t('AI NOTE:')}</span> {p.validationReason || '—'}
             </div>
             <Textarea
               rows={2}
-              placeholder="Note to the customer (optional)"
+              placeholder={t('Note to the customer (optional)')}
               value={notes[p.tenant.id] || ''}
               onChange={(e) => setNotes({ ...notes, [p.tenant.id]: e.target.value })}
             />
             <div className="flex justify-end gap-2">
               <Button variant="outline" leftIcon={<X className="w-4 h-4" />} onClick={() => decide(p.tenant.id, 'reject')}>
-                Reject
+                {t('Reject')}
               </Button>
               <Button leftIcon={<Check className="w-4 h-4" />} onClick={() => decide(p.tenant.id, 'approve')}>
-                Approve for AI selling
+                {t('Approve for AI selling')}
               </Button>
             </div>
           </div>
@@ -341,6 +346,7 @@ const ApprovalsTab: React.FC = () => {
 };
 
 const FraudTab: React.FC = () => {
+  const { t } = useI18n();
   const [rows, setRows] = useState<FraudFlag[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () => api.get<FraudFlag[]>('/admin/fraud').then(setRows).catch((e) => setError(errorText(e)));
@@ -350,16 +356,16 @@ const FraudTab: React.FC = () => {
   if (!rows) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
   if (rows.length === 0)
     return (
-      <Panel title="FRAUD MONITOR" meta="NO OPEN FLAGS">
+      <Panel title={t('FRAUD MONITOR')} meta="NO OPEN FLAGS">
         <EmptyState
           icon={<ShieldAlert className="w-5 h-5" />}
-          title="NO OPEN FRAUD FLAGS"
-          description="Signup velocity, disposable emails and abnormal call volume are monitored automatically."
+          title={t('NO OPEN FRAUD FLAGS')}
+          description={t('Signup velocity, disposable emails and abnormal call volume are monitored automatically.')}
         />
       </Panel>
     );
   return (
-    <Panel title="FRAUD MONITOR" meta={`${rows.length} OPEN`}>
+    <Panel title={t('FRAUD MONITOR')} meta={t('{n} OPEN', { n: rows.length })}>
       <ul className="divide-y divide-ink/15">
         {rows.map((f) => (
           <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -372,7 +378,7 @@ const FraudTab: React.FC = () => {
               <span className="block term-label text-text-muted mt-0.5">{fmtDateTime(f.createdAt)}</span>
             </span>
             <Button size="sm" variant="outline" onClick={() => api.post(`/admin/fraud/${f.id}/resolve`).then(load)}>
-              Resolve
+              {t('Resolve')}
             </Button>
           </li>
         ))}
@@ -401,6 +407,7 @@ interface PlatformCampaign {
 
 /** Calling campaigns across every workspace — what is dialling, for whom, and when. */
 const CampaignsTab: React.FC = () => {
+  const { t } = useI18n();
   const [rows, setRows] = useState<PlatformCampaign[] | null>(null);
   const [filter, setFilter] = useState('');
   useEffect(() => {
@@ -411,22 +418,22 @@ const CampaignsTab: React.FC = () => {
   const live = rows.filter((r) => r.status === 'running' || r.status === 'scheduled').length;
   return (
     <div className="space-y-3">
-      <Input placeholder="Filter by campaign, workspace or status…" value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" />
-      <Panel title="CAMPAIGN MONITOR" meta={`${visible.length} SHOWN · ${live} LIVE`}>
+      <Input placeholder={t('Filter by campaign, workspace or status…')} value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" />
+      <Panel title={t('CAMPAIGN MONITOR')} meta={t('{shown} SHOWN · {live} LIVE', { shown: visible.length, live })}>
         {!visible.length ? (
-          <EmptyState title="No campaigns yet" description="Campaigns appear here as soon as any workspace creates one." />
+          <EmptyState title={t('No campaigns yet')} description={t('Campaigns appear here as soon as any workspace creates one.')} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[900px]">
               <thead className="text-left text-text-muted border-b-[1.5px] border-ink bg-surface-dim">
                 <tr>
-                  <th className="px-4 py-2.5">Campaign</th>
-                  <th className="px-3 py-2.5">Workspace</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5">Calling window</th>
-                  <th className="px-3 py-2.5">Leads</th>
-                  <th className="px-3 py-2.5">Calls</th>
-                  <th className="px-4 py-2.5">Next run</th>
+                  <th className="px-4 py-2.5">{t('Campaign')}</th>
+                  <th className="px-3 py-2.5">{t('Workspace')}</th>
+                  <th className="px-3 py-2.5">{t('Status')}</th>
+                  <th className="px-3 py-2.5">{t('Calling window')}</th>
+                  <th className="px-3 py-2.5">{t('Leads')}</th>
+                  <th className="px-3 py-2.5">{t('Calls')}</th>
+                  <th className="px-4 py-2.5">{t('Next run')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink/15">
@@ -437,7 +444,7 @@ const CampaignsTab: React.FC = () => {
                       <div className="term-label text-text-muted mt-0.5">
                         {r.language.toUpperCase()} · {r.mode.replace(/_/g, ' ')}
                         {r.recurrence !== 'none' && ` · ${r.recurrence}`}
-                        {r.runCount > 0 && ` · ${r.runCount} runs`}
+                        {r.runCount > 0 && ` · ${t('{n} runs', { n: r.runCount })}`}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-xs">{r.tenantName}</td>
@@ -445,7 +452,7 @@ const CampaignsTab: React.FC = () => {
                     <td className="px-3 py-2 num-mono text-xs">
                       {r.window}
                       <div className="term-label text-text-muted mt-0.5">
-                        {r.timezone === 'lead' ? "prospect's time zone" : r.timezone} · {r.maxAttempts} attempts
+                        {r.timezone === 'lead' ? t('prospect\'s time zone') : r.timezone} · {r.maxAttempts} attempts
                       </div>
                     </td>
                     <td className="px-3 py-2 num-mono text-xs">{r.enrolled}</td>
@@ -463,6 +470,7 @@ const CampaignsTab: React.FC = () => {
 };
 
 const AuditTab: React.FC = () => {
+  const { t } = useI18n();
   const [rows, setRows] = useState<AuditEntry[] | null>(null);
   const [filter, setFilter] = useState('');
   useEffect(() => {
@@ -472,17 +480,17 @@ const AuditTab: React.FC = () => {
   const visible = rows.filter((r) => !filter || `${r.action} ${r.actorEmail} ${r.targetType}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <div className="space-y-3">
-      <Input placeholder="Filter by action or user…" value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" />
-      <Panel title="AUDIT STREAM" meta={`${visible.length} / ${rows.length} EVENTS`}>
+      <Input placeholder={t('Filter by action or user…')} value={filter} onChange={(e) => setFilter(e.target.value)} className="max-w-sm" />
+      <Panel title={t('AUDIT STREAM')} meta={t('{shown} / {total} EVENTS', { shown: visible.length, total: rows.length })}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[760px]">
             <thead className="text-left text-text-muted border-b-[1.5px] border-ink bg-surface-dim">
               <tr>
-                <th className="px-4 py-2.5">When</th>
-                <th className="px-3 py-2.5">Actor</th>
-                <th className="px-3 py-2.5">Action</th>
-                <th className="px-3 py-2.5">Target</th>
-                <th className="px-4 py-2.5">IP</th>
+                <th className="px-4 py-2.5">{t('When')}</th>
+                <th className="px-3 py-2.5">{t('Actor')}</th>
+                <th className="px-3 py-2.5">{t('Action')}</th>
+                <th className="px-3 py-2.5">{t('Target')}</th>
+                <th className="px-4 py-2.5">{t('IP')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ink/15">
@@ -513,6 +521,7 @@ const AuditTab: React.FC = () => {
  * funnel lives in each workspace's own analytics; this is the rollup.
  */
 const RecoveryTab: React.FC = () => {
+  const { t } = useI18n();
   const [data, setData] = useState<AdminRecovery | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -530,39 +539,38 @@ const RecoveryTab: React.FC = () => {
   return (
     <div className="space-y-5">
       {!data.emailConfigured && (
-        <ErrorBanner message="No email provider is configured, so no recovery email can leave the platform." />
+        <ErrorBanner message={t('No email provider is configured, so no recovery email can leave the platform.')} />
       )}
       {stale && (
         <Card>
           <p className="text-sm text-text-primary">
-            The oldest draft has been waiting for review since{' '}
-            <span className="num-mono">{fmtDateTime(stale)}</span>. Every sequence behind it is paused
-            until somebody decides.
+            {t('The oldest draft has been waiting for review since')}{' '}
+            <span className="num-mono">{fmtDateTime(stale)}</span>{t('. Every sequence behind it is paused until somebody decides.')}
           </p>
         </Card>
       )}
 
-      <RecoveryFunnel stats={data.totals} title={`Platform recovery · last ${data.days} days`} />
+      <RecoveryFunnel stats={data.totals} title={t('Platform recovery · last {days} days', { days: data.days })} />
 
       <Card padding="none">
         <div className="px-5 py-4 border-b border-border-hairline">
-          <h2 className="text-sm font-semibold">By workspace</h2>
+          <h2 className="text-sm font-semibold">{t('By workspace')}</h2>
         </div>
         {data.byTenant.length === 0 ? (
-          <p className="p-6 text-sm text-text-muted">No workspace has had a dropped call in this period.</p>
+          <p className="p-6 text-sm text-text-muted">{t('No workspace has had a dropped call in this period.')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-text-muted">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">Workspace</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Drops</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Sent</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Replies</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Recovered</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Bounced</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Failed</th>
-                  <th className="px-5 py-2.5 font-medium text-right">Awaiting review</th>
+                  <th className="px-5 py-2.5 font-medium">{t('Workspace')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Drops')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Sent')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Replies')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Recovered')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Bounced')}</th>
+                  <th className="px-3 py-2.5 font-medium text-right">{t('Failed')}</th>
+                  <th className="px-5 py-2.5 font-medium text-right">{t('Awaiting review')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-hairline">
@@ -591,23 +599,24 @@ const RecoveryTab: React.FC = () => {
 };
 
 export const AdminPage: React.FC = () => {
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'overview';
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Platform control"
-        subtitle="Workspaces, offering approvals, fraud monitoring and the full audit trail across every tenant."
+        title={t('Platform control')}
+        subtitle={t('Workspaces, offering approvals, fraud monitoring and the full audit trail across every tenant.')}
       />
       <Tabs
         tabs={[
-          { id: 'overview', label: 'Overview' },
-          { id: 'tenants', label: 'Workspaces' },
-          { id: 'approvals', label: 'Approvals' },
-          { id: 'campaigns', label: 'Campaigns' },
-          { id: 'fraud', label: 'Fraud' },
-          { id: 'recovery', label: 'Recovery' },
-          { id: 'audit', label: 'Audit log' }
+          { id: 'overview', label: t('Overview') },
+          { id: 'tenants', label: t('Workspaces') },
+          { id: 'approvals', label: t('Approvals') },
+          { id: 'campaigns', label: t('Campaigns') },
+          { id: 'fraud', label: t('Fraud') },
+          { id: 'recovery', label: t('Recovery') },
+          { id: 'audit', label: t('Audit log') }
         ]}
         active={tab}
         onChange={(id) => setParams({ tab: id })}
