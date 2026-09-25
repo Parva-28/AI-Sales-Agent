@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import test_billing_campaign_safety as fixtures
 from openpyxl import load_workbook
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.core.security import start_session
 from app.db import SessionLocal
@@ -328,12 +328,12 @@ class ImportTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = fixtures.DatabaseTests.asyncSetUp
     asyncTearDown = fixtures.DatabaseTests.asyncTearDown
 
-    async def upload(self, body: str, mapping: dict | None = None, name: str = "leads.csv"):
+    async def upload(self, body: str | bytes, mapping: dict | None = None, name: str = "leads.csv"):
         data = {"defaultCountryCode": "+91"}
         if mapping is not None:
             data["mapping"] = json.dumps(mapping)
-        return await self.client.post("/leads/import", data=data,
-                                      files={"file": (name, body.encode(), "text/csv")})
+        raw = body if isinstance(body, bytes) else body.encode()
+        return await self.client.post("/leads/import", data=data, files={"file": (name, raw, "text/csv")})
 
     async def preview(self, body: str, name: str = "leads.csv"):
         return await self.client.post("/leads/import/preview",
@@ -390,6 +390,57 @@ class ImportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["totalRows"], 5)
         self.assertEqual(body["created"], 2)
         self.assertEqual(body["skippedBeyondLimit"], 3, "the rows left behind must be reported")
+
+    async def test_numbers_excel_rounded_are_refused_not_merged_into_one(self):
+        """Excel saves 919876543210 as 9.19877E+11, the same for every similar number.
+
+        Read as digits, those rows all became one bogus number, so the first was
+        imported and the rest vanished as its "duplicates".
+        """
+        body = (await self.upload("Name,Phone\nA,9.19877E+11\nB,9.19877E+11\nC,9.19812E+11\n",
+                                  {"Name": "prospect_name", "Phone": "phone"})).json()
+        self.assertEqual((body["created"], body["duplicates"], body["invalidCount"]), (0, 0, 3))
+        self.assertIn("cut short by Excel", body["invalid"][0]["reason"])
+        preview = (await self.preview("Name,Phone\nA,9.19877E+11\nB,+919876543210\n")).json()
+        self.assertEqual(preview["excelRoundedPhones"], 1, "warned before the upload, not after")
+
+    async def test_a_scientific_number_holding_every_digit_is_expanded(self):
+        await self.upload("Phone\n9.19876543210E+11\n", {"Phone": "phone"})
+        lead = (await self.db.execute(select(Lead).where(Lead.tenant_id == self.tenant.id))).scalar_one()
+        self.assertEqual(lead.phone, "+919876543210")
+
+    async def test_files_in_the_formats_excel_saves_are_all_read(self):
+        rows = ["Name,Phone", "Zoë,+919876543210", "José,+919876543211", "Asha,+919876543212"]
+        files = {
+            "mac line endings": ("\r".join(rows) + "\r").encode(),
+            "windows ansi": ("\r\n".join(rows) + "\r\n").encode("cp1252"),
+            "unicode text": ("\r\n".join(r.replace(",", "\t") for r in rows) + "\r\n").encode("utf-16"),
+        }
+        for label, raw in files.items():
+            with self.subTest(label):
+                await self.db.execute(delete(Lead).where(Lead.tenant_id == self.tenant.id))
+                await self.db.commit()
+                response = await self.upload(raw, {"Name": "prospect_name", "Phone": "phone"})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["created"], 3)
+                names = set((await self.db.execute(select(Lead.prospect_name).where(
+                    Lead.tenant_id == self.tenant.id))).scalars())
+                self.assertEqual(names, {"Zoë", "José", "Asha"}, "accented names must survive")
+
+    async def test_every_row_not_added_is_listed_with_its_reason(self):
+        await self.upload("Phone\n+919876543210\n", {"Phone": "phone"})
+        self.tenant.lead_quota = 3  # one used above, two left
+        await self.db.commit()
+        body = (await self.upload(
+            "Phone\n+919876543210\n+919876543211\n+919876543211\n+919876543212\n+919876543213\n",
+            {"Phone": "phone"})).json()
+        self.assertEqual(body["created"], 2)
+        self.assertEqual([(r["row"], r["reason"].split(" (")[0]) for r in body["duplicateRows"]],
+                         [(2, "Already in your leads"), (4, "Same contact as row 3")])
+        self.assertEqual((body["overLeadLimit"], body["overLeadLimitRows"]), (1, [6]))
+        self.assertEqual(body["invalidCount"], 0, "a full quota is not the row's fault")
+        preview = (await self.preview("Phone\n+919876543299\n")).json()
+        self.assertEqual((preview["quotaRemaining"], preview["leadQuota"]), (0, 3))
 
 
 class LanguageFromLocationTests(unittest.TestCase):

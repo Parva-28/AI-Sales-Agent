@@ -33,7 +33,7 @@ from app.services.languages import resolve_language
 from app.services.targeting import places_for
 from app.services import market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
-from app.services.phones import normalize_phone, phone_digits
+from app.services.phones import excel_rounded, normalize_phone, phone_digits
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
 from app.services.timezones import resolve_timezone
 
@@ -66,6 +66,8 @@ MAX_IMPORT_ROWS = 5000
 # The two halves of a name are joined into prospect_name rather than stored themselves.
 NAME_PARTS = ("first_name", "last_name")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EXCEL_ROUNDED_REASON = ("Phone '{value}' was cut short by Excel. Format the Phone column as Text, "
+                        "re-enter the numbers and save again")
 
 
 async def _get_lead(db: AsyncSession, current: CurrentUser, lead_id: str) -> Lead:
@@ -277,6 +279,20 @@ async def export_leads(
 
 # ───────────────────────────── Import ─────────────────────────────
 
+def _decode_text(data: bytes) -> str:
+    """The text of an uploaded CSV, in whichever encoding the spreadsheet saved it.
+
+    Excel's "Unicode Text" is UTF-16 with a byte-order mark; its plain "CSV" on
+    Windows is the ANSI code page, whose accented names are not valid UTF-8.
+    """
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
 def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]], int]:
     """Headers, the rows that will be imported, and how many data rows the file held.
 
@@ -289,14 +305,16 @@ def _read_table(filename: str, data: bytes) -> tuple[list[str], list[list[str]],
         ws = wb.worksheets[0]
         rows = [["" if c is None else str(c).strip() for c in r] for r in ws.iter_rows(values_only=True)]
     elif name.endswith((".csv", ".txt")):
-        text = data.decode("utf-8-sig", errors="ignore")
+        text = _decode_text(data)
         try:
             dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t") if text.strip() else csv.excel
         except csv.Error:
             # One column has no delimiter to find — a bare list of phone numbers is the
             # likeliest file anyone uploads, and it must not fail the whole upload.
             dialect = csv.excel
-        rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), dialect)]
+        # newline="" leaves line endings to the csv reader, which knows all three:
+        # a file saved by Excel on a Mac ends its lines with a bare "\r".
+        rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text, newline=""), dialect)]
     else:
         raise HTTPException(400, "Upload a .csv or .xlsx file.")
     rows = [r for r in rows if any(c for c in r)]
@@ -320,11 +338,21 @@ def _suggest_mapping(headers: list[str]) -> dict[str, str]:
 
 
 @router.post("/import/preview")
-async def import_preview(file: UploadFile = File(...), current: CurrentUser = Depends(get_current_user)):
+async def import_preview(file: UploadFile = File(...), current: CurrentUser = Depends(get_current_user),
+                         db: AsyncSession = Depends(get_db)):
     headers, rows, total = _read_table(file.filename or "", await file.read())
+    mapping = _suggest_mapping(headers)
+    # A phone column Excel rounded (9.19877E+11) cannot be imported, and the user
+    # can only fix it in the spreadsheet, so they hear about it before uploading.
+    phone_col = next((headers.index(col) for col, field in mapping.items() if field == "phone"), None)
+    rounded = sum(1 for r in rows if phone_col is not None and phone_col < len(r) and excel_rounded(r[phone_col]))
+    # Imported leads count toward the monthly lead limit, as discovered ones do. Said
+    # here, before the upload, so a file larger than what is left is not a surprise.
     return {"headers": headers, "sampleRows": rows[:5], "totalRows": total, "importableRows": len(rows),
             "skippedBeyondLimit": max(0, total - len(rows)), "rowLimit": MAX_IMPORT_ROWS,
-            "suggestedMapping": _suggest_mapping(headers), "fields": list(IMPORT_FIELDS.keys())}
+            "quotaRemaining": await remaining_lead_quota(db, current.tenant), "leadQuota": current.tenant.lead_quota,
+            "excelRoundedPhones": rounded,
+            "suggestedMapping": mapping, "fields": list(IMPORT_FIELDS.keys())}
 
 
 @router.post("/import")
@@ -348,7 +376,11 @@ async def import_leads(
 
     existing_keys = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == current.tenant_id))).scalars().all())
     quota = await remaining_lead_quota(db, current.tenant)
-    created, duplicates, invalid = 0, 0, []
+    created, invalid = 0, []
+    # Every row not imported is listed with its reason, so none goes missing unexplained.
+    duplicate_rows: list[dict[str, Any]] = []
+    over_limit_rows: list[int] = []
+    row_of_key: dict[str, int] = {}
 
     for row_no, row in enumerate(rows, start=2):
         def cell(field: str) -> str:
@@ -358,7 +390,9 @@ async def import_leads(
         phone = normalize_phone(cell("phone"), defaultCountryCode) if cell("phone") else None
         email = cell("email").lower() or None
         if cell("phone") and not phone:
-            invalid.append({"row": row_no, "reason": f"Invalid phone number '{cell('phone')}'"})
+            reason = (EXCEL_ROUNDED_REASON.format(value=cell("phone")) if excel_rounded(cell("phone"))
+                      else f"Invalid phone number '{cell('phone')}'")
+            invalid.append({"row": row_no, "reason": reason})
             continue
         if email and not EMAIL_RE.match(email):
             invalid.append({"row": row_no, "reason": f"Invalid email '{cell('email')}'"})
@@ -367,13 +401,17 @@ async def import_leads(
             invalid.append({"row": row_no, "reason": "Missing phone and email"})
             continue
         key = f"phone:{phone_digits(phone)}" if phone else f"email:{email}"
+        contact = phone or email
+        if key in row_of_key:
+            duplicate_rows.append({"row": row_no, "reason": f"Same contact as row {row_of_key[key]} ({contact})"})
+            continue
         if key in existing_keys:
-            duplicates += 1
+            duplicate_rows.append({"row": row_no, "reason": f"Already in your leads ({contact})"})
             continue
         if created >= quota:
-            invalid.append({"row": row_no, "reason": "Monthly lead quota reached"})
+            over_limit_rows.append(row_no)
             continue
-        existing_keys.add(key)
+        row_of_key[key] = row_no
         values = {f: cell(f) or None for f in IMPORT_FIELDS if f not in ("phone", "email")}
         name = values.get("prospect_name") or " ".join(
             part for part in (values.get("first_name"), values.get("last_name")) if part) or None
@@ -409,12 +447,15 @@ async def import_leads(
     if created:
         record_usage(db, current.tenant_id, "lead_created", created)
     audit(db, "leads.imported", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
-          detail={"file": file.filename, "created": created, "duplicates": duplicates, "invalid": len(invalid)},
+          detail={"file": file.filename, "created": created, "duplicates": len(duplicate_rows),
+                  "invalid": len(invalid), "overLeadLimit": len(over_limit_rows)},
           ip=client_ip(request))
     await db.commit()
-    return {"totalRows": total, "created": created, "duplicates": duplicates, "invalid": invalid[:100],
-            "invalidCount": len(invalid), "skippedBeyondLimit": max(0, total - len(rows)),
-            "rowLimit": MAX_IMPORT_ROWS}
+    return {"totalRows": total, "created": created, "duplicates": len(duplicate_rows),
+            "duplicateRows": duplicate_rows[:100], "invalid": invalid[:100], "invalidCount": len(invalid),
+            "overLeadLimit": len(over_limit_rows), "overLeadLimitRows": over_limit_rows[:100],
+            "leadQuota": current.tenant.lead_quota,
+            "skippedBeyondLimit": max(0, total - len(rows)), "rowLimit": MAX_IMPORT_ROWS}
 
 
 # ───────────────────────────── Single lead ─────────────────────────────

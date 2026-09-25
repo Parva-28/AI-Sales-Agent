@@ -15,16 +15,28 @@ interface Preview {
   importableRows: number;
   skippedBeyondLimit: number;
   rowLimit: number;
+  quotaRemaining: number;
+  leadQuota: number;
+  excelRoundedPhones: number;
   suggestedMapping: Record<string, string>;
   fields: string[];
+}
+
+interface SkippedRow {
+  row: number;
+  reason: string;
 }
 
 interface ImportResult {
   totalRows: number;
   created: number;
   duplicates: number;
-  invalid: { row: number; reason: string }[];
+  duplicateRows: SkippedRow[];
+  invalid: SkippedRow[];
   invalidCount: number;
+  overLeadLimit: number;
+  overLeadLimitRows: number[];
+  leadQuota: number;
   skippedBeyondLimit: number;
   rowLimit: number;
 }
@@ -88,6 +100,13 @@ export const ImportLeadsPage: React.FC = () => {
   };
 
   const mappedFields = Object.values(mapping);
+  const skipped: SkippedRow[] = result
+    ? [
+        ...result.invalid,
+        ...result.duplicateRows,
+        ...result.overLeadLimitRows.map((row) => ({ row, reason: t('Monthly lead limit reached') })),
+      ].sort((a, b) => a.row - b.row)
+    : [];
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -181,6 +200,16 @@ export const ImportLeadsPage: React.FC = () => {
           {!mappedFields.includes('phone') && !mappedFields.includes('email') && (
             <p className="text-sm text-warning">{t('Map at least a Phone or Email column.')}</p>
           )}
+          {preview.excelRoundedPhones > 0 && (
+            <p className="text-sm text-warning">
+              {t('{n} phone numbers were cut short by Excel (they look like 9.19877E+11) and cannot be imported. In Excel, format the Phone column as Text, re-enter the numbers and save the file again.', { n: preview.excelRoundedPhones })}
+            </p>
+          )}
+          {preview.quotaRemaining < preview.importableRows && (
+            <p className="text-sm text-warning">
+              {t('Your plan allows {quota} new leads a month and {left} are left, so only the first {left} new contacts in this file will be added. Upgrade the plan to import the rest.', { quota: preview.leadQuota, left: preview.quotaRemaining })}
+            </p>
+          )}
           <div className="flex justify-end">
             <Button size="lg" isLoading={busy} disabled={!mappedFields.includes('phone') && !mappedFields.includes('email')} onClick={runImport}>
               {t('Import {n} rows', { n: preview.importableRows })}
@@ -213,11 +242,17 @@ export const ImportLeadsPage: React.FC = () => {
               <div className="text-xl font-bold num-mono text-rose-700">{result.invalidCount}</div>
             </div>
           </div>
-          {result.invalid.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-text-secondary">{t('Show invalid rows')}</summary>
-              <ul className="mt-2 space-y-1 text-xs text-text-secondary max-h-48 overflow-y-auto">
-                {result.invalid.map((r) => (
+          {result.overLeadLimit > 0 && (
+            <p className="text-sm text-warning">
+              {t('{n} rows were not added because this month\'s lead limit ({quota}) was reached. Upgrade the plan, then import the same file again: rows already added are skipped as duplicates.', { n: result.overLeadLimit, quota: result.leadQuota })}
+            </p>
+          )}
+          {skipped.length > 0 && (
+            // Open by default: every row that was not added is listed with its reason.
+            <details className="text-sm" open>
+              <summary className="cursor-pointer text-text-secondary">{t('Rows not added ({n})', { n: skipped.length })}</summary>
+              <ul className="mt-2 space-y-1 text-xs text-text-secondary max-h-64 overflow-y-auto">
+                {skipped.map((r) => (
                   <li key={r.row}>
                     {t('Row {n}', { n: r.row })}: {r.reason}
                   </li>
