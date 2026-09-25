@@ -82,18 +82,22 @@ async def _verified_form(request: Request, tenant: Optional[Tenant], call: Optio
     if settings.debug and not signature:
         logger.warning("Accepting unsigned Twilio webhook in DEBUG mode: %s", request.url.path)
         return form
-    # Seen on the platform's Railway deployment: Twilio's status callbacks for a call
-    # validated while its answer request, to the same host, did not. A request that
-    # carries this call's CallSid (known only to Twilio and us, 34 characters) and our
-    # account SID is Twilio talking about that call, so it is accepted — and logged
-    # with what was compared, so the mismatch itself can be found and fixed.
+    # Seen live on 25 Sep 2026 (Railway, Twilio trial account): after the trial
+    # announcement Twilio fetches the answer URL with no X-Twilio-Signature at all and
+    # only seven fields, while the same call's status callbacks arrive signed. Such a
+    # request is accepted only when it carries this call's CallSid (34 characters, known
+    # only to Twilio and us) and our account SID, and — when it is unsigned — only while
+    # the call is live, so nothing can be replayed against a finished call.
     account_sid = _expected_account_sid(tenant)
     call_sid = str(form.get("CallSid") or "")
-    if (signature and call is not None and call.provider_call_sid and account_sid
-            and hmac.compare_digest(call_sid, call.provider_call_sid)
-            and hmac.compare_digest(str(form.get("AccountSid") or ""), account_sid)):
-        logger.warning("Twilio signature mismatch on %s, accepted on this call's CallSid. Signed URL tried: %s; "
-                       "fields received: %s", request.url.path, urls, sorted(form))
+    proves_call = bool(call is not None and call.provider_call_sid and account_sid
+                       and hmac.compare_digest(call_sid, call.provider_call_sid)
+                       and hmac.compare_digest(str(form.get("AccountSid") or ""), account_sid))
+    if proves_call and (signature or call.status in ("queued", "ringing", "in_progress")):
+        logger.warning("Twilio request to %s %s; accepted on this call's CallSid. Signed URL tried: %s; "
+                       "fields received: %s", request.url.path,
+                       "with a mismatched signature" if signature else "without a signature",
+                       urls, sorted(form))
         return form
     logger.warning("Rejected Twilio webhook %s: signature mismatch. Signed URL tried: %s; fields received: %s; "
                    "signature header present: %s", request.url.path, urls, sorted(form), bool(signature))

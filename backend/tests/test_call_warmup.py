@@ -318,17 +318,29 @@ class SignatureTests(CallFixture):
         self.assertEqual(accepted.status_code, 200)
         self.assertIn("accepted on this call's CallSid", "\n".join(logs.output), "the mismatch is logged")
 
+    async def test_the_unsigned_answer_a_trial_account_sends_is_accepted_for_a_live_call(self):
+        """Railway log, 25 Sep 2026: after the trial announcement Twilio fetched the answer
+        URL with no signature and seven fields; the same call's status callbacks were signed."""
+        call = await self.a_placed_call()
+        response = await self.post_answer(call, signature="", call_sid=self.CALL_SID)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(OPENING["reply"], response.text)
+
     async def test_forgeries_are_still_refused(self):
         call = await self.a_placed_call()
         for label, kwargs in (
             ("another call's sid", {"signature": "bad", "call_sid": "CA" + "8" * 32}),
+            ("another call's sid, unsigned", {"signature": "", "call_sid": "CA" + "8" * 32}),
             ("another account", {"signature": "bad", "call_sid": self.CALL_SID, "account": "AC" + "9" * 32}),
-            ("no signature at all", {"signature": "", "call_sid": self.CALL_SID}),
         ):
             with self.subTest(label):
                 self.assertEqual((await self.post_answer(call, **kwargs)).status_code, 403)
         await self.db.refresh(call)
         self.assertEqual(call.transcript or [], [], "a refused request changes nothing")
+
+        call.status = "completed"  # an unsigned request cannot be replayed against a finished call
+        await self.db.commit()
+        self.assertEqual((await self.post_answer(call, signature="", call_sid=self.CALL_SID)).status_code, 403)
 
 
 class HandoffTests(CallFixture):
