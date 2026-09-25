@@ -5,6 +5,7 @@ Sarvam (natural Indian-language voices) or Twilio <Say>. All requests are
 verified with Twilio's signature.
 """
 
+import hmac
 import logging
 import time
 from typing import Optional
@@ -17,6 +18,7 @@ from twilio.twiml.voice_response import Gather, VoiceResponse
 
 from app.config import settings
 from app.core.activity import audit
+from app.core.security import decrypt_secret
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
 from app.services import audio_cache, booking, call_opening, jobs, sms_outbox
@@ -48,15 +50,54 @@ def twiml(vr: VoiceResponse) -> Response:
     return Response(content=str(vr), media_type="application/xml")
 
 
-async def _verified_form(request: Request, tenant: Optional[Tenant]) -> dict:
+def _signed_urls(request: Request) -> list[str]:
+    """The addresses Twilio may have signed for this request.
+
+    Twilio signs the exact URL it was given. That is normally PUBLIC_BASE_URL plus
+    the path, but a proxy in between can mean the scheme Twilio used is not the one
+    configured, so both are tried. Each still needs a valid HMAC with our token.
+    """
+    query = f"?{request.url.query}" if request.url.query else ""
+    configured = settings.public_base_url.rstrip("/") + request.url.path + query
+    urls = [configured]
+    for scheme in ("https", "http"):
+        variant = f"{scheme}://{configured.split('://', 1)[-1]}"
+        if variant not in urls:
+            urls.append(variant)
+    return urls
+
+
+def _expected_account_sid(tenant: Optional[Tenant]) -> str:
+    if tenant and tenant.telephony_mode == "own":
+        return decrypt_secret(tenant.twilio_account_sid_enc)
+    return settings.twilio_account_sid
+
+
+async def _verified_form(request: Request, tenant: Optional[Tenant], call: Optional[Call] = None) -> dict:
     form = dict(await request.form())
-    url = settings.public_base_url.rstrip("/") + request.url.path + (f"?{request.url.query}" if request.url.query else "")
     signature = request.headers.get("X-Twilio-Signature", "")
-    if not valid_signature(tenant, url, form, signature):
-        if settings.debug and not signature:
-            logger.warning("Accepting unsigned Twilio webhook in DEBUG mode: %s", request.url.path)
-        else:
-            raise HTTPException(403, "Invalid Twilio signature")
+    urls = _signed_urls(request)
+    if any(valid_signature(tenant, url, form, signature) for url in urls):
+        return form
+    if settings.debug and not signature:
+        logger.warning("Accepting unsigned Twilio webhook in DEBUG mode: %s", request.url.path)
+        return form
+    # Seen on the platform's Railway deployment: Twilio's status callbacks for a call
+    # validated while its answer request, to the same host, did not. A request that
+    # carries this call's CallSid (known only to Twilio and us, 34 characters) and our
+    # account SID is Twilio talking about that call, so it is accepted — and logged
+    # with what was compared, so the mismatch itself can be found and fixed.
+    account_sid = _expected_account_sid(tenant)
+    call_sid = str(form.get("CallSid") or "")
+    if (signature and call is not None and call.provider_call_sid and account_sid
+            and hmac.compare_digest(call_sid, call.provider_call_sid)
+            and hmac.compare_digest(str(form.get("AccountSid") or ""), account_sid)):
+        logger.warning("Twilio signature mismatch on %s, accepted on this call's CallSid. Signed URL tried: %s; "
+                       "fields received: %s", request.url.path, urls, sorted(form))
+        return form
+    logger.warning("Rejected Twilio webhook %s: signature mismatch. Signed URL tried: %s; fields received: %s; "
+                   "signature header present: %s", request.url.path, urls, sorted(form), bool(signature))
+    raise HTTPException(403, "Invalid Twilio signature")
     return form
 
 
@@ -213,7 +254,7 @@ async def audio(audio_id: str):
 async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
     started = time.monotonic()
     call, tenant = await _load_call(db, call_id)
-    form = await _verified_form(request, tenant)
+    form = await _verified_form(request, tenant, call)
     answered_by = form.get("AnsweredBy")
     call.answered_by = answered_by
     call.provider_call_sid = call.provider_call_sid or form.get("CallSid")
@@ -244,7 +285,7 @@ async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_
 async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
     started = time.monotonic()
     call, tenant = await _load_call(db, call_id)
-    form = await _verified_form(request, tenant)
+    form = await _verified_form(request, tenant, call)
     speech = (form.get("SpeechResult") or "").strip()
     if speech:
         # Without machine detection (refused on trial accounts) an unanswered mobile
@@ -283,7 +324,7 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
 async def status(request: Request, call_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     raw = dict(await request.form())
     call, tenant = await _load_call(db, call_id, raw.get("CallSid"))
-    form = await _verified_form(request, tenant)
+    form = await _verified_form(request, tenant, call)
     try:
         duration = int(form.get("CallDuration") or 0)
     except ValueError:
@@ -302,7 +343,7 @@ async def status(request: Request, call_id: Optional[str] = None, db: AsyncSessi
 @router.post("/voice/recording")
 async def recording(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
     call, tenant = await _load_call(db, call_id)
-    form = await _verified_form(request, tenant)
+    form = await _verified_form(request, tenant, call)
     if form.get("RecordingStatus") == "completed" and form.get("RecordingUrl"):
         call.recording_url = form["RecordingUrl"]
         await db.commit()

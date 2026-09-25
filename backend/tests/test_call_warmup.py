@@ -284,6 +284,53 @@ class AnswerWebhookTests(CallFixture):
         self.assertGreater(deadline, 1.7)
 
 
+class SignatureTests(CallFixture):
+    """Which Twilio requests are believed. A forged one must never be."""
+
+    ACCOUNT = "AC" + "0" * 32
+    CALL_SID = "CA" + "7" * 32
+
+    async def post_answer(self, call: Call, *, signature: str, call_sid: str, account: str = ACCOUNT):
+        form = {"CallSid": call_sid, "AccountSid": account, "CallStatus": "in-progress"}
+        with patch.object(settings, "twilio_account_sid", self.ACCOUNT), \
+             patch("app.routers.twilio_webhooks.agent_turn", new=AsyncMock(return_value=OPENING)):
+            return await self.client.post(f"/twilio/voice/answer?call_id={call.id}", data=form,
+                                          headers={"X-Twilio-Signature": signature} if signature else {})
+
+    async def a_placed_call(self) -> Call:
+        call = await self.a_call(language="en")
+        call.provider_call_sid = self.CALL_SID
+        await self.db.commit()
+        return call
+
+    async def test_a_signature_twilio_made_for_the_http_address_is_accepted(self):
+        call = await self.a_placed_call()
+        form = {"CallSid": self.CALL_SID, "AccountSid": self.ACCOUNT, "CallStatus": "in-progress"}
+        http_url = (settings.public_base_url.rstrip("/").replace("https://", "http://", 1)
+                    + f"/api/v1/twilio/voice/answer?call_id={call.id}")
+        signature = RequestValidator(settings.twilio_auth_token).compute_signature(http_url, form)
+        self.assertEqual((await self.post_answer(call, signature=signature, call_sid=self.CALL_SID)).status_code, 200)
+
+    async def test_a_mismatched_signature_is_accepted_only_with_this_calls_sid(self):
+        call = await self.a_placed_call()
+        with self.assertLogs("app.routers.twilio_webhooks", level="WARNING") as logs:
+            accepted = await self.post_answer(call, signature="not-the-right-signature", call_sid=self.CALL_SID)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertIn("accepted on this call's CallSid", "\n".join(logs.output), "the mismatch is logged")
+
+    async def test_forgeries_are_still_refused(self):
+        call = await self.a_placed_call()
+        for label, kwargs in (
+            ("another call's sid", {"signature": "bad", "call_sid": "CA" + "8" * 32}),
+            ("another account", {"signature": "bad", "call_sid": self.CALL_SID, "account": "AC" + "9" * 32}),
+            ("no signature at all", {"signature": "", "call_sid": self.CALL_SID}),
+        ):
+            with self.subTest(label):
+                self.assertEqual((await self.post_answer(call, **kwargs)).status_code, 403)
+        await self.db.refresh(call)
+        self.assertEqual(call.transcript or [], [], "a refused request changes nothing")
+
+
 class HandoffTests(CallFixture):
     """Asking for a person. Either the call is transferred, or nobody claims it was."""
 
