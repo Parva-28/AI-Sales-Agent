@@ -102,6 +102,10 @@ class EmailProvider(Protocol):
         """Pull a prospect reply out of a webhook body, or None if it is not one."""
         ...
 
+    async def complete_inbound(self, message: InboundEmail) -> InboundEmail:
+        """Fill in what the webhook left out (body, headers), or return it as it is."""
+        ...
+
     def parse_event(self, payload: dict[str, Any]) -> Optional[DeliveryEvent]:
         """Pull a delivery/bounce event out of a webhook body, or None."""
         ...

@@ -47,6 +47,7 @@ async def inbound(request: Request, db: AsyncSession = Depends(get_db)) -> Respo
     outcome = "ignored"
     message = provider.parse_inbound(payload)
     if message:
+        message = await provider.complete_inbound(message)
         outcome = await inbound_email.handle_inbound(db, message) or "ignored"
         await db.commit()
     else:

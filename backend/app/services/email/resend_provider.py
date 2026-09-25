@@ -60,6 +60,14 @@ def _addr(value: Any) -> str:
     return text.strip().lower()
 
 
+def _header_map(value: Any) -> dict[str, str]:
+    """Headers arrive as a list of {name, value} pairs or as a plain mapping."""
+    if isinstance(value, dict):
+        return {str(k): str(v) for k, v in value.items()}
+    return {str(h.get("name", "")): str(h.get("value", ""))
+            for h in (value or []) if isinstance(h, dict)}
+
+
 def _refusal_reason(response: httpx.Response) -> str:
     """Resend's own explanation for a refused send, without any address in it:
     the workspace sees this, and the test-sender refusal names the account owner."""
@@ -179,10 +187,7 @@ class ResendProvider:
         if payload.get("type") not in ("email.received", "email.inbound"):
             return None
         data = payload.get("data") or {}
-        headers = {str(h.get("name", "")): str(h.get("value", ""))
-                   for h in (data.get("headers") or []) if isinstance(h, dict)}
-        if not headers and isinstance(data.get("headers"), dict):
-            headers = {str(k): str(v) for k, v in data["headers"].items()}
+        headers = _header_map(data.get("headers"))
         lower = {k.lower(): v for k, v in headers.items()}
         references = [r for r in (lower.get("references", "") or "").split() if r]
         return InboundEmail(
@@ -198,6 +203,31 @@ class ResendProvider:
             headers=headers,
             raw=payload,
         )
+
+    async def complete_inbound(self, message: InboundEmail) -> InboundEmail:
+        """Resend's email.received webhook carries metadata only. The body and the
+        headers come from the Receiving API, and without them no reply can be read."""
+        if message.body_text or not message.provider_message_id or not self.configured():
+            return message
+        try:
+            async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+                response = await client.get(f"{API_URL}/receiving/{message.provider_message_id}",
+                                            headers={"Authorization": f"Bearer {settings.resend_api_key}"})
+            response.raise_for_status()
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Could not fetch received email %s: %s", message.provider_message_id, type(exc).__name__)
+            return message
+
+        headers = _header_map(data.get("headers"))
+        lower = {k.lower(): v for k, v in headers.items()}
+        message.body_text = str(data.get("text") or data.get("html") or "")
+        message.headers = {**message.headers, **headers}
+        message.message_id = message.message_id or str(lower.get("message-id") or data.get("message_id") or "")
+        message.in_reply_to = message.in_reply_to or str(lower.get("in-reply-to") or "")
+        if not message.references:
+            message.references = [r for r in str(lower.get("references") or "").split() if r]
+        return message
 
     def parse_event(self, payload: dict[str, Any]) -> Optional[DeliveryEvent]:
         kind = str(payload.get("type") or "")
