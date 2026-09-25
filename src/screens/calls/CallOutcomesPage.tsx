@@ -46,12 +46,13 @@ const when = (iso: string, timeZone?: string | null) => {
 };
 
 const Moment: React.FC<{ iso: string; tz?: string | null }> = ({ iso, tz }) => {
+  const { t } = useI18n();
   const mine = when(iso);
   const theirs = tz ? when(iso, tz) : null;
   return (
     <span>
       <strong>{mine}</strong>
-      {theirs && theirs !== mine && <span className="text-text-muted"> · {theirs} their time</span>}
+      {theirs && theirs !== mine && <span className="text-text-muted"> · {t('{time} their time', { time: theirs })}</span>}
     </span>
   );
 };

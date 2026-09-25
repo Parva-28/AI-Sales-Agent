@@ -7,15 +7,17 @@ import type { AnalyticsOverview, RecoveryStats } from '../lib/types';
 import { RecoveryFunnel } from '../components/shared/RecoveryFunnel';
 import { titleCase } from '../lib/format';
 import { sinceText, useLiveData } from '../lib/useLiveData';
+import { useI18n } from '../lib/i18n';
 
 const Breakdown: React.FC<{ title: string; data: Record<string, number> }> = ({ title, data }) => {
+  const { t } = useI18n();
   const entries = Object.entries(data).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((s, [, v]) => s + v, 0);
   return (
     <Card>
       <h2 className="text-sm font-semibold mb-3">{title}</h2>
       {entries.length === 0 ? (
-        <p className="text-sm text-text-muted">No data yet.</p>
+        <p className="text-sm text-text-muted">{t('No data yet.')}</p>
       ) : (
         <div className="space-y-2.5">
           {entries.map(([k, v]) => (
@@ -38,6 +40,7 @@ const Breakdown: React.FC<{ title: string; data: Record<string, number> }> = ({ 
 };
 
 export const AnalyticsPage: React.FC = () => {
+  const { t } = useI18n();
   const [days, setDays] = useState('30');
   // Refreshes itself every half minute while the tab is open, so a screen left
   // up during a campaign keeps up with the calls as they land.
@@ -59,41 +62,41 @@ export const AnalyticsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Analytics"
-        subtitle="Discovery, qualification and calling performance — computed live from your workspace."
+        title={t('Analytics')}
+        subtitle={t('Discovery, qualification and calling performance — computed live from your workspace.')}
         actions={
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={refresh}
               className="text-xs text-text-muted hover:text-text-primary whitespace-nowrap"
-              title="Refresh now"
+              title={t('Refresh now')}
             >
-              {refreshing ? 'Updating…' : updatedAt ? `Updated ${sinceText(updatedAt)}` : ''}
+              {refreshing ? t('Updating…') : updatedAt ? t('Updated {when}', { when: sinceText(updatedAt) }) : ''}
             </button>
-            <Tabs tabs={[{ id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: '90', label: '90 days' }]} active={days} onChange={setDays} />
+            <Tabs tabs={[{ id: '7', label: t('7 days') }, { id: '30', label: t('30 days') }, { id: '90', label: t('90 days') }]} active={days} onChange={setDays} />
           </div>
         }
       />
-      {error && data && <ErrorBanner message={`Could not refresh: ${error}`} />}
+      {error && data && <ErrorBanner message={t('Could not refresh: {error}', { error })} />}
       {loading || !data || !k ? (
         <FullPageSpinner />
       ) : (
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
-            <Stat label="Leads" value={k.leads} />
-            <Stat label="High intent" value={k.highIntent} />
-            <Stat label="Avg fit" value={k.avgFit} />
-            <Stat label="Calls" value={k.calls} />
-            <Stat label="Connect rate" value={k.phoneCalls ? `${k.connectRate}%` : '—'} hint={k.phoneCalls ? `${k.phoneCalls} phone calls` : 'no phone calls yet'} />
-            <Stat label="Conversations" value={k.conversations} />
-            <Stat label="Interested" value={k.interested} tone="text-success" />
-            <Stat label="Avg talk" value={`${k.avgCallSeconds}s`} />
+            <Stat label={t('Leads')} value={k.leads} />
+            <Stat label={t('High intent')} value={k.highIntent} />
+            <Stat label={t('Avg fit')} value={k.avgFit} />
+            <Stat label={t('Calls')} value={k.calls} />
+            <Stat label={t('Connect rate')} value={k.phoneCalls ? `${k.connectRate}%` : '—'} hint={k.phoneCalls ? t('{n} phone calls', { n: k.phoneCalls }) : t('no phone calls yet')} />
+            <Stat label={t('Conversations')} value={k.conversations} />
+            <Stat label={t('Interested')} value={k.interested} tone="text-success" />
+            <Stat label={t('Avg talk')} value={`${k.avgCallSeconds}s`} />
           </div>
 
           <div className="grid lg:grid-cols-2 gap-6">
             <Card>
-              <h2 className="text-sm font-semibold mb-4">Conversion funnel</h2>
+              <h2 className="text-sm font-semibold mb-4">{t('Conversion funnel')}</h2>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.funnel} layout="vertical" margin={{ left: 40, right: 16 }}>
@@ -107,7 +110,7 @@ export const AnalyticsPage: React.FC = () => {
               </div>
             </Card>
             <Card>
-              <h2 className="text-sm font-semibold mb-4">Daily activity</h2>
+              <h2 className="text-sm font-semibold mb-4">{t('Daily activity')}</h2>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={data.series} margin={{ left: -20, right: 8 }}>
@@ -127,20 +130,20 @@ export const AnalyticsPage: React.FC = () => {
           <div className="grid lg:grid-cols-3 gap-6">
             <Card className="lg:col-span-2" padding="none">
               <div className="px-5 py-4 border-b border-border-hairline">
-                <h2 className="text-sm font-semibold">Source performance</h2>
+                <h2 className="text-sm font-semibold">{t('Source performance')}</h2>
               </div>
               {data.sources.length === 0 ? (
-                <p className="p-6 text-sm text-text-muted">No leads in this period.</p>
+                <p className="p-6 text-sm text-text-muted">{t('No leads in this period.')}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="text-left text-xs text-text-muted">
                       <tr>
-                        <th className="px-5 py-2.5 font-medium">Source</th>
-                        <th className="px-3 py-2.5 font-medium text-right">Leads</th>
-                        <th className="px-3 py-2.5 font-medium text-right">Avg fit</th>
-                        <th className="px-3 py-2.5 font-medium text-right">Hot</th>
-                        <th className="px-5 py-2.5 font-medium text-right">Interested</th>
+                        <th className="px-5 py-2.5 font-medium">{t('Source')}</th>
+                        <th className="px-3 py-2.5 font-medium text-right">{t('Leads')}</th>
+                        <th className="px-3 py-2.5 font-medium text-right">{t('Avg fit')}</th>
+                        <th className="px-3 py-2.5 font-medium text-right">{t('Hot')}</th>
+                        <th className="px-5 py-2.5 font-medium text-right">{t('Interested')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-hairline">
@@ -161,7 +164,7 @@ export const AnalyticsPage: React.FC = () => {
               )}
             </Card>
             <Card>
-              <h2 className="text-sm font-semibold mb-4">Opportunity fit distribution</h2>
+              <h2 className="text-sm font-semibold mb-4">{t('Opportunity fit distribution')}</h2>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.fitDistribution} margin={{ left: -24 }}>
@@ -176,20 +179,19 @@ export const AnalyticsPage: React.FC = () => {
           </div>
 
           <div className="grid md:grid-cols-3 gap-6">
-            <Breakdown title="Call outcomes" data={data.callOutcomes} />
-            <Breakdown title="Prospect interest" data={data.interestLevels} />
-            <Breakdown title="Sentiment" data={data.sentiment} />
+            <Breakdown title={t('Call outcomes')} data={data.callOutcomes} />
+            <Breakdown title={t('Prospect interest')} data={data.interestLevels} />
+            <Breakdown title={t('Sentiment')} data={data.sentiment} />
           </div>
 
           {recovery && (
             <div className="space-y-4">
               <div className="border-b-[1.5px] border-ink pb-2">
                 <h2 className="marker font-display text-base font-bold uppercase text-text-primary">
-                  Call-drop recovery
+                  {t('Call-drop recovery')}
                 </h2>
                 <p className="text-sm text-text-secondary mt-1">
-                  Prospects who answered, said nothing and hung up — and what the follow-up email did
-                  about it.
+                  {t('Prospects who answered, said nothing and hung up — and what the follow-up email did about it.')}
                 </p>
               </div>
               <RecoveryFunnel stats={recovery} />

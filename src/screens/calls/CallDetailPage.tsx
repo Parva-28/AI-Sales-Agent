@@ -12,6 +12,7 @@ import { SwitchingNote, useLanguageName } from '../../components/shared/Language
 import { api, errorText } from '../../lib/api';
 import type { Call, LanguageEvent } from '../../lib/types';
 import { fmtDateTime, fmtDuration, titleCase } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 const LIVE = ['queued', 'ringing', 'in_progress'];
 
@@ -23,6 +24,7 @@ const BOOKING_EVENTS: Record<string, string> = {
 };
 
 export const CallDetailPage: React.FC = () => {
+  const { t } = useI18n();
   const { callId } = useParams<{ callId: string }>();
   const [call, setCall] = useState<Call | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,32 +113,34 @@ export const CallDetailPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <Link to="/calls" className="text-sm text-text-secondary hover:text-text-primary inline-flex items-center gap-1">
-        <ArrowLeft className="w-4 h-4" /> Calls
+        <ArrowLeft className="w-4 h-4" /> {t('Calls')}
       </Link>
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight">Call with {name}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{t('Call with {name}', { name })}</h1>
             <StatusBadge status={call.status} />
-            {call.interestLevel && <StatusBadge status={call.interestLevel} label={`${titleCase(call.interestLevel)} lead`} />}
+            {call.interestLevel && <StatusBadge status={call.interestLevel} label={t('{level} lead', { level: titleCase(t(call.interestLevel)) })} />}
           </div>
           <p className="text-sm text-text-secondary mt-1">
-            {call.channel === 'web' ? 'Browser test call' : `${titleCase(call.direction)} phone call`} ·{' '}
-            {switched ? `started in ${languageName(call.initialLanguage)}, now ${languageName(call.language)}` : languageName(call.language)} ·{' '}
+            {call.channel === 'web' ? t('Browser test call') : t('{direction} phone call', { direction: titleCase(t(call.direction)) })} ·{' '}
+            {switched
+              ? t('started in {from}, now {to}', { from: languageName(call.initialLanguage), to: languageName(call.language) })
+              : languageName(call.language)} ·{' '}
             {fmtDateTime(call.startedAt || call.createdAt)} ·{' '}
             {fmtDuration(call.durationSeconds)}
-            {call.answeredBy && ` · answered by ${call.answeredBy.replace(/_/g, ' ')}`}
+            {call.answeredBy && ` · ${t('answered by {who}', { who: t(call.answeredBy.replace(/_/g, ' ')) })}`}
           </p>
         </div>
         <div className="flex gap-2">
           {call.leadId && (
             <Link to={`/leads/${call.leadId}`}>
-              <Button variant="outline">Open lead</Button>
+              <Button variant="outline">{t('Open lead')}</Button>
             </Link>
           )}
           {call.transcript && call.transcript.length > 0 && !LIVE.includes(call.status) && (
             <Button variant="ghost" leftIcon={<RefreshCw className="w-4 h-4" />} isLoading={busy === 'analyze'} onClick={reanalyze}>
-              Re-analyze
+              {t('Re-analyze')}
             </Button>
           )}
         </div>
@@ -146,16 +150,16 @@ export const CallDetailPage: React.FC = () => {
           keep the plain banner so the waveform never implies a conversation. */}
       {call.status === 'in_progress' && (
         <Card>
-          <CallWaveform label="Call in progress" />
+          <CallWaveform label={t('Call in progress')} />
           <p className="text-xs text-text-secondary mt-2">
-            Speaking <strong className="text-text-primary">{languageName(call.language)}</strong>
+            {t('Speaking')} <strong className="text-text-primary">{languageName(call.language)}</strong>
           </p>
           {call.channel === 'phone' && <SwitchingNote code={call.language} />}
         </Card>
       )}
       {waiting && (
         <InfoBanner icon={<Loader2 className="w-4 h-4 animate-spin" />}>
-          {LIVE.includes(call.status) ? 'The call is in progress — the transcript updates live.' : 'The AI is analysing the conversation…'}
+          {LIVE.includes(call.status) ? t('The call is in progress — the transcript updates live.') : t('The AI is analysing the conversation…')}
         </InfoBanner>
       )}
 
@@ -164,33 +168,32 @@ export const CallDetailPage: React.FC = () => {
         <Card className="space-y-3">
           <h2 className="text-sm font-semibold flex items-center gap-1.5">
             {call.voicemailLeft ? <Voicemail className="w-4 h-4 text-accent" /> : <PhoneMissed className="w-4 h-4 text-text-muted" />}
-            {call.voicemailLeft ? 'Voicemail left' : 'Not answered'}
+            {call.voicemailLeft ? t('Voicemail left') : t('Not answered')}
           </h2>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <span className="text-text-secondary">
-              Attempt <strong className="num-mono text-text-primary">{call.attemptNumber}</strong>
+              {t('Attempt')} <strong className="num-mono text-text-primary">{call.attemptNumber}</strong>
             </span>
             {call.nextRetryAt ? (
               <span className="flex items-center gap-1.5 text-text-secondary">
                 <CalendarClock className="w-4 h-4 text-accent" />
-                Calling again automatically at{' '}
+                {t('Calling again automatically at')}{' '}
                 <strong className="text-text-primary">{fmtDateTime(call.nextRetryAt)}</strong>
               </span>
             ) : call.retryCancelled ? (
-              <span className="text-text-muted">Automatic retry cancelled — no further calls will be placed.</span>
+              <span className="text-text-muted">{t('Automatic retry cancelled — no further calls will be placed.')}</span>
             ) : (
-              <span className="text-text-muted">No further automatic attempts.</span>
+              <span className="text-text-muted">{t('No further automatic attempts.')}</span>
             )}
             {call.nextRetryAt && (
               <Button size="sm" variant="outline" isLoading={busy === 'cancel-retry'} onClick={cancelRetry}>
-                Cancel retry
+                {t('Cancel retry')}
               </Button>
             )}
           </div>
           {call.voicemailLeft && (
             <p className="text-xs text-text-muted">
-              The AI left a spoken message summarising why it called. It appears in the transcript below, marked
-              “AI agent · voicemail”.
+              {t('The AI left a spoken message summarising why it called. It appears in the transcript below, marked “AI agent · voicemail”.')}
             </p>
           )}
         </Card>
@@ -201,25 +204,25 @@ export const CallDetailPage: React.FC = () => {
           {call.analyzed && call.summary && (
             <Card className="space-y-4">
               <div className="flex items-start gap-5">
-                {call.interestLevel && <ScoreRing score={call.interestScore} size="md" label="Interest" />}
+                {call.interestLevel && <ScoreRing score={call.interestScore} size="md" label={t('Interest')} />}
                 <div className="flex-1 space-y-2">
                   <h2 className="text-sm font-semibold flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-accent" /> AI summary
+                    <Sparkles className="w-4 h-4 text-accent" /> {t('AI summary')}
                   </h2>
                   <p className="text-sm text-text-secondary">{call.summary}</p>
-                  {call.sentiment && <p className="text-xs text-text-muted">Sentiment: {call.sentiment}</p>}
+                  {call.sentiment && <p className="text-xs text-text-muted">{t('Sentiment:')} {call.sentiment}</p>}
                 </div>
               </div>
               {call.nextBestAction && (
                 <div className="p-4 bg-accent-tint/60 border border-accent rounded-2xl">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">Next-best action</div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">{t('Next-best action')}</div>
                   <p className="text-sm font-semibold mt-1">{call.nextBestAction}</p>
                   {call.nextBestActionReason && <p className="text-xs text-text-secondary mt-1">{call.nextBestActionReason}</p>}
                 </div>
               )}
               {call.callbackRequestedAt && (
                 <p className="text-sm flex items-center gap-2 text-warning">
-                  <CalendarClock className="w-4 h-4" /> Callback requested for {fmtDateTime(call.callbackRequestedAt)}
+                  <CalendarClock className="w-4 h-4" /> {t('Callback requested for {time}', { time: fmtDateTime(call.callbackRequestedAt) })}
                 </p>
               )}
             </Card>
@@ -231,7 +234,7 @@ export const CallDetailPage: React.FC = () => {
                 <audio controls src={audioUrl} className="w-full" />
               ) : (
                 <Button variant="outline" leftIcon={<Play className="w-4 h-4" />} isLoading={busy === 'rec'} onClick={loadRecording}>
-                  Play recording
+                  {t('Play recording')}
                 </Button>
               )}
             </Card>
@@ -240,57 +243,58 @@ export const CallDetailPage: React.FC = () => {
           <BookingPanel callId={call.id} />
 
           <Card>
-            <h2 className="text-sm font-semibold mb-4">Transcript</h2>
+            <h2 className="text-sm font-semibold mb-4">{t('Transcript')}</h2>
             {!call.transcript?.length ? (
-              <p className="text-sm text-text-muted">No conversation was recorded for this call.</p>
+              <p className="text-sm text-text-muted">{t('No conversation was recorded for this call.')}</p>
             ) : (
               <div className="space-y-3">
-                {call.transcript.map((t, i) => (
+                {call.transcript.map((turn, i) => (
                   <React.Fragment key={i}>
-                  {t.kind === 'transfer' ? (
+                  {turn.kind === 'transfer' ? (
                   <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
                        className="flex items-center gap-3 text-xs font-semibold text-success">
                     <span className="h-px flex-1 bg-border-soft" />
-                    Call transferred to a person · {t.text.replace(/^Transferred to /, '')}
+                    {t('Call transferred to a person')} · {turn.text.replace(/^Transferred to /, '')}
                     <span className="h-px flex-1 bg-border-soft" />
                   </div>
-                ) : t.speaker === 'system' && BOOKING_EVENTS[t.kind || ''] ? (
+                ) : turn.speaker === 'system' && BOOKING_EVENTS[turn.kind || ''] ? (
                   <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
-                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', BOOKING_EVENTS[t.kind || ''])}>
+                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', BOOKING_EVENTS[turn.kind || ''])}>
                     <span className="h-px flex-1 bg-border-soft" />
-                    {t.text}
+                    {turn.text}
                     <span className="h-px flex-1 bg-border-soft" />
                   </div>
                 ) : (
                   <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
-                       className={clsx('flex', t.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
+                       className={clsx('flex', turn.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
                     <div
                       className={clsx(
                         'max-w-[85%] px-4 py-2.5 rounded-2xl text-sm',
-                        t.speaker === 'agent' ? 'bg-accent-tint/60 rounded-tl-sm' : t.objection ? 'bg-warning-tint rounded-tr-sm' : 'bg-canvas border border-border-hairline rounded-tr-sm'
+                        turn.speaker === 'agent' ? 'bg-accent-tint/60 rounded-tl-sm' : turn.objection ? 'bg-warning-tint rounded-tr-sm' : 'bg-canvas border border-border-hairline rounded-tr-sm'
                       )}
                     >
                       <div className="text-[11px] font-semibold text-text-muted mb-0.5">
-                        {t.speaker === 'agent'
-                          ? t.kind === 'voicemail'
-                            ? 'AI agent · voicemail'
-                            : t.kind === 'booking_offer'
-                            ? 'AI agent · asked to text a booking link'
-                            : t.kind === 'language_clarify'
-                            ? 'AI agent · asked which language'
-                            : 'AI agent'
-                          : t.speaker === 'system'
-                          ? 'Answering machine'
+                        {turn.speaker === 'agent'
+                          ? turn.kind === 'voicemail'
+                            ? t('AI agent · voicemail')
+                            : turn.kind === 'booking_offer'
+                            ? t('AI agent · asked to text a booking link')
+                            : turn.kind === 'language_clarify'
+                            ? t('AI agent · asked which language')
+                            : t('AI agent')
+                          : turn.speaker === 'system'
+                          ? t('Answering machine')
                           : name}
                       </div>
-                      {t.text}
+                      {turn.text}
                     </div>
                   </div>
                   )}
                   {(switchesAt.get(i) || []).map((e) => (
                     <div key={`${i}-${e.to}`} className="flex items-center gap-3 text-xs font-semibold text-accent text-center">
                       <span className="h-px flex-1 bg-border-soft" />
-                      Switched to {languageName(e.to)} · {e.reason === 'explicit' ? 'the prospect asked' : 'heard in their speech'}
+                      {t('Switched to {language}', { language: languageName(e.to) })} ·{' '}
+                      {e.reason === 'explicit' ? t('the prospect asked') : t('heard in their speech')}
                       <span className="h-px flex-1 bg-border-soft" />
                     </div>
                   ))}
@@ -305,8 +309,8 @@ export const CallDetailPage: React.FC = () => {
           {call.analyzed && Object.keys(call.qualification).length > 0 && (
             <Card className="space-y-3">
               <div>
-                <h2 className="text-sm font-semibold">Qualification</h2>
-                <p className="text-xs text-text-muted">What the AI learned about need, budget, who decides and timing.</p>
+                <h2 className="text-sm font-semibold">{t('Qualification')}</h2>
+                <p className="text-xs text-text-muted">{t('What the AI learned about need, budget, who decides and timing.')}</p>
               </div>
               {Object.entries(call.qualification).map(([k, v]) => (
                 <div key={k}>
@@ -320,13 +324,13 @@ export const CallDetailPage: React.FC = () => {
             <Card className="space-y-3 text-sm">
               {call.objections.length > 0 && (
                 <div>
-                  <div className="text-xs font-semibold text-text-muted mb-1">Objections</div>
+                  <div className="text-xs font-semibold text-text-muted mb-1">{t('Objections')}</div>
                   <ul className="list-disc pl-5 space-y-1">{call.objections.map((o) => <li key={o}>{o}</li>)}</ul>
                 </div>
               )}
               {call.questionsAsked.length > 0 && (
                 <div>
-                  <div className="text-xs font-semibold text-text-muted mb-1">Prospect asked</div>
+                  <div className="text-xs font-semibold text-text-muted mb-1">{t('Prospect asked')}</div>
                   <ul className="list-disc pl-5 space-y-1">{call.questionsAsked.map((o) => <li key={o}>{o}</li>)}</ul>
                 </div>
               )}
@@ -336,10 +340,10 @@ export const CallDetailPage: React.FC = () => {
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-accent" /> Follow-up email draft
+                  <Mail className="w-4 h-4 text-accent" /> {t('Follow-up email draft')}
                 </h2>
                 <Button size="sm" variant="ghost" leftIcon={<Copy className="w-3.5 h-3.5" />} onClick={copyEmail}>
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied ? t('Copied') : t('Copy')}
                 </Button>
               </div>
               <pre className="text-xs whitespace-pre-wrap font-sans text-text-secondary bg-canvas p-3 rounded-xl max-h-80 overflow-y-auto">{call.followUpEmail}</pre>

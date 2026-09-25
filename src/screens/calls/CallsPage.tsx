@@ -49,26 +49,26 @@ export const CallsPage: React.FC = () => {
       {live > 0 && (
         <Card className="space-y-2">
           <p className="term-label text-text-secondary text-center">
-            {live} {live === 1 ? 'call' : 'calls'} in progress
+            {t(live === 1 ? '{n} call in progress' : '{n} calls in progress', { n: live })}
           </p>
-          <CallWaveform label={`${live} call${live === 1 ? '' : 's'} in progress`} />
+          <CallWaveform label={t(live === 1 ? '{n} call in progress' : '{n} calls in progress', { n: live })} />
         </Card>
       )}
       <Card padding="sm" className="flex flex-wrap gap-3">
         <div className="w-44">
-          <Label>Interest</Label>
+          <Label>{t('Interest')}</Label>
           <Select value={interest} onChange={(e) => setFilter('interest', e.target.value)}>
-            <option value="">All</option>
-            <option value="hot">Hot</option>
-            <option value="warm">Warm</option>
-            <option value="cold">Cold</option>
-            <option value="not_interested">Not interested</option>
+            <option value="">{t('All')}</option>
+            <option value="hot">{t('Hot')}</option>
+            <option value="warm">{t('Warm')}</option>
+            <option value="cold">{t('Cold')}</option>
+            <option value="not_interested">{t('Not interested')}</option>
           </Select>
         </div>
         <div className="w-44">
-          <Label>Status</Label>
+          <Label>{t('Status')}</Label>
           <Select value={status} onChange={(e) => setFilter('status', e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t('All')}</option>
             {['completed', 'in_progress', 'no_answer', 'busy', 'voicemail', 'failed'].map((s) => (
               <option key={s} value={s}>
                 {s.replace(/_/g, ' ')}
@@ -83,18 +83,18 @@ export const CallsPage: React.FC = () => {
             <Spinner />
           </div>
         ) : data.items.length === 0 ? (
-          <EmptyState icon={<PhoneForwarded className="w-5 h-5" />} title="No calls yet" description="Launch a campaign, call a lead now, or try a test call in your browser." />
+          <EmptyState icon={<PhoneForwarded className="w-5 h-5" />} title={t('No calls yet')} description={t('Launch a campaign, call a lead now, or try a test call in your browser.')} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[760px]">
               <thead className="text-left text-xs text-text-muted border-b border-border-hairline">
                 <tr>
-                  <th className="px-5 py-3 font-medium">When</th>
-                  <th className="px-3 py-3 font-medium">Prospect</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-3 py-3 font-medium">Interest</th>
-                  <th className="px-3 py-3 font-medium">Summary</th>
-                  <th className="px-5 py-3 font-medium text-right">Duration</th>
+                  <th className="px-5 py-3 font-medium">{t('When')}</th>
+                  <th className="px-3 py-3 font-medium">{t('Prospect')}</th>
+                  <th className="px-3 py-3 font-medium">{t('Status')}</th>
+                  <th className="px-3 py-3 font-medium">{t('Interest')}</th>
+                  <th className="px-3 py-3 font-medium">{t('Summary')}</th>
+                  <th className="px-5 py-3 font-medium text-right">{t('Duration')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-hairline">

@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Input, Label, Select } from '../../components/ui/Field';
 import { ErrorBanner, PageHeader } from '../../components/ui/Common';
 import { api, errorText } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
 interface Preview {
   headers: string[];
@@ -31,6 +32,7 @@ interface ImportResult {
 const TEMPLATE = 'Name,Title,Company,Website,Phone,Email,Country,Requirement,Notes\n';
 
 export const ImportLeadsPage: React.FC = () => {
+  const { t } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -90,15 +92,15 @@ export const ImportLeadsPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl">
       <PageHeader
-        title="Import your leads"
-        subtitle="Upload a CSV or Excel file from your CRM or spreadsheet. Map the columns, and we'll deduplicate and validate phone numbers."
+        title={t('Import your leads')}
+        subtitle={t('Upload a CSV or Excel file from your CRM or spreadsheet. Map the columns, and we\'ll deduplicate and validate phone numbers.')}
         actions={
           <>
             <Link to="/settings?tab=integrations">
-              <Button variant="outline">Import from HubSpot</Button>
+              <Button variant="outline">{t('Import from HubSpot')}</Button>
             </Link>
             <Button variant="outline" onClick={downloadTemplate} leftIcon={<FileSpreadsheet className="w-4 h-4" />}>
-              Download template
+              {t('Download template')}
             </Button>
           </>
         }
@@ -112,8 +114,8 @@ export const ImportLeadsPage: React.FC = () => {
           className="w-full flex flex-col items-center gap-2 p-8 border-2 border-dashed border-border-hairline rounded-2xl hover:bg-canvas"
         >
           <Upload className="w-6 h-6 text-accent" />
-          <span className="text-sm font-semibold">{file ? file.name : 'Choose a .csv or .xlsx file'}</span>
-          <span className="text-xs text-text-muted">Up to 5,000 rows. Phone or email is required per row.</span>
+          <span className="text-sm font-semibold">{file ? file.name : t('Choose a .csv or .xlsx file')}</span>
+          <span className="text-xs text-text-muted">{t('Up to 5,000 rows. Phone or email is required per row.')}</span>
         </button>
       </Card>
 
@@ -121,15 +123,15 @@ export const ImportLeadsPage: React.FC = () => {
         <Card className="space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">
-              Map columns · {preview.totalRows} rows
+              {t('Map columns · {n} rows', { n: preview.totalRows })}
               {preview.skippedBeyondLimit > 0 && (
                 <span className="font-normal text-warning">
-                  {' '}· only the first {preview.rowLimit.toLocaleString()} will be imported
+                  {' '}{t('· only the first {n} will be imported', { n: preview.rowLimit.toLocaleString() })}
                 </span>
               )}
             </h2>
             <div className="w-40">
-              <Label hint="for numbers without one">Default country code</Label>
+              <Label hint={t('for numbers without one')}>{t('Default country code')}</Label>
               <Input value={countryCode} onChange={(e) => setCountryCode(e.target.value)} />
             </div>
           </div>
@@ -137,9 +139,9 @@ export const ImportLeadsPage: React.FC = () => {
             <table className="w-full text-sm min-w-[640px]">
               <thead>
                 <tr className="text-left text-xs text-text-muted">
-                  <th className="py-2 pr-3 font-medium">Your column</th>
-                  <th className="py-2 pr-3 font-medium">Maps to</th>
-                  <th className="py-2 font-medium">Sample values</th>
+                  <th className="py-2 pr-3 font-medium">{t('Your column')}</th>
+                  <th className="py-2 pr-3 font-medium">{t('Maps to')}</th>
+                  <th className="py-2 font-medium">{t('Sample values')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-hairline">
@@ -156,7 +158,7 @@ export const ImportLeadsPage: React.FC = () => {
                           setMapping(next);
                         }}
                       >
-                        <option value="">— ignore —</option>
+                        <option value="">{t('— ignore —')}</option>
                         {preview.fields.map((f) => (
                           <option key={f} value={f} disabled={mappedFields.includes(f) && mapping[h] !== f}>
                             {f.replace(/_/g, ' ')}
@@ -177,11 +179,11 @@ export const ImportLeadsPage: React.FC = () => {
             </table>
           </div>
           {!mappedFields.includes('phone') && !mappedFields.includes('email') && (
-            <p className="text-sm text-warning">Map at least a Phone or Email column.</p>
+            <p className="text-sm text-warning">{t('Map at least a Phone or Email column.')}</p>
           )}
           <div className="flex justify-end">
             <Button size="lg" isLoading={busy} disabled={!mappedFields.includes('phone') && !mappedFields.includes('email')} onClick={runImport}>
-              Import {preview.importableRows} rows
+              {t('Import {n} rows', { n: preview.importableRows })}
             </Button>
           </div>
         </Card>
@@ -191,33 +193,33 @@ export const ImportLeadsPage: React.FC = () => {
         <Card className="space-y-4">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-success" />
-            <h2 className="text-base font-semibold">Import complete</h2>
+            <h2 className="text-base font-semibold">{t('Import complete')}</h2>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
             <div className="p-3 bg-canvas rounded-2xl">
-              <div className="text-xs text-text-muted">Rows</div>
+              <div className="text-xs text-text-muted">{t('Rows')}</div>
               <div className="text-xl font-bold num-mono">{result.totalRows}</div>
             </div>
             <div className="p-3 bg-success-tint rounded-2xl">
-              <div className="text-xs text-success">Imported</div>
+              <div className="text-xs text-success">{t('Imported')}</div>
               <div className="text-xl font-bold num-mono text-success">{result.created}</div>
             </div>
             <div className="p-3 bg-warning-tint rounded-2xl">
-              <div className="text-xs text-warning">Duplicates</div>
+              <div className="text-xs text-warning">{t('Duplicates')}</div>
               <div className="text-xl font-bold num-mono text-warning">{result.duplicates}</div>
             </div>
             <div className="p-3 bg-coral-tint rounded-2xl">
-              <div className="text-xs text-rose-700">Invalid</div>
+              <div className="text-xs text-rose-700">{t('Invalid')}</div>
               <div className="text-xl font-bold num-mono text-rose-700">{result.invalidCount}</div>
             </div>
           </div>
           {result.invalid.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-text-secondary">Show invalid rows</summary>
+              <summary className="cursor-pointer text-text-secondary">{t('Show invalid rows')}</summary>
               <ul className="mt-2 space-y-1 text-xs text-text-secondary max-h-48 overflow-y-auto">
                 {result.invalid.map((r) => (
                   <li key={r.row}>
-                    Row {r.row}: {r.reason}
+                    {t('Row {n}', { n: r.row })}: {r.reason}
                   </li>
                 ))}
               </ul>
@@ -225,10 +227,10 @@ export const ImportLeadsPage: React.FC = () => {
           )}
           <div className="flex flex-wrap gap-2">
             <Link to="/leads?origin=imported">
-              <Button variant="outline">View imported leads</Button>
+              <Button variant="outline">{t('View imported leads')}</Button>
             </Link>
             <Link to="/campaigns/new?origin=imported">
-              <Button>Call them with AI</Button>
+              <Button>{t('Call them with AI')}</Button>
             </Link>
             <Button
               variant="ghost"
@@ -238,7 +240,7 @@ export const ImportLeadsPage: React.FC = () => {
                 setResult(null);
               }}
             >
-              Import another file
+              {t('Import another file')}
             </Button>
           </div>
         </Card>

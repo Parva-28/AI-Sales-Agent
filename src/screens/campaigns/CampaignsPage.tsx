@@ -33,25 +33,25 @@ export const CampaignsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title={t('page.campaigns.title')}
-        subtitle="Schedule multilingual AI calls by the prospect's time zone, with retries, callbacks and voicemail."
+        subtitle={t('Schedule multilingual AI calls by the prospect\'s time zone, with retries, callbacks and voicemail.')}
         actions={
           tenant?.callingEnabled && (
             <Link to="/campaigns/new">
-              <Button leftIcon={<Plus className="w-4 h-4" />}>New campaign</Button>
+              <Button leftIcon={<Plus className="w-4 h-4" />}>{t('New campaign')}</Button>
             </Link>
           )
         }
       />
       {!tenant?.callingEnabled && (
-        <InfoBanner tone="warning" action={<Link to="/plans"><Button size="sm">Enable AI Calling</Button></Link>}>
-          AI Calling isn't part of your subscription yet.
+        <InfoBanner tone="warning" action={<Link to="/plans"><Button size="sm">{t('Enable AI Calling')}</Button></Link>}>
+          {t('AI Calling isn\'t part of your subscription yet.')}
         </InfoBanner>
       )}
       {validationStatus !== 'approved' && (
-        <InfoBanner tone="warning">Campaigns can be prepared now, but they launch only after your offering is approved for AI selling.</InfoBanner>
+        <InfoBanner tone="warning">{t('Campaigns can be prepared now, but they launch only after your offering is approved for AI selling.')}</InfoBanner>
       )}
       {telephony && !telephony.ready && (
-        <InfoBanner tone="warning" action={<Link to="/settings?tab=calling"><Button size="sm" variant="outline">Calling settings</Button></Link>}>
+        <InfoBanner tone="warning" action={<Link to="/settings?tab=calling"><Button size="sm" variant="outline">{t('Calling settings')}</Button></Link>}>
           {telephony.reason}
         </InfoBanner>
       )}
@@ -60,12 +60,12 @@ export const CampaignsPage: React.FC = () => {
         <Card>
           <EmptyState
             icon={<PhoneCall className="w-5 h-5" />}
-            title="No campaigns yet"
-            description="Pick leads (discovered or imported), choose a language and calling window, and let the AI agent qualify them."
+            title={t('No campaigns yet')}
+            description={t('Pick leads (discovered or imported), choose a language and calling window, and let the AI agent qualify them.')}
             action={
               tenant?.callingEnabled && (
                 <Link to="/campaigns/new">
-                  <Button>Create your first campaign</Button>
+                  <Button>{t('Create your first campaign')}</Button>
                 </Link>
               )
             }
@@ -80,7 +80,7 @@ export const CampaignsPage: React.FC = () => {
                   <div className="min-w-0">
                     <h3 className="text-base font-semibold truncate">{c.name}</h3>
                     <p className="text-xs text-text-muted">
-                      {c.mode === 'leads_and_calling' ? 'Leads + Calling' : 'Calling only'} · {c.language} · agent {c.agentName}
+                      {c.mode === 'leads_and_calling' ? t('Leads + Calling') : t('Calling only')} · {c.language} · {t('agent {name}', { name: c.agentName })}
                     </p>
                   </div>
                   <StatusBadge status={c.status} />
@@ -100,12 +100,12 @@ export const CampaignsPage: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between text-xs text-text-muted">
                   <span>
-                    {c.windowStart}–{c.windowEnd} {c.respectLeadTimezone ? 'prospect time' : c.defaultTimezone}
+                    {c.windowStart}–{c.windowEnd} {c.respectLeadTimezone ? t('prospect time') : c.defaultTimezone}
                   </span>
                   {c.recurrence !== 'none' && (
                     <span className="flex items-center gap-1">
-                      <Repeat className="w-3 h-3" /> {c.recurrence}
-                      {c.nextRunAt && ` · next ${fmtDateTime(c.nextRunAt)}`}
+                      <Repeat className="w-3 h-3" /> {t(c.recurrence)}
+                      {c.nextRunAt && ` · ${t('next {time}', { time: fmtDateTime(c.nextRunAt) })}`}
                     </span>
                   )}
                 </div>

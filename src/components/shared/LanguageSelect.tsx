@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import type { Language } from '../../lib/types';
 import { Select } from '../ui/Field';
+import { useI18n } from '../../lib/i18n';
 
 let cache: Language[] | null = null;
 
@@ -28,6 +29,7 @@ export function useLanguageName(): (code: string | null | undefined) => string {
 
 /** What happens on a phone call started in `code` if the prospect changes language. */
 export const SwitchingNote: React.FC<{ code: string }> = ({ code }) => {
+  const { t } = useI18n();
   const langs = useLanguages();
   const lang = langs.find((l) => l.code === code);
   if (!lang) return null;
@@ -35,13 +37,14 @@ export const SwitchingNote: React.FC<{ code: string }> = ({ code }) => {
   return (
     <p className="text-xs text-text-muted mt-1.5">
       {lang.phoneSwitching === 'automatic'
-        ? `On phone calls the agent follows the prospect between ${automatic.join(', ')} — when asked, or when it hears them switch. Other languages only when asked.`
-        : `On phone calls speech is recognised in ${lang.name} only: the prospect can ask for another language, but the agent will not hear a switch on its own and may misunderstand a request made in another language.`}
+        ? t('On phone calls the agent follows the prospect between {languages} — when asked, or when it hears them switch. Other languages only when asked.', { languages: automatic.join(', ') })
+        : t('On phone calls speech is recognised in {language} only: the prospect can ask for another language, but the agent will not hear a switch on its own and may misunderstand a request made in another language.', { language: lang.name })}
     </p>
   );
 };
 
 export const LanguageSelect: React.FC<{ value: string; onChange: (v: string) => void; id?: string }> = ({ value, onChange, id }) => {
+  const { t } = useI18n();
   const langs = useLanguages();
   return (
     <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -49,7 +52,7 @@ export const LanguageSelect: React.FC<{ value: string; onChange: (v: string) => 
       {langs.map((l) => (
         <option key={l.code} value={l.code}>
           {l.name}
-          {l.naturalVoice ? ' · natural voice' : ''}
+          {l.naturalVoice ? t(' · natural voice') : ''}
         </option>
       ))}
     </Select>

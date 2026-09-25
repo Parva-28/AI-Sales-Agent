@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from './api';
+import { relativeTime, uiLocale } from './format';
 
 export interface LiveData<T> {
   data: T | null;
@@ -67,11 +68,11 @@ export function useLiveData<T>(fetcher: () => Promise<T>, intervalMs = 30000): L
   return { data, error, loading: data === null && error === null, refreshing, updatedAt, refresh };
 }
 
-/** "just now" / "2 min ago" for a last-updated line. */
+/** "just now" / "2 min ago" for a last-updated line, in the interface language. */
 export function sinceText(at: Date | null): string {
   if (!at) return '';
   const seconds = Math.round((Date.now() - at.getTime()) / 1000);
-  if (seconds < 45) return 'just now';
-  if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
-  return at.toLocaleTimeString(undefined, { timeStyle: 'short' });
+  if (seconds < 45) return relativeTime(0);
+  if (seconds < 5400) return uiLocale() ? relativeTime(seconds) : `${Math.round(seconds / 60)} min ago`;
+  return at.toLocaleTimeString(uiLocale(), { timeStyle: 'short' });
 }

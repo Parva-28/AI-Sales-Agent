@@ -22,6 +22,7 @@ import { useAuth } from '../../lib/auth';
 import { OPPORTUNITY_LABELS } from '../../lib/persona';
 import type { Call, CrmCard, IntegrationStatus, IntelEvidence, Lead } from '../../lib/types';
 import { fmtDate, fmtDateTime, fmtDuration, hostname, titleCase } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 
 const STATUSES = ['new', 'reviewed', 'in_campaign', 'contacted', 'callback', 'interested', 'not_interested', 'handed_off', 'do_not_call'];
 const PROVENANCE: Record<string, string> = {
@@ -79,6 +80,7 @@ const SignalHeading: React.FC<{ label: string; evidence?: IntelEvidence }> = ({ 
 );
 
 export const LeadDetailPage: React.FC = () => {
+  const { t } = useI18n();
   const { leadId } = useParams<{ leadId: string }>();
   const navigate = useNavigate();
   const { tenant, validationStatus } = useAuth();
@@ -141,7 +143,7 @@ export const LeadDetailPage: React.FC = () => {
         preferredLanguage: form.preferredLanguage ?? ''
       });
       setForm(updated);
-      setNotice('Saved');
+      setNotice(t('Saved'));
       setTimeout(() => setNotice(null), 2000);
       return updated;
     });
@@ -172,7 +174,7 @@ export const LeadDetailPage: React.FC = () => {
   const field = (key: keyof Lead, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <div>
       <Label>
-        {label}
+        {t(label)}
         {provenanceLabel(lead.fieldSources[key as string]) && (
           <span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-canvas text-text-muted">{provenanceLabel(lead.fieldSources[key as string])}</span>
         )}
@@ -186,20 +188,20 @@ export const LeadDetailPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <button onClick={() => navigate(-1)} className="text-sm text-text-secondary hover:text-text-primary inline-flex items-center gap-1">
-        <ArrowLeft className="w-4 h-4" /> Back
+        <ArrowLeft className="w-4 h-4" /> {t('Back')}
       </button>
 
       <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight">{lead.prospectName || lead.companyName || 'Unnamed requester'}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{lead.prospectName || lead.companyName || t('Unnamed requester')}</h1>
             {lead.isHot && (
               <Badge variant="danger" icon={<Flame className="w-3 h-3" />}>
-                Hot
+                {t('Hot')}
               </Badge>
             )}
             <StatusBadge status={lead.status} />
-            {lead.opportunityType && <Badge variant="evidence">{OPPORTUNITY_LABELS[lead.opportunityType]}</Badge>}
+            {lead.opportunityType && <Badge variant="evidence">{t(OPPORTUNITY_LABELS[lead.opportunityType])}</Badge>}
           </div>
           <p className="text-sm text-text-secondary mt-1">{[lead.title, lead.companyName, lead.location].filter(Boolean).join(' · ') || lead.sourcePlatform}</p>
         </div>
@@ -208,7 +210,7 @@ export const LeadDetailPage: React.FC = () => {
             value={lead.status}
             onChange={(e) => act('status', () => api.patch<Lead>(`/leads/${leadId}`, { status: e.target.value }))}
             className="w-44"
-            aria-label="Lead status"
+            aria-label={t('Lead status')}
           >
             {STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -218,7 +220,7 @@ export const LeadDetailPage: React.FC = () => {
           </Select>
           <Link to={`/test-call?leadId=${lead.id}`}>
             <Button variant="outline" leftIcon={<Headphones className="w-4 h-4" />}>
-              Test call in browser
+              {t('Test call in browser')}
             </Button>
           </Link>
           {crms.map((crm) => (
@@ -229,26 +231,26 @@ export const LeadDetailPage: React.FC = () => {
               isLoading={busy === `crm-${crm.id}`}
               onClick={() => act(`crm-${crm.id}`, async () => {
                 await api.post(`/integrations/crm/${crm.id}/push/${leadId}`);
-                setNotice(`Sent to ${crm.name} with a note: the latest AI call summary, or the original post if there is no call yet.`);
+                setNotice(t('Sent to {crm} with a note: the latest AI call summary, or the original post if there is no call yet.', { crm: crm.name }));
                 setTimeout(() => setNotice(null), 4000);
               })}
             >
-              Send to {crm.name}
+              {t('Send to {crm}', { crm: crm.name })}
             </Button>
           ))}
           {tenant?.callingEnabled && (
             <>
               <Button variant="outline" leftIcon={<PhoneCall className="w-4 h-4" />} onClick={() => setCampaignOpen(true)}>
-                Add to campaign
+                {t('Add to campaign')}
               </Button>
               <Button
                 variant="secondary"
                 leftIcon={<PhoneOutgoing className="w-4 h-4" />}
                 disabled={!lead.phone || !canCall}
-                title={!lead.phone ? 'Add a phone number first' : !canCall ? 'AI calling needs an approved offering' : ''}
+                title={!lead.phone ? t('Add a phone number first') : !canCall ? t('AI calling needs an approved offering') : ''}
                 onClick={() => setDialOpen(true)}
               >
-                Call now with AI
+                {t('Call now with AI')}
               </Button>
             </>
           )}
@@ -257,27 +259,27 @@ export const LeadDetailPage: React.FC = () => {
       <ErrorBanner message={error} />
       {lead.status === 'interested' && (
         <InfoBanner tone="success" icon={<Flame className="w-4 h-4" />}>
-          This prospect responded positively — the AI has stopped contacting them. Your team owns the follow-up from here.
+          {t('This prospect responded positively — the AI has stopped contacting them. Your team owns the follow-up from here.')}
         </InfoBanner>
       )}
       {/* Public posts often carry no contact details at all. Rather than looking broken, the
           page says so and points at the one route that always works: the post itself. */}
       {!lead.email && !lead.phone && (
         <InfoBanner tone="warning">
-          No public email or phone was found for this prospect, so the AI cannot call them.
+          {t('No public email or phone was found for this prospect, so the AI cannot call them.')}
           {lead.companyWebsite || lead.companyName
-            ? ' Try Enrich below to read their company website, or reach them '
-            : ' Reach them '}
+            ? t(' Try Enrich below to read their company website, or reach them ')
+            : t(' Reach them ')}
           {lead.sourceUrl ? (
             <>
               on{' '}
               <a href={lead.sourceUrl} target="_blank" rel="noreferrer" className="underline font-semibold">
-                {lead.sourcePlatform || 'the original post'}
+                {lead.sourcePlatform || t('the original post')}
               </a>
-              , where they published the requirement.
+              {t(', where they published the requirement.')}
             </>
           ) : (
-            'through the platform where they published the requirement.'
+            t('through the platform where they published the requirement.')
           )}
         </InfoBanner>
       )}
@@ -287,25 +289,25 @@ export const LeadDetailPage: React.FC = () => {
           <Card className="space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Requirement</div>
-                <h2 className="text-base font-semibold mt-1">{lead.requirementTitle || 'Requirement'}</h2>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">{t('Requirement')}</div>
+                <h2 className="text-base font-semibold mt-1">{lead.requirementTitle || t('Requirement')}</h2>
               </div>
               {lead.sourceUrl && (
                 <a href={lead.sourceUrl} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline" rightIcon={<ExternalLink className="w-3.5 h-3.5" />}>
-                    Original post
+                    {t('Original post')}
                   </Button>
                 </a>
               )}
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
               <span>
-                Source: <strong>{lead.sourcePlatform}</strong>
+                {t('Source:')} <strong>{lead.sourcePlatform}</strong>
               </span>
               {lead.sourceUrl && <span>{hostname(lead.sourceUrl)}</span>}
-              <span>Posted: {fmtDate(lead.sourcePostedAt)}</span>
-              <span>Found: {fmtDate(lead.createdAt)}</span>
-              <span>Data confidence: {lead.dataConfidence}</span>
+              <span>{t('Posted:')} {fmtDate(lead.sourcePostedAt)}</span>
+              <span>{t('Found:')} {fmtDate(lead.createdAt)}</span>
+              <span>{t('Data confidence:')} {lead.dataConfidence}</span>
             </div>
             {lead.evidenceSnippets.length > 0 && (
               <div className="space-y-1.5">
@@ -316,24 +318,24 @@ export const LeadDetailPage: React.FC = () => {
                 ))}
               </div>
             )}
-            <p className="text-sm text-text-secondary whitespace-pre-line max-h-64 overflow-y-auto">{lead.requirementText || 'No requirement text.'}</p>
+            <p className="text-sm text-text-secondary whitespace-pre-line max-h-64 overflow-y-auto">{lead.requirementText || t('No requirement text.')}</p>
           </Card>
 
           {lead.origin !== 'imported' && (
             <Card>
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-semibold">Why this lead — opportunity fit</h2>
+                <h2 className="text-sm font-semibold">{t('Why this lead — opportunity fit')}</h2>
                 <Button size="sm" variant="ghost" leftIcon={<RefreshCw className="w-3.5 h-3.5" />} isLoading={busy === 'rescore'} onClick={() => act('rescore', () => api.post<Lead>(`/leads/${leadId}/rescore`))}>
-                  Re-score
+                  {t('Re-score')}
                 </Button>
               </div>
               <div className="flex flex-col sm:flex-row gap-6 items-center">
                 <ScoreRing score={lead.fit.total} size="lg" label={lead.fit.label} />
                 <div className="flex-1 w-full space-y-3">
-                  <FitBar label="Buying intent" weight={35} value={lead.fit.intent} />
-                  <FitBar label="Fits who you serve" weight={30} value={lead.fit.icp} />
-                  <FitBar label="Urgency" weight={20} value={lead.fit.urgency} />
-                  <FitBar label="Freshness" weight={15} value={lead.fit.freshness} />
+                  <FitBar label={t('Buying intent')} weight={35} value={lead.fit.intent} />
+                  <FitBar label={t('Fits who you serve')} weight={30} value={lead.fit.icp} />
+                  <FitBar label={t('Urgency')} weight={20} value={lead.fit.urgency} />
+                  <FitBar label={t('Freshness')} weight={15} value={lead.fit.freshness} />
                 </div>
               </div>
               {lead.fit.reasoning && <p className="text-sm text-text-secondary mt-4">{lead.fit.reasoning}</p>}
@@ -343,10 +345,10 @@ export const LeadDetailPage: React.FC = () => {
           <Card>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold flex items-center gap-1.5">
-                <Lightbulb className="w-4 h-4 text-priority-text" /> Recommended approach
+                <Lightbulb className="w-4 h-4 text-priority-text" /> {t('Recommended approach')}
               </h2>
               <Button size="sm" variant="outline" isLoading={busy === 'approach'} onClick={() => act('approach', () => api.post<Lead>(`/leads/${leadId}/approach`))}>
-                {lead.recommendedApproach ? 'Regenerate' : 'Generate with AI'}
+                {lead.recommendedApproach ? t('Regenerate') : t('Generate with AI')}
               </Button>
             </div>
             {lead.recommendedApproach ? (
@@ -354,11 +356,11 @@ export const LeadDetailPage: React.FC = () => {
                 <p className="p-3 bg-canvas rounded-xl">{lead.recommendedApproach.openingMessage}</p>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <div className="text-xs font-semibold text-text-muted mb-1">Questions to ask</div>
+                    <div className="text-xs font-semibold text-text-muted mb-1">{t('Questions to ask')}</div>
                     <ul className="list-disc pl-5 space-y-1">{lead.recommendedApproach.suggestedQuestions.map((q) => <li key={q}>{q}</li>)}</ul>
                   </div>
                   <div>
-                    <div className="text-xs font-semibold text-text-muted mb-1">Likely objections</div>
+                    <div className="text-xs font-semibold text-text-muted mb-1">{t('Likely objections')}</div>
                     <ul className="list-disc pl-5 space-y-1">{lead.recommendedApproach.likelyObjections.map((q) => <li key={q}>{q}</li>)}</ul>
                   </div>
                 </div>
@@ -366,25 +368,25 @@ export const LeadDetailPage: React.FC = () => {
                   <p>
                     {lead.recommendedApproach.nextAction && (
                       <>
-                        <strong>Next action:</strong> {lead.recommendedApproach.nextAction}
+                        <strong>{t('Next action:')}</strong> {lead.recommendedApproach.nextAction}
                       </>
                     )}
                     {lead.recommendedApproach.bestContactTime && (
                       <span className="text-text-muted">
-                        {lead.recommendedApproach.nextAction ? ' · ' : ''}best time: {lead.recommendedApproach.bestContactTime}
+                        {lead.recommendedApproach.nextAction ? ' · ' : ''}{t('best time:')} {lead.recommendedApproach.bestContactTime}
                       </span>
                     )}
                   </p>
                 )}
               </div>
             ) : (
-              <p className="text-sm text-text-muted">Get an AI-written opening, questions and objection handling tailored to this requirement.</p>
+              <p className="text-sm text-text-muted">{t('Get an AI-written opening, questions and objection handling tailored to this requirement.')}</p>
             )}
           </Card>
 
           <Card>
             <h2 className="text-sm font-semibold flex items-center gap-1.5 mb-3">
-              <TrendingUp className="w-4 h-4 text-priority-text" /> Market intelligence
+              <TrendingUp className="w-4 h-4 text-priority-text" /> {t('Market intelligence')}
             </h2>
             {lead.marketIntelligence ? (
               <div className="space-y-3 text-sm">
@@ -393,7 +395,7 @@ export const LeadDetailPage: React.FC = () => {
                 )}
                 {lead.marketIntelligence.techStack.length > 0 && (
                   <div>
-                    <SignalHeading label="Technology stack" evidence={lead.marketIntelligence.evidence?.techStack} />
+                    <SignalHeading label={t('Technology stack')} evidence={lead.marketIntelligence.evidence?.techStack} />
                     <div className="flex flex-wrap gap-1.5">
                       {lead.marketIntelligence.techStack.map((tech) => <Badge key={tech}>{tech}</Badge>)}
                     </div>
@@ -401,32 +403,30 @@ export const LeadDetailPage: React.FC = () => {
                 )}
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <SignalHeading label="Hiring signal" evidence={lead.marketIntelligence.evidence?.hiringSignal} />
-                    <p>{lead.marketIntelligence.hiringSignal || 'No signals detected'}</p>
+                    <SignalHeading label={t('Hiring signal')} evidence={lead.marketIntelligence.evidence?.hiringSignal} />
+                    <p>{lead.marketIntelligence.hiringSignal || t('No signals detected')}</p>
                   </div>
                   <div>
-                    <SignalHeading label="Funding signal" evidence={lead.marketIntelligence.evidence?.fundingSignal} />
-                    <p>{lead.marketIntelligence.fundingSignal || 'No signals detected'}</p>
+                    <SignalHeading label={t('Funding signal')} evidence={lead.marketIntelligence.evidence?.fundingSignal} />
+                    <p>{lead.marketIntelligence.fundingSignal || t('No signals detected')}</p>
                   </div>
                 </div>
                 {lead.marketIntelligence.competitorInsight.length > 0 && (
                   <div>
-                    <SignalHeading label="Competitor insight" evidence={lead.marketIntelligence.evidence?.competitorInsight} />
+                    <SignalHeading label={t('Competitor insight')} evidence={lead.marketIntelligence.evidence?.competitorInsight} />
                     <ul className="list-disc pl-5 space-y-1">
                       {lead.marketIntelligence.competitorInsight.map((c) => <li key={c}>{c}</li>)}
                     </ul>
                   </div>
                 )}
                 <p className="text-xs text-text-muted">
-                  <strong>Observed</strong> signals were read from the linked page just now.{' '}
-                  <strong>Inferred</strong> ones are the AI's reading of this requirement — treat those as a lead to
-                  check, not a fact.
+                  <strong>{t('Observed')}</strong> {t('signals were read from the linked page just now.')}{' '}
+                  <strong>{t('Inferred')}</strong> {t('ones are the AI\'s reading of this requirement — treat those as a lead to check, not a fact.')}
                 </p>
               </div>
             ) : (
               <p className="text-sm text-text-muted">
-                Generate the recommended approach above. The same pass reads the prospect's own website and public job
-                boards for their technology stack and hiring activity, and infers the rest.
+                {t('Generate the recommended approach above. The same pass reads the prospect\'s own website and public job boards for their technology stack and hiring activity, and infers the rest.')}
               </p>
             )}
           </Card>
@@ -439,10 +439,10 @@ export const LeadDetailPage: React.FC = () => {
 
           <Card padding="none">
             <div className="px-5 py-4 border-b border-border-hairline">
-              <h2 className="text-sm font-semibold">Call history</h2>
+              <h2 className="text-sm font-semibold">{t('Call history')}</h2>
             </div>
             {!lead.calls?.length ? (
-              <p className="p-6 text-sm text-text-muted text-center">No calls yet.</p>
+              <p className="p-6 text-sm text-text-muted text-center">{t('No calls yet.')}</p>
             ) : (
               <ul className="divide-y divide-border-hairline">
                 {lead.calls.map((c) => (
@@ -452,7 +452,7 @@ export const LeadDetailPage: React.FC = () => {
                         <span className="flex items-center gap-2">
                           <StatusBadge status={c.status} />
                           {c.interestLevel && <StatusBadge status={c.interestLevel} />}
-                          <span className="text-xs text-text-muted">{c.channel === 'web' ? 'Browser test' : c.direction}</span>
+                          <span className="text-xs text-text-muted">{c.channel === 'web' ? t('Browser test') : c.direction}</span>
                         </span>
                         <span className="block text-xs text-text-secondary mt-1 truncate">{c.summary || c.error || '—'}</span>
                       </span>
@@ -471,11 +471,11 @@ export const LeadDetailPage: React.FC = () => {
         <div className="space-y-6">
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Contact & company</h2>
+              <h2 className="text-sm font-semibold">{t('Contact & company')}</h2>
               <div className="flex gap-1">
                 {(lead.companyWebsite || lead.companyName) && (
                   <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />} isLoading={busy === 'enrich'} onClick={() => act('enrich', async () => { const result = await api.post<QueueResult>('/enrichment', { leadIds: [leadId], retry: true }); setNotice(queueMessage(result)); setEnrichmentRefresh((v) => v + 1); })}>
-                    Enrich
+                    {t('Enrich')}
                   </Button>
                 )}
               </div>
@@ -484,14 +484,13 @@ export const LeadDetailPage: React.FC = () => {
               // Brief, note 4: without public contact details the prospect is reached where
               // they posted. Say so, rather than leave empty boxes that look like missing data.
               <div className="p-3 bg-accent-tint/60 border border-border-hairline text-sm space-y-2">
-                <div className="font-semibold">No public phone or email</div>
+                <div className="font-semibold">{t('No public phone or email')}</div>
                 <p className="text-xs text-text-secondary">
-                  This prospect published the requirement without contact details, so none are shown or invented.
-                  Reach them where they posted it. If you find a contact, add it below.
+                  {t('This prospect published the requirement without contact details, so none are shown or invented. Reach them where they posted it. If you find a contact, add it below.')}
                 </p>
                 <a href={lead.sourceUrl} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline" rightIcon={<ExternalLink className="w-3.5 h-3.5" />}>
-                    Contact on {(lead.sourcePlatform || 'the original post').split(' (')[0]}
+                    {t('Contact on {platform}', { platform: lead.sourcePlatform ? lead.sourcePlatform.split(' (')[0] : t('the original post') })}
                   </Button>
                 </a>
               </div>
@@ -506,55 +505,55 @@ export const LeadDetailPage: React.FC = () => {
               {field('location', 'Location')}
               {field('country', 'Country')}
             </div>
-            {field('timezone', 'Time zone', { placeholder: 'e.g. Asia/Kolkata' })}
+            {field('timezone', 'Time zone', { placeholder: t('e.g. Asia/Kolkata') })}
             <div>
-              <Label>Call language</Label>
+              <Label>{t('Call language')}</Label>
               <LanguageSelect value={form.preferredLanguage || 'en'} onChange={(v) => setForm({ ...form, preferredLanguage: v })} />
             </div>
             <div>
-              <Label>Notes</Label>
+              <Label>{t('Notes')}</Label>
               <Textarea rows={3} value={form.notes || ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </div>
             <div className="flex items-center justify-between pt-1">
               <button
                 className="text-xs text-rose-600 hover:underline inline-flex items-center gap-1"
-                onClick={() => confirm('Delete this lead?') && act('delete', async () => {
+                onClick={() => confirm(t('Delete this lead?')) && act('delete', async () => {
                   await api.del(`/leads/${leadId}`);
                   navigate('/leads');
                 })}
               >
-                <Trash2 className="w-3.5 h-3.5" /> Delete lead
+                <Trash2 className="w-3.5 h-3.5" /> {t('Delete lead')}
               </button>
               <span className="flex items-center gap-2">
                 {notice && <span className="text-xs text-success">{notice}</span>}
                 <Button size="sm" isLoading={busy === 'save'} onClick={save}>
-                  Save
+                  {t('Save')}
                 </Button>
               </span>
             </div>
-            <p className="text-[11px] text-text-muted">Labels show where each value came from. Contact details are only kept when publicly available or provided by you.</p>
+            <p className="text-[11px] text-text-muted">{t('Labels show where each value came from. Contact details are only kept when publicly available or provided by you.')}</p>
           </Card>
         </div>
       </div>
 
       <EnrichmentPanel leadId={leadId} refreshKey={enrichmentRefresh} onUpdated={refreshEnrichment} />
       <AddToCampaignModal open={campaignOpen} onClose={() => setCampaignOpen(false)} leadIds={[lead.id]} onDone={load} />
-      <Modal isOpen={dialOpen} onClose={() => setDialOpen(false)} title="Call now with the AI agent" subtitle={`${lead.phone}`} maxWidth="max-w-md">
+      <Modal isOpen={dialOpen} onClose={() => setDialOpen(false)} title={t('Call now with the AI agent')} subtitle={`${lead.phone}`} maxWidth="max-w-md">
         <div className="space-y-4">
           <div>
-            <Label>Starting language</Label>
+            <Label>{t('Starting language')}</Label>
             <LanguageSelect value={dialLang} onChange={setDialLang} />
             <SwitchingNote code={dialLang} />
           </div>
           <p className="text-xs text-text-secondary">
-            The AI will introduce itself as an assistant for your company, disclose recording, and hand the prospect to your team if they're interested.
+            {t('The AI will introduce itself as an assistant for your company, disclose recording, and hand the prospect to your team if they\'re interested.')}
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDialOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button isLoading={busy === 'dial'} onClick={dial} leftIcon={<PhoneOutgoing className="w-4 h-4" />}>
-              Place call
+              {t('Place call')}
             </Button>
           </div>
         </div>

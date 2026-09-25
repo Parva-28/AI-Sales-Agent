@@ -7,8 +7,10 @@ import { EmptyState, ErrorBanner, FullPageSpinner, PageHeader, StatusBadge } fro
 import { api, errorText } from '../lib/api';
 import type { Call, Lead, Paginated } from '../lib/types';
 import { fmtDateTime, timeAgo } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 
 export const ProspectsPage: React.FC = () => {
+  const { t } = useI18n();
   const [interested, setInterested] = useState<Lead[] | null>(null);
   const [callbacks, setCallbacks] = useState<Lead[]>([]);
   const [latestCall, setLatestCall] = useState<Record<string, Call>>({});
@@ -55,6 +57,7 @@ export const ProspectsPage: React.FC = () => {
   if (!interested) return <FullPageSpinner />;
 
   const ProspectCard: React.FC<{ lead: Lead }> = ({ lead }) => {
+    const { t } = useI18n();
     const call = latestCall[lead.id];
     return (
       <Card className="space-y-3">
@@ -62,7 +65,7 @@ export const ProspectsPage: React.FC = () => {
           <div className="min-w-0">
             <Link to={`/leads/${lead.id}`} className="text-base font-semibold hover:underline flex items-center gap-1.5">
               {lead.isHot && <Flame className="w-4 h-4 text-danger" />}
-              {lead.prospectName || lead.companyName || 'Prospect'}
+              {lead.prospectName || lead.companyName || t('Prospect')}
             </Link>
             <p className="text-xs text-text-muted truncate">{[lead.title, lead.companyName, lead.location].filter(Boolean).join(' · ')}</p>
           </div>
@@ -73,14 +76,14 @@ export const ProspectsPage: React.FC = () => {
         </div>
         {call?.nextBestAction && (
           <div className="p-3 bg-accent-tint/60 rounded-xl text-sm">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-accent block">Next-best action</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-accent block">{t('Next-best action')}</span>
             {call.nextBestAction}
           </div>
         )}
         {call?.summary && <p className="text-sm text-text-secondary line-clamp-3">{call.summary}</p>}
         {call?.callbackRequestedAt && lead.status === 'callback' && (
           <p className="text-sm text-warning flex items-center gap-1.5">
-            <CalendarClock className="w-4 h-4" /> AI will call back {fmtDateTime(call.callbackRequestedAt)}
+            <CalendarClock className="w-4 h-4" /> {t('AI will call back {time}', { time: fmtDateTime(call.callbackRequestedAt) })}
           </p>
         )}
         <div className="flex flex-wrap gap-2 text-sm">
@@ -97,19 +100,19 @@ export const ProspectsPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-xs text-text-muted">
-            <StatusBadge status={lead.status} /> · updated {timeAgo(lead.updatedAt)}
+            <StatusBadge status={lead.status} /> · {t('updated {when}', { when: timeAgo(lead.updatedAt) })}
           </span>
           <div className="flex flex-wrap gap-2">
             {call && (
               <Link to={`/calls/${call.id}`}>
                 <Button size="sm" variant="outline">
-                  Call details
+                  {t('Call details')}
                 </Button>
               </Link>
             )}
             {lead.status === 'interested' && (
               <Button size="sm" onClick={() => markHandled(lead)} leftIcon={<Check className="w-3.5 h-3.5" />}>
-                Mark followed up
+                {t('Mark followed up')}
               </Button>
             )}
           </div>
@@ -121,12 +124,12 @@ export const ProspectsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Interested prospects"
-        subtitle="Prospects who responded positively on an AI call. The AI has stopped contacting them — follow up personally."
+        title={t('Interested prospects')}
+        subtitle={t('Prospects who responded positively on an AI call. The AI has stopped contacting them — follow up personally.')}
       />
       {interested.length === 0 ? (
         <Card>
-          <EmptyState icon={<Flame className="w-5 h-5" />} title="No interested prospects yet" description="When a prospect asks for a meeting, proposal or pricing on an AI call, they show up here instantly." />
+          <EmptyState icon={<Flame className="w-5 h-5" />} title={t('No interested prospects yet')} description={t('When a prospect asks for a meeting, proposal or pricing on an AI call, they show up here instantly.')} />
         </Card>
       ) : (
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -137,7 +140,7 @@ export const ProspectsPage: React.FC = () => {
       )}
       {callbacks.length > 0 && (
         <>
-          <h2 className="text-base font-semibold pt-2">Callbacks scheduled by the AI</h2>
+          <h2 className="text-base font-semibold pt-2">{t('Callbacks scheduled by the AI')}</h2>
           <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
             {callbacks.map((l) => (
               <ProspectCard key={l.id} lead={l} />

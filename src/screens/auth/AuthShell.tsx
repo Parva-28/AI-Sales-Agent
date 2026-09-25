@@ -7,11 +7,14 @@ import { UI_LANGUAGES, useI18n } from '../../lib/i18n';
 
 export const PITCH = 'AI that finds real work for companies and people, calls to qualify it, and books the meeting.';
 
-export const KhojMark: React.FC<{ className?: string }> = ({ className }) => (
+export const KhojMark: React.FC<{ className?: string }> = ({ className }) => {
+  const { t } = useI18n();
+  return (
   <span className={`font-display font-bold tracking-tight ${className ?? ''}`}>
-    KHOJ.AI <span className="script-indic">खोज.AI</span>
+    {t('KHOJ.AI')} <span className="script-indic">{t('खोज.AI')}</span>
   </span>
 );
+};
 
 // Sign-in sits outside the app shell, so without this there was no way to choose a
 // language before logging in.
@@ -47,7 +50,7 @@ export const AuthShell: React.FC<{ title: string; subtitle: string; children: Re
       <div className="hidden lg:flex flex-col justify-between p-12 bg-darknav text-white">
         <KhojMark className="text-2xl text-priority" />
         <div className="space-y-6 max-w-md">
-          <AgentAvatar className="w-28 h-28" onDark label="Rizzon, the KHOJ.AI agent" />
+          <AgentAvatar className="w-28 h-28" onDark label={t('Rizzon, the KHOJ.AI agent')} />
           <h2 className="text-3xl font-bold leading-tight">{t(PITCH)}</h2>
           <ul className="space-y-4 text-surface-dim text-sm">
             <li className="flex gap-3">

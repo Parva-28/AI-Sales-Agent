@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { CalendarCheck, CalendarClock, ExternalLink, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../lib/api';
 import type { PublicBooking } from '../../lib/types';
+import { useI18n } from '../../lib/i18n';
 
 /**
  * The page a prospect opens from the booking text. Public: no session, and the
@@ -71,6 +72,7 @@ const Shell: React.FC<{ company?: string; children: React.ReactNode }> = ({ comp
 );
 
 export const BookingPage: React.FC = () => {
+  const { t } = useI18n();
   const { token = '' } = useParams<{ token: string }>();
   const [info, setInfo] = useState<PublicBooking | null>(null);
   const [missing, setMissing] = useState(false);
@@ -175,16 +177,16 @@ export const BookingPage: React.FC = () => {
   if (missing) {
     return (
       <Shell>
-        <h1 className="text-xl font-semibold">This link is not valid</h1>
-        <p className="text-sm text-text-secondary">Please check the link in your text message, or reply to it and we will help.</p>
+        <h1 className="text-xl font-semibold">{t('This link is not valid')}</h1>
+        <p className="text-sm text-text-secondary">{t('Please check the link in your text message, or reply to it and we will help.')}</p>
       </Shell>
     );
   }
   if (loadError) {
     return (
       <Shell>
-        <h1 className="text-xl font-semibold">We could not load this page</h1>
-        <p className="text-sm text-text-secondary">Please check your connection and try again in a moment.</p>
+        <h1 className="text-xl font-semibold">{t('We could not load this page')}</h1>
+        <p className="text-sm text-text-secondary">{t('Please check your connection and try again in a moment.')}</p>
       </Shell>
     );
   }
@@ -198,17 +200,17 @@ export const BookingPage: React.FC = () => {
     );
   }
 
-  const hello = info.firstName ? `Hi ${info.firstName},` : 'Hi,';
+  const hello = info.firstName ? t('Hi {name},', { name: info.firstName }) : t('Hi,');
 
   if (info.status === 'booked') {
     return (
       <Shell company={info.companyName}>
         <div className="bg-surface border-[1.5px] border-ink rounded-2xl p-6 space-y-3 text-center">
           <CalendarCheck className="w-10 h-10 text-success mx-auto" />
-          <h1 className="text-xl font-semibold">You’re booked</h1>
+          <h1 className="text-xl font-semibold">{t('You’re booked')}</h1>
           {info.meetingStartAt && <p className="text-base font-semibold">{when(info.meetingStartAt)}</p>}
           <p className="text-sm text-text-secondary">
-            Calendly has emailed you the details. To change the time, use the link in that email.
+            {t('Calendly has emailed you the details. To change the time, use the link in that email.')}
           </p>
         </div>
       </Shell>
@@ -218,9 +220,9 @@ export const BookingPage: React.FC = () => {
   if (info.status !== 'open' || !info.calendlyUrl) {
     return (
       <Shell company={info.companyName}>
-        <h1 className="text-xl font-semibold">{info.status === 'expired' ? 'This booking link has expired' : 'Booking is unavailable right now'}</h1>
+        <h1 className="text-xl font-semibold">{info.status === 'expired' ? t('This booking link has expired') : t('Booking is unavailable right now')}</h1>
         <p className="text-sm text-text-secondary">
-          Reply to the text message you received and {info.companyName} will arrange a time with you.
+          {t('Reply to the text message you received and {company} will arrange a time with you.', { company: info.companyName })}
         </p>
       </Shell>
     );
@@ -229,8 +231,8 @@ export const BookingPage: React.FC = () => {
   return (
     <Shell company={info.companyName}>
       <div className="space-y-1">
-        <h1 className="text-xl sm:text-2xl font-semibold">{hello} choose a time that suits you</h1>
-        <p className="text-sm text-text-secondary">Pick any open slot to talk with the {info.companyName} team.</p>
+        <h1 className="text-xl sm:text-2xl font-semibold">{t('{hello} choose a time that suits you', { hello })}</h1>
+        <p className="text-sm text-text-secondary">{t('Pick any open slot to talk with the {company} team.', { company: info.companyName })}</p>
       </div>
 
       {confirm !== 'idle' && (
@@ -242,8 +244,8 @@ export const BookingPage: React.FC = () => {
           )}
           <span>
             {confirm === 'failed'
-              ? 'Calendly has your booking and will email you a confirmation. We could not confirm it on our side yet — our team will see it shortly.'
-              : 'Thanks — confirming your booking with Calendly…'}
+              ? t('Calendly has your booking and will email you a confirmation. We could not confirm it on our side yet — our team will see it shortly.')
+              : t('Thanks — confirming your booking with Calendly…')}
           </span>
         </div>
       )}
@@ -267,7 +269,7 @@ export const BookingPage: React.FC = () => {
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
       >
-        {widgetFailed ? 'Open the booking calendar' : 'Trouble seeing the calendar? Open it in Calendly'}
+        {widgetFailed ? t('Open the booking calendar') : t('Trouble seeing the calendar? Open it in Calendly')}
         <ExternalLink className="w-3.5 h-3.5" />
       </a>
     </Shell>

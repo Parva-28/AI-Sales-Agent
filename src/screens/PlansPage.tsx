@@ -30,7 +30,7 @@ const Usage: React.FC<{ label: string; used: number; total: number; tone?: 'acce
 };
 
 export const PlansPage: React.FC = () => {
-  const { t: text } = useI18n();
+  const { t } = useI18n();
   const { setTenant } = useAuth();
   const [params, setParams] = useSearchParams();
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -48,9 +48,9 @@ export const PlansPage: React.FC = () => {
   useEffect(() => {
     const sessionId = params.get('session_id');
     const confirm = sessionId
-      ? api.post<Tenant>(`/billing/confirm?session_id=${encodeURIComponent(sessionId)}`).then((t) => {
-          setTenant(t);
-          setNotice('Payment received — your plan is active.');
+      ? api.post<Tenant>(`/billing/confirm?session_id=${encodeURIComponent(sessionId)}`).then((ten) => {
+          setTenant(ten);
+          setNotice(t('Payment received — your plan is active.'));
           setParams({});
         })
       : Promise.resolve();
@@ -65,7 +65,7 @@ export const PlansPage: React.FC = () => {
       const res = await api.post<PlanChangeResult>('/billing/change-plan', { plan: plan.id });
       if (res.tenant) {
         setTenant(res.tenant);
-        setNotice(`You're on ${plan.name}. It is billed by invoice; no card was charged.`);
+        setNotice(t('You\'re on {plan}. It is billed by invoice; no card was charged.', { plan: plan.name }));
         await load();
         return;
       }
@@ -80,12 +80,12 @@ export const PlansPage: React.FC = () => {
 
   const setProducts = async (patch: Partial<{ leadGenEnabled: boolean; callingEnabled: boolean; continuousDiscovery: boolean }>) => {
     if (!sub) return;
-    const t = sub.tenant;
+    const ten = sub.tenant;
     try {
       const updated = await api.put<Tenant>('/business/products', {
-        leadGenEnabled: t.leadGenEnabled,
-        callingEnabled: t.callingEnabled,
-        continuousDiscovery: t.continuousDiscovery,
+        leadGenEnabled: ten.leadGenEnabled,
+        callingEnabled: ten.callingEnabled,
+        continuousDiscovery: ten.continuousDiscovery,
         ...patch
       });
       setTenant(updated);
@@ -96,74 +96,74 @@ export const PlansPage: React.FC = () => {
   };
 
   if (!sub) return error ? <ErrorBanner message={error} /> : <FullPageSpinner />;
-  const t = sub.tenant;
+  const ten = sub.tenant;
 
   return (
     <div className="space-y-6">
-      <PageHeader title={text('page.plans.title')} subtitle={text('page.plans.subtitle')} />
+      <PageHeader title={t('page.plans.title')} subtitle={t('page.plans.subtitle')} />
       <ErrorBanner message={error} />
       {notice && <InfoBanner tone="success">{notice}</InfoBanner>}
-      {sub.trialExpired && <InfoBanner tone="warning">Your free trial has ended. Choose a plan to keep discovering and calling.</InfoBanner>}
+      {sub.trialExpired && <InfoBanner tone="warning">{t('Your free trial has ended. Choose a plan to keep discovering and calling.')}</InfoBanner>}
       {sub.paymentProvider === 'invoice' && (
-        <InfoBanner>Card payments are not connected. A plan you choose applies straight away and is billed by invoice; no card is charged here.</InfoBanner>
+        <InfoBanner>{t('Card payments are not connected. A plan you choose applies straight away and is billed by invoice; no card is charged here.')}</InfoBanner>
       )}
       {!sub.paymentProvider && (
-        <InfoBanner>Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan and usage limits have not changed.</InfoBanner>
+        <InfoBanner>{t('Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan and usage limits have not changed.')}</InfoBanner>
       )}
 
       <div className="grid lg:grid-cols-3 gap-6">
         <Card className="space-y-4">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Current plan</div>
-            <div className="text-xl font-bold mt-1">{sub.plan.name}</div>
-            {t.plan === 'trial' && <div className="text-sm text-text-secondary">{daysLeft(t.trialEndsAt)} days left</div>}
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">{t('Current plan')}</div>
+            <div className="text-xl font-bold mt-1">{t(sub.plan.name)}</div>
+            {ten.plan === 'trial' && <div className="text-sm text-text-secondary">{t('{n} days left', { n: daysLeft(ten.trialEndsAt) })}</div>}
           </div>
-          <Usage label="Leads this month" used={sub.usage.leads} total={t.leadQuota} />
-          <Usage label="Voice minutes this month" used={sub.usage.voiceMinutes} total={t.voiceMinutesQuota} tone="schedule" />
+          <Usage label={t('Leads this month')} used={sub.usage.leads} total={ten.leadQuota} />
+          <Usage label={t('Voice minutes this month')} used={sub.usage.voiceMinutes} total={ten.voiceMinutesQuota} tone="schedule" />
           <p className="text-xs text-text-muted">
-            {sub.usage.aiRequests} AI requests · {sub.usage.discoveryRuns} discovery runs · {sub.usage.apiRequests} API calls this month
+            {t('{ai} AI requests · {runs} discovery runs · {api} API calls this month', { ai: sub.usage.aiRequests, runs: sub.usage.discoveryRuns, api: sub.usage.apiRequests })}
           </p>
         </Card>
         <Card className="lg:col-span-2 space-y-4">
-          <h2 className="text-sm font-semibold">Products</h2>
-          <Toggle checked={t.leadGenEnabled} onChange={(v) => setProducts({ leadGenEnabled: v })} label="Lead Generation" description="Discover, enrich and qualify public requirements with source links." />
-          <Toggle checked={t.callingEnabled} onChange={(v) => setProducts({ callingEnabled: v })} label="AI Calling" description="Multilingual AI voice agent for outbound and inbound qualification calls." />
+          <h2 className="text-sm font-semibold">{t('Products')}</h2>
+          <Toggle checked={ten.leadGenEnabled} onChange={(v) => setProducts({ leadGenEnabled: v })} label={t('Lead Generation')} description={t('Discover, enrich and qualify public requirements with source links.')} />
+          <Toggle checked={ten.callingEnabled} onChange={(v) => setProducts({ callingEnabled: v })} label={t('AI Calling')} description={t('Multilingual AI voice agent for outbound and inbound qualification calls.')} />
           <Toggle
-            checked={t.continuousDiscovery}
-            disabled={!sub.plan.continuousDiscovery || !t.leadGenEnabled}
+            checked={ten.continuousDiscovery}
+            disabled={!sub.plan.continuousDiscovery || !ten.leadGenEnabled}
             onChange={(v) => setProducts({ continuousDiscovery: v })}
-            label="Continuous discovery"
-            description={sub.plan.continuousDiscovery ? `Automatic re-scans every ${sub.plan.discoveryIntervalHours} hours with your last search criteria.` : 'Available on Growth and above.'}
+            label={t('Continuous discovery')}
+            description={sub.plan.continuousDiscovery ? t('Automatic re-scans every {n} hours with your last search criteria.', { n: sub.plan.discoveryIntervalHours }) : t('Available on Growth and above.')}
           />
         </Card>
       </div>
 
       <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
         {plans.map((p) => {
-          const current = p.id === t.plan;
+          const current = p.id === ten.plan;
           return (
             <Card key={p.id} className={clsx('flex flex-col', current && 'border-accent ring-2 ring-accent/20')}>
-              <div className="text-sm font-semibold">{p.name}</div>
+              <div className="text-sm font-semibold">{t(p.name)}</div>
               <div className="mt-2">
                 <span className="text-3xl font-black num-mono">${p.priceMonthly}</span>
-                <span className="text-sm text-text-muted">/mo</span>
+                <span className="text-sm text-text-muted">{t('/mo')}</span>
               </div>
               <ul className="mt-4 space-y-2 text-sm flex-1">
                 {p.features.map((f) => (
                   <li key={f} className="flex gap-2">
                     <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                    {f}
+                    {t(f)}
                   </li>
                 ))}
               </ul>
               <div className="mt-5">
                 {current ? (
                   <Button variant="outline" className="w-full" disabled>
-                    Current plan
+                    {t('Current plan')}
                   </Button>
                 ) : p.id === 'trial' ? null : (
                   <Button variant="upgrade" className="w-full" disabled={!sub.paymentProvider || busy !== null} isLoading={busy === p.id} onClick={() => choose(p)}>
-                    {sub.paymentProvider ? `Choose ${p.name}` : 'Payment unavailable'}
+                    {sub.paymentProvider ? t('Choose {plan}', { plan: t(p.name) }) : t('Payment unavailable')}
                   </Button>
                 )}
               </div>

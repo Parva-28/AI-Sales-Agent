@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import { Card } from '../ui/Card';
 import { Stat } from '../ui/Common';
 import type { RecoveryStats } from '../../lib/types';
+import { useI18n } from '../../lib/i18n';
 
 /**
  * The call-drop recovery funnel.
@@ -61,29 +62,30 @@ export const RecoveryFunnel: React.FC<{
   title?: string;
   className?: string;
 }> = ({ stats, title = 'Call-drop recovery', className }) => {
+  const { t } = useI18n();
   const nothingYet = stats.immediateDrops === 0 && stats.emailsSent === 0;
 
   return (
     <div className={clsx('space-y-6', className)}>
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-        <Stat label="Immediate drops" value={stats.immediateDrops} hint="hung up in seconds" />
-        <Stat label="Emails sent" value={stats.emailsSent} />
+        <Stat label={t('Immediate drops')} value={stats.immediateDrops} hint={t('hung up in seconds')} />
+        <Stat label={t('Emails sent')} value={stats.emailsSent} />
         <Stat
-          label="Reply rate"
+          label={t('Reply rate')}
           value={stats.immediateDrops ? `${stats.replyRate}%` : '—'}
           hint={`${stats.replies} ${stats.replies === 1 ? 'reply' : 'replies'}`}
         />
-        <Stat label="Callbacks" value={stats.callbacksScheduled} tone="text-success" />
+        <Stat label={t('Callbacks')} value={stats.callbacksScheduled} tone="text-success" />
         <Stat
-          label="Recovered"
+          label={t('Recovered')}
           value={stats.immediateDrops ? `${stats.recoveryRate}%` : '—'}
           hint={`${stats.recoveredLeads} ${stats.recoveredLeads === 1 ? 'lead' : 'leads'}`}
           tone="text-success"
         />
         <Stat
-          label="Awaiting review"
+          label={t('Awaiting review')}
           value={stats.pendingApprovals}
-          hint={stats.pendingApprovals > 0 ? 'drafts are held' : 'nothing held'}
+          hint={stats.pendingApprovals > 0 ? t('drafts are held') : t('nothing held')}
           tone={stats.pendingApprovals > 0 ? 'text-warning' : undefined}
         />
       </div>
@@ -92,19 +94,19 @@ export const RecoveryFunnel: React.FC<{
         <Card>
           <h2 className="text-sm font-semibold mb-1">{title}</h2>
           <p className="text-[11px] text-text-muted mb-4">
-            Each stage as a share of the drops that started a sequence.
+            {t('Each stage as a share of the drops that started a sequence.')}
           </p>
           {nothingYet ? (
             <p className="text-sm text-text-muted">
-              No calls have been dropped in this period, so there is nothing to recover yet.
+              {t('No calls have been dropped in this period, so there is nothing to recover yet.')}
             </p>
           ) : (
             <div className="space-y-3.5">
               {STAGES.map((s) => (
                 <Row
                   key={s.key}
-                  label={s.label}
-                  hint={s.hint}
+                  label={t(s.label)}
+                  hint={t(s.hint)}
                   value={stats[s.key] as number}
                   of={stats.immediateDrops}
                 />
@@ -114,22 +116,22 @@ export const RecoveryFunnel: React.FC<{
         </Card>
 
         <Card>
-          <h2 className="text-sm font-semibold mb-1">How sequences ended</h2>
+          <h2 className="text-sm font-semibold mb-1">{t('How sequences ended')}</h2>
           <p className="text-[11px] text-text-muted mb-4">
-            The outcomes that did not recover a lead, counted honestly.
+            {t('The outcomes that did not recover a lead, counted honestly.')}
           </p>
           <div className="grid grid-cols-2 gap-3">
             {ENDINGS.map((e) => (
-              <Stat key={e.key} label={e.label} value={stats[e.key] as number} tone={e.tone} />
+              <Stat key={e.key} label={t(e.label)} value={stats[e.key] as number} tone={e.tone} />
             ))}
           </div>
           <div className="mt-4 pt-4 border-t border-border-hairline grid grid-cols-2 gap-3">
             <Stat
-              label="Questions answered"
+              label={t('Questions answered')}
               value={stats.questionsAnswered}
-              hint="from your stored profile only"
+              hint={t('from your stored profile only')}
             />
-            <Stat label="Held for approval" value={stats.awaitingApproval} hint="sequences paused" />
+            <Stat label={t('Held for approval')} value={stats.awaitingApproval} hint={t('sequences paused')} />
           </div>
         </Card>
       </div>

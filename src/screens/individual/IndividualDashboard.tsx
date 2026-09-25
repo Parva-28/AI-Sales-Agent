@@ -318,7 +318,7 @@ export const IndividualDashboard: React.FC = () => {
                   {t('HOURS:')} <span className="num-mono normal-case text-text-primary">{t('{n}/week', { n: profile.hoursPerWeek || '—' })}</span>
                 </span>
                 <span className="border border-ink px-2 py-1.5">
-                  CV: <span className="normal-case text-text-primary">{profile.hasResumeContext ? t('loaded') : t('missing')}</span>
+                  {t('CV:')} <span className="normal-case text-text-primary">{profile.hasResumeContext ? t('loaded') : t('missing')}</span>
                 </span>
               </div>
               <Link to="/my-profile">

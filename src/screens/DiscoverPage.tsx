@@ -248,7 +248,7 @@ export const DiscoverPage: React.FC = () => {
                     onChange={(e) => setSelected(e.target.checked ? [...selected, s.id] : selected.filter((x) => x !== s.id))}
                   />
                   <span>
-                    {s.name}
+                    {t(s.name)}
                     {s.recommended && s.available && (
                       <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{t('AI pick')}</span>
                     )}
@@ -317,7 +317,7 @@ export const DiscoverPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {running ? (
-                <AgentAvatar className="w-9 h-9" label="Discovery running" />
+                <AgentAvatar className="w-9 h-9" label={t('Discovery running')} />
               ) : active.status === 'completed' ? (
                 <CheckCircle2 className="w-6 h-6 text-success" />
               ) : (
