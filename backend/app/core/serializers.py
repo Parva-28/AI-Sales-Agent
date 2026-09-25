@@ -126,8 +126,29 @@ def lead_out(l: Lead) -> dict[str, Any]:
     }
 
 
+def run_progress(r: DiscoveryRun) -> int:
+    """How far a run has got, 0-100, from the work its chunks have actually done.
+
+    Fetching counts sources done (to 30%), qualifying counts posts the model has
+    graded (to 95%: it is the slow part, a batch at a time on a free-tier model),
+    and saving the leads is the rest. Never 100 until the run has finished.
+    """
+    if r.status != "running":
+        return 100
+    cursor, staged = r.cursor or {}, r.staged or {}
+    if r.phase == "fetching":
+        total = len(r.sources or []) or 1
+        return min(29, round(30 * len(cursor.get("sourcesDone") or []) / total))
+    if r.phase == "qualifying":
+        total = len(staged.get("posts") or []) or 1
+        return min(94, 30 + round(65 * int(cursor.get("qualifyIndex") or 0) / total))
+    return 97  # finalising: scoring, deduplicating and saving what qualified
+
+
 def run_out(r: DiscoveryRun) -> dict[str, Any]:
     return {
+        "phase": r.phase if r.status == "running" else None,
+        "progress": run_progress(r),
         "id": r.id,
         "trigger": r.trigger,
         "status": r.status,

@@ -214,6 +214,10 @@ export interface DiscoverySchedule {
 
 export interface DiscoveryRun {
   id: string;
+  /** What a running run is doing now; null once it has finished. */
+  phase?: 'fetching' | 'qualifying' | 'finalising' | null;
+  /** 0-100, from the work actually done; 100 once finished. */
+  progress?: number;
   trigger: 'manual' | 'scheduled' | 'onboarding';
   status: 'running' | 'completed' | 'failed';
   criteria: { keywords?: string[]; industries?: string[]; locations?: string[]; minFit?: number; queries?: string[]; autoSources?: boolean };

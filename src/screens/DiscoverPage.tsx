@@ -6,7 +6,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ChipsInput, Label, Toggle } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, StatusBadge } from '../components/ui/Common';
-import { AgentAvatar } from '../components/ui/AgentAvatar';
+import { ProgressRing } from '../components/ui/ProgressRing';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
@@ -317,7 +317,7 @@ export const DiscoverPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {running ? (
-                <AgentAvatar className="w-9 h-9" label={t('Discovery running')} />
+                <ProgressRing value={active.progress ?? 0} />
               ) : active.status === 'completed' ? (
                 <CheckCircle2 className="w-6 h-6 text-success" />
               ) : (
@@ -326,7 +326,11 @@ export const DiscoverPage: React.FC = () => {
               <div>
                 <div className="text-sm font-semibold">
                   {running
-                    ? t('Searching public sources and qualifying posts with AI…')
+                    ? active.phase === 'qualifying'
+                      ? t('Qualifying posts with AI…')
+                      : active.phase === 'finalising'
+                      ? t('Scoring and saving your new leads…')
+                      : t('Searching public sources…')
                     : active.status === 'completed'
                     ? t('{n} new opportunities found', { n: active.leadsCreated })
                     : t('Discovery failed')}
