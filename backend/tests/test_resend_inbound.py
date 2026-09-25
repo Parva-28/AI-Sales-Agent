@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 import httpx
 
+import test_billing_campaign_safety  # noqa: F401  first: points the app at a scratch database
+
 from app.config import settings
 from app.services.email import InboundEmail
 from app.services.email.resend_provider import ResendProvider

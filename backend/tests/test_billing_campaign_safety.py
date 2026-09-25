@@ -4,12 +4,22 @@ Run from backend: .venv/Scripts/python -m unittest discover -s tests -v
 No calls, payments, AI requests, or changes to the application database occur.
 """
 import os
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
+
+# backend/.env points DATABASE_URL at a real database, and DatabaseTests drops every
+# table before each test. The scratch URL below only takes effect if nothing has
+# loaded the app's settings yet; a test module that imported app.* first once bound
+# the suite to the production database and dropped all of it (25 Sep 2026). So
+# refuse to run at all in that order, and check again before every drop.
+if "app.config" in sys.modules or "app.db" in sys.modules:
+    raise RuntimeError("The app was imported before the test fixtures, so the tests would use the database "
+                       "in backend/.env. Put `import test_billing_campaign_safety` above every app import.")
 
 _scratch = tempfile.TemporaryDirectory(prefix="khoj-regressions-")
 # The webhook tests sign requests with TWILIO_AUTH_TOKEN and the app verifies against
@@ -62,8 +72,17 @@ class CalendarTests(unittest.TestCase):
                          datetime(2027, 2, 28, 20, tzinfo=UTC))
 
 
+def assert_scratch_database() -> None:
+    """Refuse to go on unless the engine is the temporary SQLite file made above."""
+    url = engine.url
+    if not (url.drivername.startswith("sqlite") and str(url.database or "").startswith(Path(_scratch.name).as_posix())):
+        raise RuntimeError(f"Refusing to drop tables: the test engine points at {url.drivername}://"
+                           f"{url.host or url.database}, not the scratch database.")
+
+
 class DatabaseTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        assert_scratch_database()
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
         await init_db()

@@ -9,6 +9,8 @@ No network request is made: the search results are given directly.
 """
 import unittest
 
+import test_billing_campaign_safety  # noqa: F401  first: points the app at a scratch database
+
 from app.services.market_intel import funding_hits, reports_funding
 
 

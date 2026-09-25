@@ -11,6 +11,8 @@ No database, AI or telephony request is made.
 import unittest
 from unittest.mock import AsyncMock, patch
 
+import test_billing_campaign_safety  # noqa: F401  first: points the app at a scratch database
+
 from app.config import settings
 from app.models.db_models import Call
 from app.services import voice_agent
