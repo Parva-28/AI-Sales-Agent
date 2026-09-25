@@ -208,6 +208,11 @@ export const TEXT_CALLFLOW: Record<string, Translation> = {
   'AI agent · asked to text a booking link': { hi: 'AI एजेंट · बुकिंग लिंक SMS करने की पेशकश', gu: 'AI એજન્ટ · બુકિંગ લિંક SMS કરવાની ઓફર', es: 'Agente de IA · ofreció enviar un enlace de reserva' },
   'AI agent': { hi: 'AI एजेंट', gu: 'AI એજન્ટ', es: 'Agente de IA' },
   'Answering machine': { hi: 'आंसरिंग मशीन', gu: 'આન્સરિંગ મશીન', es: 'Contestador' },
+  'Blocked before it was spoken: not in your approved profile': {
+    hi: 'बोलने से पहले रोका गया: आपकी स्वीकृत प्रोफ़ाइल में नहीं है',
+    gu: 'બોલતા પહેલાં રોકાયું: તમારી મંજૂર પ્રોફાઇલમાં નથી',
+    es: 'Bloqueado antes de decirse: no está en tu perfil aprobado',
+  },
   Qualification: { hi: 'योग्यता', gu: 'લાયકાત', es: 'Calificación' },
   'What the AI learned about need, budget, who decides and timing.': { hi: 'ज़रूरत, बजट, फ़ैसला कौन लेता है और समय के बारे में AI ने क्या जाना।', gu: 'જરૂરિયાત, બજેટ, નિર્ણય કોણ લે છે અને સમય વિશે AI એ શું જાણ્યું.', es: 'Lo que la IA supo sobre necesidad, presupuesto, quién decide y plazos.' },
   Objections: { hi: 'आपत्तियाँ', gu: 'વાંધા', es: 'Objeciones' },

@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import BusinessProfile, Call, Campaign, Lead, Tenant
-from app.services import language_switch
+from app.services import claim_guard, language_switch
 from app.services.gemini_service import gemini_service
 from app.services.languages import get_language, language_note
 from app.services.persona import default_objective, handoff_party, signoff
@@ -283,10 +283,17 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
             reply, language = language_switch.line("didnt_catch", ctx.language)
     if mode == "wrap_up" and intent == "continue":
         intent = "end"
+    blocked: list[str] = []
+    if not fallback:
+        # Before it is spoken: a price, discount or guarantee the business never
+        # approved is dropped, and the agent says it cannot promise that.
+        reply, language, blocked = claim_guard.guard(reply, language, claim_guard.approved_knowledge(
+            ctx.company_description, ctx.services, ctx.value_props, ctx.faqs))
     return {
         "reply": reply,
         "language": language,
         "fallback": fallback,
+        "blocked": blocked,
         "intent": intent,
         "is_objection": bool(raw.get("is_objection")),
         "callback_at": parse_callback(raw.get("callback_at_local"), ctx.timezone),

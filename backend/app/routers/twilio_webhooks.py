@@ -194,6 +194,7 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     ends = turn["intent"] != "continue"
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=spoken,
             **({"kind": turn["kind"]} if turn.get("kind") else {}),
+            **({"blocked": turn["blocked"]} if turn.get("blocked") else {}),
             **({"request": request_id} if request_id else {}), **({"end": True} if ends else {}))
     vr = VoiceResponse()
     if ends:

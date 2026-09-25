@@ -9,6 +9,7 @@ import { ErrorBanner, InfoBanner, PageHeader, StatusBadge } from '../../componen
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { CallWaveform } from '../../components/ui/CallWaveform';
 import { LanguageSelect, useLanguageName, useLanguages } from '../../components/shared/LanguageSelect';
+import { BlockedClaims } from '../../components/shared/BlockedClaims';
 import { api, errorText } from '../../lib/api';
 import { AudioLevelMeter } from '../../lib/audioLevel';
 import type { Call, LanguageEvent, Lead, Paginated } from '../../lib/types';
@@ -25,6 +26,8 @@ interface TurnResponse {
   /** The language the agent is now listening and speaking in. */
   activeLanguage?: string;
   languageChange?: LanguageEvent | null;
+  /** Sentences the claim guard dropped from this reply before it was spoken. */
+  blocked?: string[];
 }
 
 const BCP47: Record<string, string> = {
@@ -59,7 +62,7 @@ export const TestCallPage: React.FC = () => {
   const [activeLanguage, setActiveLanguage] = useState('en');
   const [serverStt, setServerStt] = useState(false);
   const [callId, setCallId] = useState<string | null>(null);
-  const [lines, setLines] = useState<{ speaker: 'agent' | 'prospect' | 'switch'; text: string }[]>([]);
+  const [lines, setLines] = useState<{ speaker: 'agent' | 'prospect' | 'switch'; text: string; blocked?: string[] }[]>([]);
   // Only the newest request's reply is shown and played; an older one arriving late is dropped.
   const turnSeq = useRef(0);
   const [text, setText] = useState('');
@@ -124,7 +127,7 @@ export const TestCallPage: React.FC = () => {
       ...l,
       ...(res.prospectText ? [{ speaker: 'prospect' as const, text: res.prospectText }] : []),
       ...(change ? [{ speaker: 'switch' as const, text: `${t('Switched to {language}', { language: languageName(change.to) })} · ${change.reason === 'explicit' ? t('you asked') : t('heard in your speech')}` }] : []),
-      { speaker: 'agent', text: res.reply }
+      { speaker: 'agent', text: res.reply, blocked: res.blocked }
     ]);
     if (res.activeLanguage) setActiveLanguage(res.activeLanguage);
     speak(res.reply, res.audio, res.language || res.activeLanguage || current);
@@ -299,6 +302,7 @@ export const TestCallPage: React.FC = () => {
               <div key={i} className={clsx('flex', l.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
                 <div className={clsx('max-w-[85%] px-4 py-2.5 rounded-2xl text-sm', l.speaker === 'agent' ? 'bg-accent-tint/60 rounded-tl-sm' : 'bg-darknav text-white rounded-tr-sm')}>
                   {l.text}
+                  <BlockedClaims lines={l.blocked} />
                 </div>
               </div>
             ))}

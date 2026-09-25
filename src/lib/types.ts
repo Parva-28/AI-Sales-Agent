@@ -311,6 +311,8 @@ export interface TranscriptLine {
   objection?: boolean | null;
   /** The language an agent line was spoken in. */
   lang?: string;
+  /** Sentences the claim guard dropped from this agent line before it was spoken. */
+  blocked?: string[];
 }
 
 /** The prospect changed the call's language; `turn` is the transcript index of what they said. */

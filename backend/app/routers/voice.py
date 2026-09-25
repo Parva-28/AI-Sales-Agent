@@ -126,14 +126,16 @@ async def session_turn(
                                 extra_instruction=language_switch.instruction(decision))
         turn = language_switch.guard_turn(turn, decision)
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=turn["language"],
-            **({"kind": turn["kind"]} if turn.get("kind") else {}))
+            **({"kind": turn["kind"]} if turn.get("kind") else {}),
+            **({"blocked": turn["blocked"]} if turn.get("blocked") else {}))
     ended = turn["intent"] != "continue"
     if ended:
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
     await db.commit()
     return {"prospectText": prospect_text, "reply": turn["reply"], "audio": await _speak(turn["reply"], turn["language"]),
             "language": turn["language"], "activeLanguage": call.language, "languageChange": change,
-            "intent": turn["intent"], "isObjection": turn["is_objection"], "ended": ended}
+            "intent": turn["intent"], "isObjection": turn["is_objection"], "ended": ended,
+            "blocked": turn.get("blocked") or []}
 
 
 @router.post("/sessions/{call_id}/end")

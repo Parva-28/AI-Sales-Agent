@@ -38,21 +38,9 @@ MAX_BODY_CHARS = 2400
 
 # Claims the AI must never make on a client's behalf. Matching one means the
 # draft is discarded, not edited: a half-scrubbed sales promise is still a
-# promise, and the templated fallback is always safe to send.
-FORBIDDEN = (
-    # Any percentage at all: "40% off", "cut costs 40%", "40% faster" are all
-    # claims the platform cannot stand behind, and a recovery email never
-    # needs a number to do its job.
-    r"\d+(\.\d+)?\s*%",
-    r"\b(discount|rebate|cashback)\b",
-    r"\b(guarantee|guaranteed|warranty)\b",
-    r"\b(iso|soc\s*2|hipaa|gdpr)[\s-]*(certified|compliant)\b",
-    r"\b(free trial|money[- ]back|no obligation refund)\b",
-    r"\b(cheapest|lowest price|best price|number one|#1|market leader)\b",
-    r"[$£€₹]\s?\d",
-    r"\b\d+\s*(usd|eur|gbp|inr)\b",
-)
-_FORBIDDEN_RE = [re.compile(p, re.I) for p in FORBIDDEN]
+# promise, and the templated fallback is always safe to send. The same list
+# guards what the voice agent says (claim_guard), where it is defined.
+from app.services.claim_guard import FORBIDDEN, _FORBIDDEN_RE  # noqa: E402,F401
 
 
 def _domain(url: str) -> str:

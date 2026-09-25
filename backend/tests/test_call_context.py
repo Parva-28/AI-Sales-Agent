@@ -85,6 +85,7 @@ class OpeningPreparationSettingTests(unittest.TestCase):
                                                   (False, True, True), (True, False, False)):
             with self.subTest(run_scheduler=run_scheduler, override=override), \
                     patch.object(settings, "run_scheduler", run_scheduler), \
+                    patch.object(settings, "in_process_work", None), \
                     patch.object(settings, "prepare_call_openings", override):
                 self.assertEqual(settings.prepares_call_openings, expected)
 

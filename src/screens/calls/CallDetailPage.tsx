@@ -10,6 +10,7 @@ import { CallWaveform } from '../../components/ui/CallWaveform';
 import { BookingPanel } from '../../components/shared/BookingPanel';
 import { FollowupPanel, OUTCOME_LABEL } from '../../components/shared/FollowupPanel';
 import { Badge } from '../../components/ui/Badge';
+import { BlockedClaims } from '../../components/shared/BlockedClaims';
 import { SwitchingNote, useLanguageName } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import type { Call, LanguageEvent } from '../../lib/types';
@@ -295,6 +296,7 @@ export const CallDetailPage: React.FC = () => {
                           : name}
                       </div>
                       {turn.text}
+                      <BlockedClaims lines={turn.blocked} />
                     </div>
                   </div>
                   )}
