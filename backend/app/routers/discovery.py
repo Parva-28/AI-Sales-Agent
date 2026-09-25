@@ -112,7 +112,7 @@ async def run_discovery(
     await jobs.enqueue(db, "discovery_run", key=run.id,
                        payload={"runId": run.id}, tenant_id=current.tenant_id)
     await db.commit()
-    if settings.run_scheduler:
+    if settings.runs_work_in_process:
         start_background_run(run.id)
     return run_out(run)
 

@@ -45,6 +45,21 @@ def record_usage(db: AsyncSession, tenant_id: str, kind: str, quantity: float = 
     db.add(UsageRecord(tenant_id=tenant_id, kind=kind, quantity=quantity, ref_id=ref_id))
 
 
+async def usage_by_kind_this_month(db: AsyncSession, tenant_id: str, kinds: tuple[str, ...]) -> dict[str, float]:
+    """This month's usage for several kinds in one round trip; a kind with none is 0."""
+    now = utcnow()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    rows = (await db.execute(
+        select(UsageRecord.kind, func.coalesce(func.sum(UsageRecord.quantity), 0)).where(
+            UsageRecord.tenant_id == tenant_id,
+            UsageRecord.kind.in_(kinds),
+            UsageRecord.created_at >= month_start,
+        ).group_by(UsageRecord.kind)
+    )).all()
+    totals = {kind: float(total) for kind, total in rows}
+    return {kind: totals.get(kind, 0.0) for kind in kinds}
+
+
 async def usage_this_month(db: AsyncSession, tenant_id: str, kind: str) -> float:
     now = utcnow()
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)

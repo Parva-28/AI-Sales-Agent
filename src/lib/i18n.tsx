@@ -1,5 +1,19 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { TEXT } from './i18n-text';
+import type { Translation } from './i18n-text';
+
+// The full translation table (all three languages, about 100 kB compressed) is
+// fetched only when a language other than English is in use, so an English visit
+// never downloads it. A saved non-English choice starts the download at once,
+// alongside the sign-in check, so it is normally there before the first screen.
+let TEXT: Record<string, Translation> | null = null;
+let loading: Promise<void> | null = null;
+
+function loadText(): Promise<void> {
+  loading ??= import('./i18n-text').then((m) => {
+    TEXT = m.TEXT;
+  });
+  return loading;
+}
 
 export type UiLanguage = 'en' | 'hi' | 'gu' | 'es';
 
@@ -139,8 +153,14 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [lang, setLangState] = useState<UiLanguage>(() => {
     const initial = initialLang();
     document.documentElement.lang = initial;
+    if (initial !== 'en') void loadText();
     return initial;
   });
+  // Re-render once the table arrives, so text shown in English meanwhile switches over.
+  const [, setLoaded] = useState(TEXT !== null);
+  useEffect(() => {
+    if (lang !== 'en' && TEXT === null) void loadText().then(() => setLoaded(true));
+  }, [lang]);
   // A saved language is restored into state on load, but the document keeps the `lang`
   // index.html declared, so the per-script line height never applied after a refresh.
   useEffect(() => {
@@ -158,7 +178,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
   const t = (key: string, vars?: Vars) =>
-    fill(DICT[key]?.[lang] ?? DICT[key]?.en ?? (lang === 'en' ? key : TEXT[key]?.[lang] ?? key), vars);
+    fill(DICT[key]?.[lang] ?? DICT[key]?.en ?? (lang === 'en' ? key : TEXT?.[key]?.[lang] ?? key), vars);
   return <I18nContext.Provider value={{ lang, setLang, t }}>{children}</I18nContext.Provider>;
 };
 

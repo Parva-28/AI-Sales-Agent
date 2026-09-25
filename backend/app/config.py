@@ -117,6 +117,12 @@ class Settings(BaseSettings):
     # follows RUN_SCHEDULER unless set: a local server that leaves the scheduler to another
     # instance is still long-lived and should set this true.
     prepare_call_openings: Optional[bool] = None
+    # Start work the moment it is asked for, in this process, instead of leaving it
+    # for the next background tick: a discovery run from the screen, a call's
+    # analysis. Needs a process that stays alive to finish it; follows RUN_SCHEDULER
+    # unless set. A local server that leaves the scheduler to another instance is
+    # still long-lived and should set this true, or a run it starts never moves.
+    in_process_work: Optional[bool] = None
     # Shared secret for the cron endpoints. Empty means they are switched off,
     # which is the right default for a host whose scheduler runs in-process.
     cron_secret: str = ""
@@ -218,8 +224,12 @@ class Settings(BaseSettings):
         return {"".join(ch for ch in n if ch.isdigit()) for n in self.platform_call_allowlist.split(",") if n.strip()}
 
     @property
+    def runs_work_in_process(self) -> bool:
+        return self.run_scheduler if self.in_process_work is None else self.in_process_work
+
+    @property
     def prepares_call_openings(self) -> bool:
-        return self.run_scheduler if self.prepare_call_openings is None else self.prepare_call_openings
+        return self.runs_work_in_process if self.prepare_call_openings is None else self.prepare_call_openings
 
     @property
     def twilio_configured(self) -> bool:
