@@ -24,7 +24,8 @@ from app.core.entitlements import ensure_active, remaining_lead_quota
 from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
-from app.models.db_models import BusinessProfile, Call, DoNotCall, EnrichmentJob, Lead, utcnow
+from app.models.db_models import (BookingInvite, BusinessProfile, Call, DoNotCall, EnrichmentJob, Lead, SmsMessage,
+                                  utcnow)
 from app.services.connectors import RawPost
 from app.services.discovery import enrich_lead, qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
@@ -515,11 +516,18 @@ async def update_lead(lead_id: str, body: LeadUpdate, request: Request,
     return lead_out(lead)
 
 
+async def _delete_booking_links(db: AsyncSession, tenant_id: str, lead_id: str) -> None:
+    """A deleted lead takes its booking links and texts with it (SQLite does not cascade)."""
+    await db.execute(delete(SmsMessage).where(SmsMessage.tenant_id == tenant_id, SmsMessage.lead_id == lead_id))
+    await db.execute(delete(BookingInvite).where(BookingInvite.tenant_id == tenant_id, BookingInvite.lead_id == lead_id))
+
+
 @router.delete("/{lead_id}", status_code=204)
 async def delete_lead(lead_id: str, request: Request, current: CurrentUser = Depends(get_current_user),
                       db: AsyncSession = Depends(get_db)):
     lead = await _get_lead(db, current, lead_id)
     await db.execute(delete(EnrichmentJob).where(EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id == lead.id))
+    await _delete_booking_links(db, current.tenant_id, lead.id)
     await db.delete(lead)
     audit(db, "lead.deleted", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
           target_type="lead", target_id=lead_id, ip=client_ip(request))
@@ -540,6 +548,7 @@ async def bulk_action(body: BulkAction, current: CurrentUser = Depends(get_curre
     for lead in rows:
         if body.delete:
             await db.execute(delete(EnrichmentJob).where(EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id == lead.id))
+            await _delete_booking_links(db, current.tenant_id, lead.id)
             await db.delete(lead)
         elif body.status:
             lead.status = body.status

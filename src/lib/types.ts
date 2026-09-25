@@ -746,3 +746,99 @@ export interface AdminRecovery {
   oldestPendingApprovalAt: string | null;
   byTenant: AdminRecoveryRow[];
 }
+
+// ── Human handoff: booking link by SMS (mirrors core/serializers.py) ──
+
+/** Delivery of one text message. Only ever moves forward. A prospect's reply is 'received'. */
+export type SmsStatus = 'queued' | 'processed' | 'sent' | 'delivered' | 'failed' | 'received';
+
+export interface SmsRecord {
+  id: string;
+  /** inbound = the prospect's reply, from the gateway phone's signed webhook */
+  direction: 'outbound' | 'inbound';
+  purpose: 'booking_link' | 'resend' | 'test' | 'reply';
+  provider: string;
+  recipient: string;
+  body: string;
+  status: SmsStatus;
+  providerState: string;
+  attempts: number;
+  lastError: string;
+  submittedAt: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Where a booking link stands, as one word. Separate from how its text fared. */
+export type BookingStage =
+  | 'waiting'
+  | 'followup_scheduled'
+  | 'followup_calling'
+  | 'followup_completed'
+  | 'booked'
+  | 'paused'
+  | 'stopped'
+  | 'expired';
+
+export interface BookingInvite {
+  id: string;
+  leadId: string;
+  campaignId: string | null;
+  sourceCallId: string;
+  phone: string;
+  reason: string;
+  status: 'waiting' | 'booked' | 'paused' | 'stopped' | 'expired';
+  stage: BookingStage;
+  bookingUrl: string;
+  consentRecordedAt: string | null;
+  sentAt: string | null;
+  firstOpenedAt: string | null;
+  lastOpenedAt: string | null;
+  bookedAt: string | null;
+  meetingStartAt: string | null;
+  matchMethod: 'token' | 'email' | 'phone' | null;
+  followupCount: number;
+  maxFollowupCalls: number;
+  /** Why automatic follow-up calls are off on this server, or null when they are on. */
+  followupsOff: string | null;
+  nextFollowupAt: string | null;
+  lastFollowupCall: { id: string; status: string; startedAt: string | null } | null;
+  stoppedAt: string | null;
+  stopReason: string | null;
+  expiresAt: string;
+  error: string;
+  sms: SmsRecord[];
+  createdAt: string;
+}
+
+/** GET /bookings/settings */
+export interface BookingSettings {
+  ready: boolean;
+  reason: string | null;
+  followupsOff: string | null;
+  /** SMSGATE_WEBHOOK_SIGNING_KEY is set, so signed STOP replies can be accepted */
+  repliesConfigured: boolean;
+  devicePinned: boolean;
+  lastReplyAt: string | null;
+  smsConfigured: boolean;
+  calendlyConfigured: boolean;
+  eventUrl: string;
+  defaultEventUrl: string;
+  effectiveEventUrl: string;
+  followupMinutes: number;
+  maxFollowupCalls: number;
+  defaultFollowupMinutes: number;
+  defaultMaxFollowupCalls: number;
+}
+
+/** GET /public/booking/:token — the only facts the public page receives. */
+export interface PublicBooking {
+  status: 'open' | 'booked' | 'expired' | 'unavailable';
+  companyName: string;
+  firstName: string;
+  calendlyUrl: string | null;
+  meetingStartAt: string | null;
+  expiresAt: string;
+}

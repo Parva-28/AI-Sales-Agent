@@ -47,6 +47,8 @@ JOBS: dict[str, Callable[[], Coroutine[Any, Any, None]]] = {
     "enrichment": scheduler.enrichment_tick,
     "discovery": scheduler.discovery_tick,
     "session-cleanup": scheduler.session_cleanup,
+    "sms-outbox": scheduler.sms_outbox_tick,
+    "booking": scheduler.booking_tick,
 }
 
 

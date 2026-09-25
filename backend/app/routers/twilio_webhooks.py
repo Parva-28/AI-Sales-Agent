@@ -19,7 +19,7 @@ from app.config import settings
 from app.core.activity import audit
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache, call_opening, jobs
+from app.services import audio_cache, booking, call_opening, jobs, sms_outbox
 from app.services.call_analysis import apply_agent_intent, prospect_spoke
 from app.services.campaign_engine import handle_status
 from app.services.languages import get_language
@@ -117,12 +117,15 @@ async def _handoff_number(db: AsyncSession, call: Call) -> Optional[str]:
 async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
                  started: Optional[float] = None) -> Response:
     """Record one agent turn on the call and answer Twilio with it."""
-    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None)
+    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None,
+            **({"kind": turn["kind"]} if turn.get("kind") else {}))
     vr = VoiceResponse()
     if turn["intent"] != "continue":
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
         await _speak(vr, turn["reply"], call.language, audio_id, started)
-        transfer_to = await _handoff_number(db, call) if turn["intent"] == "handoff" else None
+        # Someone who has just agreed to a booking text is not also put through.
+        transfer_to = (await _handoff_number(db, call)
+                       if turn["intent"] == "handoff" and not turn.get("booking_sent") else None)
         if transfer_to:
             # Someone asked for a person and the workspace gave a number to reach one on,
             # so put them through rather than promising a call back.
@@ -135,6 +138,10 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
         vr.append(gather)
         vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
     await db.commit()
+    # Only once the invite and its message are committed: a send can never run
+    # ahead of the record of the consent it rests on.
+    for sms_id in turn.get("sms_ids") or []:
+        sms_outbox.send_soon(sms_id)
     return twiml(vr)
 
 
@@ -143,6 +150,8 @@ async def _respond_with_turn(db: AsyncSession, call: Call, mode: str) -> Respons
     ctx = await build_context(db, call)
     turn = await agent_turn(ctx, call.transcript or [], mode,
                             deadline=max(1.0, settings.voice_reply_budget_seconds - AGENT_SPEECH_RESERVE_SECONDS))
+    # A request for a person becomes the booking-link offer when one can be sent.
+    turn = await booking.intercept_turn(db, call, turn)
     return await _reply(db, call, turn, started=started)
 
 
@@ -223,6 +232,12 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
             return await _leave_voicemail(db, call, started, heard=speech)
         call.silence_count = 0
         _append(call, "prospect", speech, confidence=form.get("Confidence"))
+        if booking.awaiting_consent(call):
+            # The answer to "shall I text you the link?" is read by code, not the model.
+            turn = await booking.consent_turn(
+                db, call, speech,
+                deadline=max(1.0, settings.voice_reply_budget_seconds - AGENT_SPEECH_RESERVE_SECONDS))
+            return await _reply(db, call, turn, started=started)
         mode = "wrap_up" if call.turn_count >= MAX_TURNS else "reply"
     else:
         call.silence_count += 1

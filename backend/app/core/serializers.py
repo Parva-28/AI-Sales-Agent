@@ -10,6 +10,7 @@ from app.models.db_models import (
     Notification, Tenant, User,
 )
 from app.models.db_models import AgentSession, Match, Meeting, TalentProfile
+from app.models.db_models import BookingInvite, SmsMessage
 from app.services.persona import opportunity_type
 
 
@@ -408,4 +409,75 @@ def match_out(m: Match, *, talent_name: str = "", company_name: str = "", talent
         "sessions": [agent_session_out(s, include_transcript=False) for s in (sessions or [])],
         "createdAt": iso(m.created_at),
         "updatedAt": iso(m.updated_at),
+    }
+
+
+def sms_out(m: SmsMessage) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "direction": m.direction,
+        "purpose": m.purpose,
+        "provider": m.provider,
+        "recipient": m.recipient,
+        "body": m.body,
+        "status": m.status,
+        "providerState": m.provider_state,
+        "attempts": m.attempts,
+        "lastError": m.last_error,
+        "submittedAt": iso(m.submitted_at),
+        "sentAt": iso(m.sent_at),
+        "deliveredAt": iso(m.delivered_at),
+        "createdAt": iso(m.created_at),
+        "updatedAt": iso(m.updated_at),
+    }
+
+
+LIVE_CALL_STATUSES = ("queued", "ringing", "in_progress")
+
+
+def booking_stage(i: BookingInvite, followup_call: Optional[Call], max_followups: int) -> str:
+    """The one word the UI shows for where this invite stands."""
+    if i.status in ("booked", "stopped", "expired", "paused"):
+        return i.status
+    if followup_call and followup_call.status in LIVE_CALL_STATUSES:
+        return "followup_calling"
+    if i.followup_count >= max_followups and i.followup_count > 0:
+        return "followup_completed"
+    if i.next_followup_at:
+        return "followup_scheduled"
+    return "waiting"
+
+
+def booking_invite_out(i: BookingInvite, *, booking_url: str, messages: list[SmsMessage],
+                       followup_call: Optional[Call] = None, max_followups: int = 0,
+                       followups_off: Optional[str] = None) -> dict[str, Any]:
+    return {
+        "id": i.id,
+        "leadId": i.lead_id,
+        "campaignId": i.campaign_id,
+        "sourceCallId": i.source_call_id,
+        "phone": i.phone,
+        "reason": i.reason,
+        "status": i.status,
+        "stage": booking_stage(i, followup_call, max_followups),
+        "bookingUrl": booking_url,
+        "consentRecordedAt": iso(i.consent_recorded_at),
+        "sentAt": iso(i.sent_at),
+        "firstOpenedAt": iso(i.first_opened_at),
+        "lastOpenedAt": iso(i.last_opened_at),
+        "bookedAt": iso(i.booked_at),
+        "meetingStartAt": iso(i.meeting_start_at),
+        "matchMethod": i.match_method,
+        "followupCount": i.followup_count,
+        "maxFollowupCalls": max_followups,
+        "followupsOff": followups_off,
+        "nextFollowupAt": iso(i.next_followup_at),
+        "lastFollowupCall": ({"id": followup_call.id, "status": followup_call.status,
+                              "startedAt": iso(followup_call.started_at)} if followup_call else None),
+        "stoppedAt": iso(i.stopped_at),
+        "stopReason": i.stop_reason,
+        "expiresAt": iso(i.expires_at),
+        "error": i.error,
+        "sms": [sms_out(m) for m in messages],
+        "createdAt": iso(i.created_at),
     }

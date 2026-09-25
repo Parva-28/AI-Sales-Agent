@@ -8,6 +8,7 @@ import { Input, Label } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, Tabs } from '../components/ui/Common';
 import { ActiveSessions } from '../components/shared/ActiveSessions';
 import { DeliveryHistory } from '../components/shared/DeliveryHistory';
+import { SchedulingSettings } from '../components/shared/SchedulingSettings';
 import { ProfileEditor, toDraft, type ProfileDraft } from '../components/shared/ProfileEditor';
 import { ValidationCard } from '../components/shared/ValidationCard';
 import { LanguageSelect } from '../components/shared/LanguageSelect';
@@ -213,6 +214,7 @@ const CallingTab: React.FC = () => {
           {t('Save calling settings')}
         </Button>
       </div>
+      <SchedulingSettings />
     </div>
   );
 };

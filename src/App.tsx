@@ -38,6 +38,7 @@ const SettingsPage = lazy(() => import('./screens/SettingsPage').then((m) => ({ 
 const PlansPage = lazy(() => import('./screens/PlansPage').then((m) => ({ default: m.PlansPage })));
 const AdminPage = lazy(() => import('./screens/AdminPage').then((m) => ({ default: m.AdminPage })));
 const PrivacyPage = lazy(() => import('./screens/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+const BookingPage = lazy(() => import('./screens/public/BookingPage').then((m) => ({ default: m.BookingPage })));
 
 /** The dashboard, the lead list and the nav all differ by interface. */
 function PersonaDashboard() {
@@ -64,6 +65,8 @@ export default function App() {
             <Suspense fallback={<FullPageSpinner />}>
               <Routes>
               <Route path="/privacy" element={<PrivacyPage />} />
+              {/* Opened by a prospect from the booking text: public, no session. */}
+              <Route path="/b/:token" element={<BookingPage />} />
               <Route element={<PublicOnly />}>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />

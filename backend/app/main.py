@@ -14,8 +14,9 @@ from app.config import DEFAULT_JWT_SECRET, settings
 from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.db import database_status, init_db
 from app.routers import (
-    admin, analytics, auth, billing, business, calls, campaigns, discovery, enrichment, integrations, lead_segments, leads, notifications,
-    cron, recovery, talent, email_webhooks, twilio_webhooks, voice, workspace,
+    admin, analytics, auth, billing, booking, business, calls, campaigns, discovery, enrichment, integrations, lead_segments,
+    leads, notifications,
+    cron, recovery, sms_webhooks, talent, email_webhooks, twilio_webhooks, voice, workspace,
 )
 from app.services import scheduler
 
@@ -88,11 +89,13 @@ async def unhandled_exception(request: Request, _exc: Exception):
 
 
 for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
-               billing, admin, integrations, talent, twilio_webhooks, email_webhooks, recovery, cron):
+               billing, admin, integrations, talent, twilio_webhooks, email_webhooks, sms_webhooks, recovery, cron):
     app.include_router(module.router, prefix=API)
 app.include_router(enrichment.router, prefix=API)
 app.include_router(lead_segments.router, prefix=API)
 app.include_router(integrations.public_router, prefix=API)
+app.include_router(booking.router, prefix=API)
+app.include_router(booking.public_router, prefix=API)
 app.include_router(talent.matches_router, prefix=API)
 app.include_router(talent.meetings_router, prefix=API)
 

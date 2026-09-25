@@ -19,7 +19,8 @@ from app.core.locks import job_lock
 from app.db import SessionLocal
 from app.models.db_models import (AuthSession, BackgroundJob, BusinessProfile, DiscoveryRun,
                                   Tenant, utcnow)
-from app.services import campaign_engine, delivery, email_outbox, enrichment, jobs, recovery_runner
+from app.services import (booking, campaign_engine, delivery, email_outbox, enrichment, jobs, recovery_runner,
+                          sms_outbox)
 from app.services.discovery import reclaim_stuck_runs
 
 logger = logging.getLogger(__name__)
@@ -150,6 +151,19 @@ async def recovery_tick() -> None:
     await locked("recovery_tick", 600, recovery_runner.tick)
 
 
+async def sms_outbox_tick() -> None:
+    # Each message holds its own lease, like the email outbox; this only stops
+    # two instances claiming the same batch in the same second.
+    await locked("sms_outbox_tick", 300, sms_outbox.tick)
+
+
+async def booking_tick() -> None:
+    # Places the follow-up call for a booking link nobody used. Each invite is
+    # also claimed under its own lease, so even two holders of this lock could
+    # not both ring the same prospect.
+    await locked("booking_tick", 600, booking.followup_tick)
+
+
 def start() -> None:
     scheduler.add_job(campaign_tick, "interval", seconds=settings.campaign_tick_seconds,
                       id="campaign_tick", max_instances=1, coalesce=True)
@@ -160,6 +174,8 @@ def start() -> None:
     scheduler.add_job(email_outbox_tick, "interval", seconds=20, id="email_outbox_tick", max_instances=1, coalesce=True)
     scheduler.add_job(recovery_tick, "interval", minutes=1, id="recovery_tick", max_instances=1, coalesce=True)
     scheduler.add_job(jobs_tick, "interval", seconds=20, id="jobs_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(sms_outbox_tick, "interval", seconds=10, id="sms_outbox_tick", max_instances=1, coalesce=True)
+    scheduler.add_job(booking_tick, "interval", seconds=30, id="booking_tick", max_instances=1, coalesce=True)
     scheduler.start()
     logger.info("Scheduler started (campaign tick every %ss, discovery check every 30m)", settings.campaign_tick_seconds)
 

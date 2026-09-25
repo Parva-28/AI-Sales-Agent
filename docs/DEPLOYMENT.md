@@ -186,3 +186,55 @@ rejected without touching the database.
 **Discovery chunk sizes are untuned.** `CHUNK_SOURCES = 2` and
 `CHUNK_QUALIFY_POSTS = 20` are conservative guesses, not measurements. Watch the
 `overBudget` flag in the cron response and adjust.
+
+## Booking links by SMS (Railway)
+
+The API runs on Railway (Dockerfile; migrations at startup unless
+`RUN_MIGRATIONS_ON_STARTUP=false`), the frontend on Vercel. Migration
+`0016_booking_handoff` is additive: two new tables (`booking_invites`,
+`sms_messages`), three nullable columns on `tenants`, one nullable indexed
+column on `calls`. No existing row is rewritten; every step checks before it
+acts, so re-running it is harmless.
+
+**Order**
+
+1. Back up the database (`pg_dump`, see OPERATIONS.md).
+2. Railway variables, with automatic calls **off**:
+   `SMSGATE_ENABLED=true`, `SMSGATE_BASE_URL`, `SMSGATE_USERNAME`,
+   `SMSGATE_PASSWORD`, `SMSGATE_DEVICE_ID` (the tested phone),
+   `CALENDLY_TOKEN`, `CALENDLY_EVENT_TYPE_URL`, `CALENDLY_API_BASE`,
+   `BOOKING_FOLLOWUP_ENABLED=false`, `BOOKING_FOLLOWUP_MINUTES`,
+   `BOOKING_MAX_FOLLOWUP_CALLS`, and `FRONTEND_URL` = the Vercel address.
+3. Deploy the API first: the new API serves the old frontend unchanged, the
+   old API cannot serve the new one. Confirm `/api/v1/health` shows
+   `"schemaRevision": "0016_booking_handoff"`.
+4. Deploy the frontend (`/b/:token` is served by the SPA rewrite).
+5. Register the reply webhook from a checkout, with the production
+   `SMSGATE_*` and `PUBLIC_BASE_URL` in the environment:
+   `python scripts/register_sms_webhook.py` (`--list` to check). Copy the app's
+   Settings → Webhooks → Signing Key into `SMSGATE_WEBHOOK_SIGNING_KEY` on
+   Railway and restart.
+6. Settings → Calling → *Booking link by text*: Ready; **Send test SMS**;
+   **Save booking settings** (checks the Calendly token owns the event).
+7. Prove STOP for real: get a booking link texted to your own phone, reply
+   `STOP` from it, and confirm the lead shows *Stopped — they replied STOP*,
+   the number is on the Do-Not-Call list, and Settings shows a last reply.
+8. Only then set `BOOKING_FOLLOWUP_ENABLED=true` and restart. Invites texted
+   while it was off are not scheduled retroactively.
+
+**Rolling back**
+
+- Stop automatic calls at once: `BOOKING_FOLLOWUP_ENABLED=false` and restart;
+  due follow-ups are cancelled when they come up. `SMSGATE_ENABLED=false` stops
+  new offers too — the agent falls back to transfer or "a colleague will call".
+- Previous code: the older build refuses to start on a database recorded at a
+  revision it does not know. From a checkout of this release, against the
+  direct database URL, run
+  `DATABASE_URL=<direct url> .venv/Scripts/alembic stamp 0015_call_meeting_at`,
+  then redeploy the previous Railway deployment. This keeps the booking tables
+  (the old code ignores them); redeploying this release later runs 0016 again
+  harmlessly.
+- Removing the data too: `alembic downgrade 0015_call_meeting_at` instead of
+  `stamp` drops both tables and the four columns. Booking history is lost.
+- Rolling the frontend back breaks links already texted: `/b/<token>` falls
+  through to the app's sign-in.

@@ -76,6 +76,12 @@ class Tenant(Base):
     # Where a prospect who asks for a person is transferred to, live, mid-call.
     # Empty means the agent promises a follow-up instead of putting them through.
     handoff_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Booking link texted to a prospect who asks for a person. NULL means the
+    # platform default from settings, so changing the default moves everyone who
+    # never set their own value.
+    calendly_event_url: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    booking_followup_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    booking_max_followups: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # How this workspace weighs intent, fit, urgency and freshness in a lead's score.
     # Empty means the platform defaults in services/scoring.py.
     scoring_weights: Mapped[Optional[dict[str, float]]] = mapped_column(JSON, nullable=True)
@@ -380,6 +386,9 @@ class Call(Base):
     next_retry_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
     retry_cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
     voicemail_left: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set on the follow-up call placed because a texted booking link was not used,
+    # so the agent opens with that context rather than as a cold call.
+    booking_invite_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
     # Normalised outcome across providers, decided once the call ends. `status`
     # stays exactly as the provider reported it; this is what the product reasons
     # about. no_answer | busy | voicemail | immediate_disconnect | conversation
@@ -828,6 +837,95 @@ class AuthSession(Base):
     revoked_reason: Mapped[str] = mapped_column(String(40), default="")
     user_agent: Mapped[str] = mapped_column(String(300), default="")
     ip: Mapped[str] = mapped_column(String(64), default="")
+
+
+# ───────────────────── Human handoff: booking link by SMS ─────────────────────
+
+
+class BookingInvite(Base):
+    """A booking link texted to a prospect who asked for a person on a call.
+
+    One per source call (the unique constraint, not a prior read, is what makes a
+    retried webhook produce one invite). `status` is the booking side only; how
+    the text itself fared lives on `SmsMessage`, so a late delivery report can
+    never move a booking backwards.
+    """
+
+    __tablename__ = "booking_invites"
+    __table_args__ = (UniqueConstraint("source_call_id", name="uq_booking_invite_call"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("bki"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    source_call_id: Mapped[str] = mapped_column(String(40), index=True)
+    # Unguessable capability for the public booking page (secrets.token_urlsafe).
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    phone: Mapped[str] = mapped_column(String(40))  # E.164, the number the prospect agreed to
+    reason: Mapped[str] = mapped_column(String(40), default="prospect_requested_human")
+    # waiting | booked | paused | stopped | expired
+    status: Mapped[str] = mapped_column(String(20), default="waiting", index=True)
+    consent_recorded_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    first_opened_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_opened_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    booked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    calendly_event_uri: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    calendly_invitee_uri: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    meeting_start_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # How the Calendly booking was tied to this invite: token | email | phone
+    match_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    followup_count: Mapped[int] = mapped_column(Integer, default=0)
+    # The follow-up scheduler claims work by this column; NULL means nothing is due.
+    next_followup_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    followup_lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_followup_call_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    stopped_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # manual | opted_out | do_not_call | not_interested | expired
+    stop_reason: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    error: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class SmsMessage(Base):
+    """One text message, and the queue row that sends it.
+
+    Our id doubles as the gateway's message id, so a retried submission is
+    refused by the gateway as a duplicate instead of texting the prospect twice.
+    """
+
+    __tablename__ = "sms_messages"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_sms_idempotency"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("sms"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    booking_invite_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    lead_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    # outbound: a text we send. inbound: the prospect's reply, from the phone's
+    # signed webhook (recipient then holds the sender's number).
+    direction: Mapped[str] = mapped_column(String(10), default="outbound", server_default="outbound")
+    purpose: Mapped[str] = mapped_column(String(20), default="booking_link")  # booking_link | resend | test | reply
+    provider: Mapped[str] = mapped_column(String(20), default="smsgate")
+    provider_message_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    recipient: Mapped[str] = mapped_column(String(40))
+    body: Mapped[str] = mapped_column(Text, default="")
+    # queued | processed | sent | delivered | failed — only ever moves forward.
+    # An inbound reply is `received`.
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    provider_state: Mapped[str] = mapped_column(String(20), default="")
+    idempotency_key: Mapped[str] = mapped_column(String(120))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # When the worker next submits (no provider id yet) or polls the gateway.
+    next_check_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
 # ───────────────────────────── Platform operations ─────────────────────────────

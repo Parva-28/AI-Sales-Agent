@@ -15,6 +15,7 @@ import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../com
 import { EnrichmentPanel, queueMessage, type QueueResult } from '../../components/shared/EnrichmentPanel';
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { RecoveryPanel } from '../../components/shared/RecoveryPanel';
+import { BookingPanel } from '../../components/shared/BookingPanel';
 import { LanguageSelect } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -428,6 +429,9 @@ export const LeadDetailPage: React.FC = () => {
               </p>
             )}
           </Card>
+
+          {/* Renders itself away unless the prospect asked for a person and got a booking link. */}
+          <BookingPanel leadId={lead.id} />
 
           {/* Renders itself away unless a call was actually dropped for this lead. */}
           <RecoveryPanel leadId={lead.id} />

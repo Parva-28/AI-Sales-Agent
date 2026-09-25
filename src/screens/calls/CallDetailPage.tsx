@@ -7,11 +7,19 @@ import { Button } from '../../components/ui/Button';
 import { ScoreRing } from '../../components/ui/ScoreRing';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
 import { CallWaveform } from '../../components/ui/CallWaveform';
+import { BookingPanel } from '../../components/shared/BookingPanel';
 import { api, errorText } from '../../lib/api';
 import type { Call } from '../../lib/types';
 import { fmtDateTime, fmtDuration, titleCase } from '../../lib/format';
 
 const LIVE = ['queued', 'ringing', 'in_progress'];
+
+/** System events of the booking-link exchange, shown as dividers in the transcript. */
+const BOOKING_EVENTS: Record<string, string> = {
+  booking_consent: 'text-success',
+  booking_declined: 'text-text-secondary',
+  booking_unavailable: 'text-warning'
+};
 
 export const CallDetailPage: React.FC = () => {
   const { callId } = useParams<{ callId: string }>();
@@ -217,6 +225,8 @@ export const CallDetailPage: React.FC = () => {
             </Card>
           )}
 
+          <BookingPanel callId={call.id} />
+
           <Card>
             <h2 className="text-sm font-semibold mb-4">Transcript</h2>
             {!call.transcript?.length ? (
@@ -228,6 +238,13 @@ export const CallDetailPage: React.FC = () => {
                        className="flex items-center gap-3 text-xs font-semibold text-success">
                     <span className="h-px flex-1 bg-border-soft" />
                     Call transferred to a person · {t.text.replace(/^Transferred to /, '')}
+                    <span className="h-px flex-1 bg-border-soft" />
+                  </div>
+                ) : t.speaker === 'system' && BOOKING_EVENTS[t.kind || ''] ? (
+                  <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
+                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', BOOKING_EVENTS[t.kind || ''])}>
+                    <span className="h-px flex-1 bg-border-soft" />
+                    {t.text}
                     <span className="h-px flex-1 bg-border-soft" />
                   </div>
                 ) : (
@@ -243,6 +260,8 @@ export const CallDetailPage: React.FC = () => {
                         {t.speaker === 'agent'
                           ? t.kind === 'voicemail'
                             ? 'AI agent · voicemail'
+                            : t.kind === 'booking_offer'
+                            ? 'AI agent · asked to text a booking link'
                             : 'AI agent'
                           : t.speaker === 'system'
                           ? 'Answering machine'

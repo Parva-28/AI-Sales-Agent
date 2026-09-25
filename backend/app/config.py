@@ -152,6 +152,38 @@ class Settings(BaseSettings):
     resend_reply_to: str = ""
     resend_webhook_secret: str = ""
 
+    # ── Human handoff: booking link by SMS (SMSGate) + Calendly ──
+    # SMSGate relays SMS through an Android phone's SIM. Credentials stay on the
+    # backend; the frontend only ever sees the booking page's own token.
+    smsgate_enabled: bool = False
+    smsgate_base_url: str = "https://api.sms-gate.app/3rdparty/v1"
+    smsgate_username: str = ""
+    smsgate_password: str = ""
+    smsgate_device_id: str = ""
+    # How long the gateway may hold a message before giving up on it. A booking
+    # link that arrives hours after the call is confusing, so keep it short.
+    smsgate_ttl_seconds: int = 7200
+    # Replies (STOP) reach us only as the phone's signed `sms:received` webhook:
+    # SMSGate's inbox API does not exist in Cloud mode. This is the key shown in
+    # the app under Settings -> Webhooks -> Signing Key.
+    smsgate_webhook_signing_key: str = ""
+    # A follow-up call waits unless the gateway phone was seen this recently: a
+    # STOP sitting on an offline phone has not reached us yet.
+    smsgate_max_silence_minutes: int = 60
+    # Calendly read API (Personal Access Token). Webhooks are not used, so the
+    # free plan works: bookings are verified by reading the API.
+    calendly_token: str = ""
+    calendly_event_type_url: str = ""
+    calendly_api_base: str = "https://api.calendly.com"
+    # Automatic follow-up calls stay off until STOP replies are proven to reach
+    # this server on the real gateway phone. Links, texts and booking checks
+    # work either way.
+    booking_followup_enabled: bool = False
+    # A workspace may override both of these in Settings -> Calling.
+    booking_followup_minutes: int = 1440
+    booking_max_followup_calls: int = 1
+    booking_link_expiry_days: int = 14
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -178,6 +210,14 @@ class Settings(BaseSettings):
     @property
     def email_configured(self) -> bool:
         return bool(self.resend_api_key and self.resend_from_email)
+
+    @property
+    def sms_configured(self) -> bool:
+        return bool(self.smsgate_enabled and self.smsgate_base_url and self.smsgate_username and self.smsgate_password)
+
+    @property
+    def calendly_configured(self) -> bool:
+        return bool(self.calendly_token)
 
     class Config:
         env_file = ".env"

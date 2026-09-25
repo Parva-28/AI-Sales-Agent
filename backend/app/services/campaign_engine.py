@@ -500,7 +500,9 @@ async def handle_status(db: AsyncSession, call: Call, twilio_status: str, durati
         # their enrolment; this one has only itself to count attempts on. A drop
         # now being recovered by email is not redialled — that email is the next
         # contact, and two channels at once is what makes outreach feel like spam.
-        if not recovered:
+        # A booking follow-up is already the one extra call the prospect gets;
+        # retrying it would turn one follow-up into several.
+        if not recovered and not call.booking_invite_id:
             schedule_call_retry(call, await db.get(Lead, call.lead_id) if call.lead_id else None)
         call.analyzed = True
         call.summary = {"voicemail": "Reached voicemail — left a message.",

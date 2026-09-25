@@ -539,6 +539,24 @@ Languages without a Sarvam voice use Twilio `<Say>`. Indian-language agents code
 someone is transferred there with TwiML `<Dial>` while still on the line; the transfer is recorded in the
 transcript. Leave it empty and the agent says a colleague will be in touch instead.
 
+**Booking link by text** — when SMS (SMSGate) and Calendly are configured, a prospect who asks for a
+person is first asked: *"I can text you a link to choose a suitable time with our team. Shall I send it
+to this number?"* The answer is read by code, not the model: only a clear yes records consent (a system
+line in the transcript), creates one booking invite for that call and queues one SMS to
+`FRONTEND_URL/b/<token>`. A no falls back to the transfer or callback above. The page embeds the
+Calendly event; when Calendly reports a booking, the backend confirms it through Calendly's read API
+(free plan — no webhooks) before anything says "booked"; if the tab closes first, the same API is
+searched for the invite's token before any follow-up. STOP replies arrive as the gateway phone's
+signed `sms:received` webhook (SMSGate has no readable inbox in Cloud mode) — register it with
+`scripts/register_sms_webhook.py`. Automatic follow-up calls are **off by default**
+(`BOOKING_FOLLOWUP_ENABLED`); when on, the AI calls once, `BOOKING_FOLLOWUP_MINUTES` after the text was
+*confirmed sent*, inside the prospect's calling hours, after checking Calendly and the gateway phone
+right before dialling. It never calls about a text that failed or was never confirmed, or someone who
+booked, replied STOP, is on Do-Not-Call or was stopped, and it pauses rather than guesses when Calendly
+or the gateway phone cannot be checked. Progress is shown on the lead and call pages; settings and a
+test SMS are under Settings → Calling. Keys: `SMSGATE_*`, `CALENDLY_*`, `BOOKING_*` in
+[backend/.env.example](backend/.env.example); rollout in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#booking-links-by-sms-railway).
+
 Call statuses: `queued`, `ringing`, `in_progress`, `completed`, `no_answer`, `busy`, `failed`, `voicemail`, `canceled`.
 
 **Inbound calls** — point the Twilio number's voice webhook at `<PUBLIC_BASE_URL>/api/v1/twilio/voice/inbound` and its status callback at `/api/v1/twilio/voice/status` (HTTP POST).

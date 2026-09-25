@@ -22,7 +22,7 @@ from app.services.telephony import delete_recordings
 from app.models.db_models import (
     AgentSession, AuditLog, AuthSession, BusinessProfile, Call, Campaign, CampaignLead, Delivery, DiscoveryRun, DoNotCall,
     FraudFlag, Lead, Match, Meeting, Notification, TalentProfile, Tenant, UsageRecord, User, EnrichmentJob,
-    LeadSegment, utcnow,
+    LeadSegment, BookingInvite, SmsMessage, utcnow,
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -146,6 +146,8 @@ async def _erase_workspace(db: AsyncSession, tenant_id: str) -> None:
         delete(AgentSession).where(both_sides(AgentSession)),
         delete(Meeting).where(both_sides(Meeting)),
         delete(Match).where(both_sides(Match)),
+        delete(SmsMessage).where(SmsMessage.tenant_id == tenant_id),
+        delete(BookingInvite).where(BookingInvite.tenant_id == tenant_id),
         delete(CampaignLead).where(CampaignLead.tenant_id == tenant_id),
         delete(Call).where(Call.tenant_id == tenant_id),
         delete(Campaign).where(Campaign.tenant_id == tenant_id),

@@ -12,7 +12,8 @@ import { useI18n } from '../../lib/i18n';
 const REFRESH_MS = 15000;
 
 const VERDICTS: Record<CallVerdict, { label: string; tone: string; icon: React.ComponentType<{ className?: string }> }> = {
-  meeting: { label: 'Meeting booked', tone: 'bg-success-tint text-success border-success/40', icon: CalendarCheck },
+  // A time said on the call is what the prospect asked for; only Calendly confirms a booking.
+  meeting: { label: 'Meeting requested', tone: 'bg-success-tint text-success border-success/40', icon: CalendarCheck },
   interested: { label: 'Interested', tone: 'bg-success-tint text-success border-success/40', icon: ThumbsUp },
   callback: { label: 'Callback scheduled', tone: 'bg-accent-tint text-accent border-accent/40', icon: CalendarClock },
   missed: { label: 'Missed call', tone: 'bg-warning-tint text-ink border-warning/50', icon: PhoneMissed },
@@ -60,7 +61,7 @@ const Headline: React.FC<{ o: CallOutcome }> = ({ o }) => {
   const tz = o.lead?.timezone;
   switch (o.verdict) {
     case 'meeting':
-      return <span>{t('Meeting')}: {o.meetingAt && <Moment iso={o.meetingAt} tz={tz} />}</span>;
+      return <span>{t('Asked to meet at')}: {o.meetingAt && <Moment iso={o.meetingAt} tz={tz} />} · {t('not yet on a calendar')}</span>;
     case 'interested':
       return <span>{t('Handed to your team. No meeting time was given on the call, so your team arranges it.')}</span>;
     case 'callback':
@@ -122,7 +123,7 @@ export const CallOutcomesPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title={t('Call outcomes')}
-        subtitle={t('What happened on every AI call: meetings booked, callbacks, missed calls and when the AI tries again, and prospects who were not a fit.')}
+        subtitle={t('What happened on every AI call: meetings requested, callbacks, missed calls and when the AI tries again, and prospects who were not a fit.')}
       />
       <ErrorBanner message={error} />
 

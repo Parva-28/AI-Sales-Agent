@@ -37,15 +37,23 @@ async def apply_agent_intent(db: AsyncSession, call: Call, intent: str, callback
     if intent == "callback" and callback_at:
         call.callback_requested_at = callback_at
     if intent in ("interested", "handoff") and meeting_at:
+        # A time spoken on the call is what the prospect asked for, not a booking:
+        # nothing has checked it against anyone's calendar.
         call.meeting_at = meeting_at
         who = (lead.prospect_name or lead.company_name or "a prospect") if lead else "a prospect"
-        notify(db, call.tenant_id, "meeting.booked", f"Meeting booked with {who}",
-               f"Agreed on the AI call for {meeting_at.strftime('%d %b %Y, %H:%M')} UTC.", "/call-outcomes")
+        notify(db, call.tenant_id, "meeting.booked", f"Meeting time requested by {who}",
+               f"They asked for {meeting_at.strftime('%d %b %Y, %H:%M')} UTC on the AI call. "
+               "It is not on a calendar yet — confirm it with them.", "/call-outcomes")
     if intent == "do_not_call" and lead:
         lead.status = "do_not_call"
         if lead.phone and not (await db.execute(select(DoNotCall.id).where(
                 DoNotCall.tenant_id == call.tenant_id, DoNotCall.phone == lead.phone))).first():
             db.add(DoNotCall(tenant_id=call.tenant_id, phone=lead.phone, reason="Prospect asked not to be called"))
+    if intent in ("not_interested", "do_not_call") and lead:
+        from app.services import booking  # the booking service imports the dialler, which imports this module
+
+        # A no on any call ends the booking-link follow-up too.
+        await booking.stop_open_invites_for_lead(db, call.tenant_id, lead.id, intent)
 
 
 async def analyze_call(db: AsyncSession, call: Call) -> Call:
@@ -58,8 +66,9 @@ async def analyze_call(db: AsyncSession, call: Call) -> Call:
         return call
 
     ctx = await build_context(db, call)
+    speakers = {"agent": ctx.agent_name, "system": "[Note]"}  # a system note is not the prospect speaking
     transcript = "\n".join(
-        f"{ctx.agent_name if t.get('speaker') == 'agent' else 'Prospect'}: {t.get('text', '')}" for t in call.transcript
+        f"{speakers.get(t.get('speaker'), 'Prospect')}: {t.get('text', '')}" for t in call.transcript
     )
     prompt = gemini_service.load_prompt("call_analysis_prompt.txt").format(
         agent_name=ctx.agent_name, company_name=ctx.company_name, signoff=ctx.signoff, services=ctx.services,

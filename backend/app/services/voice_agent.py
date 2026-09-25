@@ -57,6 +57,8 @@ class AgentContext:
     handoff_party: str = "a member of our team"  # who follows up after the AI hands over
     # Whether asking for a person can actually transfer the call.
     can_transfer: bool = False
+    # Whether asking for a person gets the offer of a booking link by text.
+    can_text_link: bool = False
     signoff: str = "our team"
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -69,6 +71,8 @@ def call_is_recorded(call: Call) -> bool:
 
 
 async def build_context(db: AsyncSession, call: Call) -> AgentContext:
+    from app.services import booking  # imports the dialler, which imports this module
+
     profile = (await db.execute(select(BusinessProfile).where(BusinessProfile.tenant_id == call.tenant_id))).scalar_one_or_none()
     lead = await db.get(Lead, call.lead_id) if call.lead_id else None
     campaign = await db.get(Campaign, call.campaign_id) if call.campaign_id else None
@@ -93,10 +97,11 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         language=call.language or "en",
         timezone=valid_tz(lead.timezone if lead else None) or (campaign.default_timezone if campaign else "UTC") or "UTC",
         voicemail_message=(campaign.voicemail_message if campaign else "") or "",
-        prior_context=await _recovery_context(db, call),
+        prior_context=await _recovery_context(db, call) or await booking.followup_context(db, call),
         recorded=call_is_recorded(call),
         handoff_party=handoff_party(account_type, company),
         can_transfer=bool(call.channel == "phone" and tenant and tenant.handoff_number),
+        can_text_link=await booking.can_offer(db, call),
         signoff=signoff(account_type, company),
     )
 
@@ -138,7 +143,8 @@ def _local_now(tz: str) -> datetime:
 def _transcript_text(transcript: list[dict[str, Any]], ctx: AgentContext) -> str:
     lines = []
     for t in transcript:
-        who = ctx.agent_name if t.get("speaker") == "agent" else "Prospect"
+        # A system note (a transfer, a consent record) is not something the prospect said.
+        who = {"agent": ctx.agent_name, "system": "[Note]"}.get(t.get("speaker"), "Prospect")
         lines.append(f"{who}: {t.get('text', '')}")
     return "\n".join(lines) or "(the call has just connected — nothing said yet)"
 
@@ -158,18 +164,40 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
                   "Otherwise respond to what they said and ask your next question."),
         "silence": "The prospect has not said anything. Politely check whether they can hear you.",
         "wrap_up": "The call has run long. Thank the prospect, propose the next step, and close the call.",
+        # The booking-link exchange. Code decides what happens; these only phrase it.
+        "booking_unclear": ("You have just asked whether you may text them a link to choose a time with our team, "
+                            "and their answer was not a clear yes or no. Respond briefly to what they said, then ask "
+                            "again, plainly, whether you may text the link to this number. This is a question, not "
+                            "a closing line."),
+        "booking_declined": ("The prospect has not agreed to receive the booking link by text, and nothing was sent. "
+                             "Do not offer it again. Acknowledge that politely, then {handoff}, and set \"intent\": "
+                             "\"handoff\". If they said they are not interested at all, close politely with "
+                             "\"intent\": \"not_interested\" instead."),
+        "booking_unavailable": ("You offered to text a booking link, but it cannot be sent right now. Apologise "
+                                "briefly, then {handoff}, and set \"intent\": \"handoff\"."),
+        "booking_sent": ("The prospect agreed, and the booking link is being texted to this number now. Thank them, "
+                         "say they can choose any time that suits them and will get a confirmation once they book, "
+                         "and close the call politely. Never say the meeting is already booked."),
     }
     disclosure = "mention the call may be recorded for quality, " if ctx.recorded else ""
     instructions["opening"] = instructions["opening"].format(recording_disclosure=disclosure)
     instructions["inbound"] = instructions["inbound"].format(recording_disclosure=disclosure)
+    person = (f"tell them you are putting them through to {ctx.handoff_party} right now" if ctx.can_transfer
+              else f"say {ctx.handoff_party} will contact them shortly")
+    for key in ("booking_declined", "booking_unavailable"):
+        instructions[key] = instructions[key].format(handoff=person)
+    handoff_instruction = person
+    if ctx.can_text_link:
+        # The platform replaces this reply with the exact offer question; asking it is
+        # the only thing a handoff may do until the prospect has said yes.
+        handoff_instruction = ("do not close the call: ask, as a question, \"I can text you a link to choose a "
+                               "suitable time with our team. Shall I send it to this number?\" in the call's language")
     lang = get_language(ctx.language)
     prompt = gemini_service.load_prompt("call_agent_prompt.txt").format(
         agent_name=ctx.agent_name,
         company_name=ctx.company_name,
         handoff_party=ctx.handoff_party,
-        handoff_instruction=(f"tell them you are putting them through to {ctx.handoff_party} right now"
-                     if ctx.can_transfer else
-                     f"say {ctx.handoff_party} will contact them shortly"),
+        handoff_instruction=handoff_instruction,
         company_description=ctx.company_description,
         services=ctx.services,
         value_props=ctx.value_props,

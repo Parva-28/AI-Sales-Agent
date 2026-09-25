@@ -30,6 +30,8 @@ RATE_LIMITS: list[tuple[str | None, str, bool, int, int]] = [
     ("POST", "/api/v1/calls/dial", True, 20, 60),
     (None, "/api/v1/voice/", False, 60, 60),
     (None, "/api/v1/twilio/", False, 600, 60),
+    # The booking page is public; each prospect loads it a handful of times.
+    (None, "/api/v1/public/booking/", False, 30, 60),
     (None, "/api/v1/public/", False, 60, 60),
     (None, "/api/v1/", False, 600, 60),
 ]
