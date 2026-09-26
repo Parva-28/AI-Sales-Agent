@@ -9,6 +9,8 @@ from typing import List, Optional
 from pydantic_settings import BaseSettings
 
 DEFAULT_JWT_SECRET = "dev-only-insecure-secret-change-before-deploying"
+# Where the Capacitor shells serve the app from: Android (androidScheme https) and iOS.
+NATIVE_APP_ORIGINS = ("https://localhost", "capacitor://localhost")
 
 
 class Settings(BaseSettings):
@@ -243,7 +245,12 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        # The Android and iOS apps are the web app served from inside the phone, at
+        # these origins. A deployment's CORS_ORIGINS usually lists only its website,
+        # which left the apps unable to sign in (seen 26 Sep 2026: preflight 400).
+        # Safe to always allow: the API sends no cookies (allow_credentials=False).
+        return origins + [o for o in NATIVE_APP_ORIGINS if o not in origins]
 
     @property
     def platform_admin_email_list(self) -> List[str]:
