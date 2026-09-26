@@ -362,6 +362,24 @@ class FollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.plan(second)).state, "callback_scheduled", "the thread's last text was theirs")
         self.assertEqual((await self.plan(first)).state, "retry_scheduled", "the earlier lead is untouched")
 
+    async def test_a_phone_shared_across_workspaces_answers_the_workspace_that_texted_last(self):
+        """Seen on 26 Sep 2026: the team's one phone was on leads in several workspaces,
+        so every reply was 'ambiguous' and the time a prospect sent got no answer."""
+        other_tenant = Tenant(name="Another workspace")
+        self.db.add(other_tenant)
+        await self.db.flush()
+        theirs = await self.a_lead(tenant=other_tenant)  # the same phone number
+        await self.finish(await self.a_call(theirs), "busy")
+        later = NOW + timedelta(minutes=5)
+        mine = await self.a_lead(prospect_name="Mine")
+        call = await self.a_call(mine)
+        with patch.multiple("app.services.call_analysis", utcnow=lambda: later),                 patch("app.services.followup.utcnow", return_value=later), patch.multiple(settings, **SMS_ON, **EMAIL_ON):
+            await handle_status(self.db, call, "no-answer", 0, None)
+        taken, replies = await self.reply("At 3 PM", at=later + timedelta(minutes=1))
+        self.assertEqual(len(replies), 1, "the prospect gets an answer")
+        self.assertEqual((await self.plan(mine)).state, "callback_scheduled")
+        self.assertEqual((await self.plan(theirs)).state, "retry_scheduled", "the other workspace is untouched")
+
     async def test_workspaces_are_isolated(self):
         other_tenant = Tenant(name="Another workspace")
         self.db.add(other_tenant)

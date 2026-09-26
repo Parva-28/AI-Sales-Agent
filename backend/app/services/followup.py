@@ -984,7 +984,7 @@ async def expire_stale(db: AsyncSession, now: datetime) -> int:
 REPLY_WINDOW = timedelta(days=14)
 # How much later one lead's text must be than another's on the same number for a
 # reply to be taken as answering it.
-LATEST_TEXT_MARGIN = timedelta(minutes=2)
+LATEST_TEXT_MARGIN = timedelta(seconds=30)
 MAX_AUTO_REPLIES = 8
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _UNIT = r"(m|min|mins|minute|minutes|minat|h|hr|hrs|hour|hours|ghanta|ghante)"
@@ -1376,12 +1376,13 @@ async def apply_inbound_sms(db: AsyncSession, sender: str, text: str, message_id
 
     if len(latest) > 1:
         # One phone can stand for several leads (a switchboard, or a demo list on the
-        # team's one verified phone). A reply answers the last text in that SMS thread,
-        # so within one workspace the lead texted clearly last owns it. Texts close
-        # together, or from different workspaces, stay ambiguous.
+        # team's one verified phone), even across workspaces. Every workspace texts
+        # from the same gateway phone, so the person sees one SMS thread and a reply
+        # answers its last text: the conversation texted clearly last owns it. Only
+        # texts sent at almost the same moment stay ambiguous for a person to sort out.
         ranked = sorted(latest.items(), key=lambda item: item[1][0], reverse=True)
         (top_key, (top_at, _)), (_, (next_at, _)) = ranked[0], ranked[1]
-        if len({key[0] for key in latest}) == 1 and top_at - next_at >= LATEST_TEXT_MARGIN:
+        if top_at - next_at >= LATEST_TEXT_MARGIN:
             latest = {top_key: latest[top_key]}
     if len(latest) != 1:
         for p in plans:
