@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, ExternalLink, Flame, Mail, Phone, PhoneCall, Plus, Trash2, Upload, Users } from 'lucide-react';
+import { Download, ExternalLink, Flame, Loader2, Mail, Phone, PhoneCall, Plus, Trash2, Upload, Users } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -21,12 +21,18 @@ const PAGE_SIZE = 25;
 
 const AddLeadModal: React.FC<{ open: boolean; onClose: () => void; onCreated: (l: Lead) => void }> = ({ open, onClose, onCreated }) => {
   const { t } = useI18n();
-  const [form, setForm] = useState({ prospectName: '', companyName: '', phone: '', email: '', country: '', defaultCountryCode: '+91', requirementText: '' });
+  const [form, setForm] = useState({ prospectName: '', companyName: '', companyWebsite: '', phone: '', email: '', country: '', defaultCountryCode: '+91', requirementText: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // The same rule as the API: a phone or email, or a company name and website for
+    // Contact Discovery to search.
+    if (!form.phone.trim() && !form.email.trim() && !(form.companyName.trim() && form.companyWebsite.trim())) {
+      setError(t('Provide a phone number or email, or a company name and website.'));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -51,6 +57,10 @@ const AddLeadModal: React.FC<{ open: boolean; onClose: () => void; onCreated: (l
             <Label>{t('Company')}</Label>
             <Input value={form.companyName} onChange={set('companyName')} />
           </div>
+          <div className="sm:col-span-2">
+            <Label hint={t('lets Contact Discovery find a missing email or phone')}>{t('Website')}</Label>
+            <Input value={form.companyWebsite} onChange={set('companyWebsite')} placeholder="https://www.example.co.in" />
+          </div>
           <div>
             <Label hint={t('with country code, or set default')}>{t('Phone')}</Label>
             <Input value={form.phone} onChange={set('phone')} placeholder="+91 98450 12345" />
@@ -68,6 +78,9 @@ const AddLeadModal: React.FC<{ open: boolean; onClose: () => void; onCreated: (l
             <Input value={form.country} onChange={set('country')} />
           </div>
         </div>
+        <p className="text-xs text-text-secondary">
+          {t('Give a phone or email, or leave both empty and give the company name and website: Contact Discovery then looks for them on the company website.')}
+        </p>
         <div>
           <Label hint={t('helps the AI agent')}>{t('Their need')}</Label>
           <Textarea rows={2} value={form.requirementText} onChange={set('requirementText')} />
@@ -453,6 +466,30 @@ export const LeadsPage: React.FC = () => {
                         <Phone className={`w-4 h-4 ${l.phone ? 'text-success' : 'opacity-30'}`} aria-label={l.phone ? t('Has phone') : t('No phone')} />
                         <Mail className={`w-4 h-4 ${l.email ? 'text-success' : 'opacity-30'}`} aria-label={l.email ? t('Has email') : t('No email')} />
                       </span>
+                      {/* Contacts found after the lead was generated, and by which tool. */}
+                      {(l.discoveredContacts?.email || l.discoveredContacts?.phone) && (
+                        <span className="flex flex-wrap gap-1 mt-1">
+                          {(['email', 'phone'] as const).map((k) => {
+                            const by = l.discoveredContacts?.[k];
+                            if (!by || (k === 'phone' && by === 'hunter')) return null;
+                            const tool = by === 'hunter' ? 'Hunter API' : 'Website Contact Scraper';
+                            return (
+                              <Badge key={k} size="sm" variant={by === 'hunter' ? 'evidence' : 'success'}
+                                title={t('{field} discovered after lead generation using {tool}', { field: k === 'email' ? t('Email') : t('Phone'), tool })}>
+                                {k === 'email' ? t('Email') : t('Phone')} · {by === 'hunter' ? t('Hunter') : t('Scraped')}
+                              </Badge>
+                            );
+                          })}
+                        </span>
+                      )}
+                      {l.enrichmentStatus && ['queued', 'running', 'retrying'].includes(l.enrichmentStatus) && (
+                        <span className="flex items-center gap-1 mt-1 text-[10px] text-accent whitespace-nowrap">
+                          <Loader2 className="w-3 h-3 animate-spin" /> {t('Finding contacts…')}
+                        </span>
+                      )}
+                      {l.enrichmentStatus === 'needs_review' && (
+                        <span className="block mt-1 text-[10px] text-warning whitespace-nowrap">{t('Contacts to review')}</span>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       <StatusBadge status={l.status} />

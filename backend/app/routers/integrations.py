@@ -21,7 +21,7 @@ from app.core.security import CurrentUser, client_ip, decrypt_secret, encrypt_se
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
 from app.models.db_models import Call, Delivery, Lead, Tenant, utcnow
-from app.services import crm
+from app.services import crm, enrichment
 from app.services.crm import CrmError
 from app.services.integrations import HubSpotError, call_note, deliver_webhook, hubspot_verify, lead_note
 from app.services.phones import normalize_phone, phone_digits
@@ -219,6 +219,7 @@ async def _import(db: AsyncSession, current: CurrentUser, provider: str, default
     existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == current.tenant_id))).scalars().all())
     quota = await remaining_lead_quota(db, current.tenant)
     created = duplicates = skipped = 0
+    imported: list[Lead] = []
     for c in contacts:
         phone = normalize_phone(c["phone"], default_country_code)
         email = (c["email"] or "").lower() or None
@@ -233,7 +234,7 @@ async def _import(db: AsyncSession, current: CurrentUser, provider: str, default
             break
         existing.add(key)
         name = " ".join(x for x in (c["first_name"], c["last_name"]) if x) or None
-        db.add(Lead(
+        imported.append(Lead(
             tenant_id=current.tenant_id, origin="crm", dedupe_key=key, prospect_name=name, title=c["title"],
             company_name=c["company"], company_website=c["website"], email=email, phone=phone,
             location=c["city"], country=c["country"],
@@ -241,12 +242,18 @@ async def _import(db: AsyncSession, current: CurrentUser, provider: str, default
             source_platform=SOURCE_NAMES[provider], source_url=c["ref"],
             field_sources={"crm": provider}, data_confidence="high",
         ))
+        db.add(imported[-1])
         created += 1
+    queued = 0
     if created:
         record_usage(db, current.tenant_id, "lead_created", created)
+        await db.flush()
+        queued = enrichment.enqueue_new_leads(db, current.tenant_id, imported)
     audit(db, f"integration.{provider}_import", tenant_id=current.tenant_id, actor_user_id=current.id,
           actor_email=current.user.email, detail={"created": created, "duplicates": duplicates}, ip=client_ip(request))
     await db.commit()
+    if queued:
+        enrichment.run_soon()
     return {"fetched": len(contacts), "created": created, "duplicates": duplicates, "skipped": skipped}
 
 
@@ -372,6 +379,7 @@ async def public_create_leads(leads: list[PublicLead], tenant: Tenant = Depends(
     """Push leads from a CRM, form or Zapier. Deduplicated by phone/email."""
     existing = set((await db.execute(select(Lead.dedupe_key).where(Lead.tenant_id == tenant.id))).scalars().all())
     created, results = 0, []
+    pushed: list[Lead] = []
     for item in leads[:500]:
         phone = normalize_phone(item.phone) if item.phone else None
         email = item.email.lower() if item.email else None
@@ -390,12 +398,17 @@ async def public_create_leads(leads: list[PublicLead], tenant: Tenant = Depends(
                     data_confidence="high")
         db.add(lead)
         await db.flush()
+        pushed.append(lead)
         created += 1
         results.append({"status": "created", "id": lead.id})
+    queued = 0
     if created:
         record_usage(db, tenant.id, "lead_created", created)
+        queued = enrichment.enqueue_new_leads(db, tenant.id, pushed)
     record_usage(db, tenant.id, "api_request", 1)
     await db.commit()
+    if queued:
+        enrichment.run_soon()
     return {"created": created, "results": results}
 
 

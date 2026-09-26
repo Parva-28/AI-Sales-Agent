@@ -140,7 +140,13 @@ Leave `CRON_SECRET` **unset**. With the scheduler in-process, the
 - Email: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_FROM_NAME`,
   `RESEND_REPLY_TO` and `RESEND_WEBHOOK_SECRET`.
 - Discovery: `TAVILY_API_KEY`, `X_BEARER_TOKEN`, `SAM_GOV_API_KEY`,
-  `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`.
+  `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`. `TAVILY_API_KEY` also finds a
+  lead's official website for contact discovery.
+- Contact discovery (optional): `HUNTER_API_KEY` for the email fallback. The
+  website scraper needs no key. Tuning: `HUNTER_DOMAIN_SEARCH_LIMIT`,
+  `HUNTER_MIN_SCORE`, `CONTACT_SCRAPE_MAX_PAGES`, `CONTACT_SCRAPE_CACHE_HOURS`,
+  `CONTACT_DISCOVERY_ON_SAVE`. See "Contact discovery" in
+  [LEAD_WORKFLOWS.md](LEAD_WORKFLOWS.md#contact-discovery).
 - Billing: `STRIPE_SECRET_KEY`, or `MANUAL_BILLING=true` for invoice billing.
   With neither, paid plan changes are blocked.
 - Booking link by SMS: `SMSGATE_*`, `CALENDLY_*` and `BOOKING_*`. The order
@@ -241,7 +247,7 @@ With `RUN_SCHEDULER=true` the API process runs these timers:
 | delivery | 15 s | Pushes events to the customer webhook and every connected CRM (HubSpot, Zoho CRM, Pipedrive) |
 | email-outbox | 10 s | Sends queued emails through Resend |
 | jobs | 20 s | Runs call analysis and discovery chunks from `background_jobs` |
-| enrichment | 30 s | Reads company websites for public contacts |
+| enrichment | 30 s | Contact discovery: finds a lead's company website and reads its public contacts; Hunter fallback for email |
 | recovery | 15 s | Sends recovery first emails and follow-ups |
 | discovery | 30 min | Starts continuous discovery runs that are due |
 | session-cleanup | 24 h | Removes finished sign-in sessions |

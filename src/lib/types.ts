@@ -166,6 +166,10 @@ export interface Lead {
   recommendedApproach: RecommendedApproach | null;
   marketIntelligence: MarketIntelligence | null;
   enrichedAt: string | null;
+  /** Which scraper or provider filled each field after the lead was generated (null: it came with the lead). */
+  discoveredContacts: { email: ContactProvider | null; phone: ContactProvider | null };
+  /** Contact discovery job status; only on the lead list. */
+  enrichmentStatus?: string | null;
   status: LeadStatus;
   interestScore: number;
   isHot: boolean;
@@ -174,6 +178,97 @@ export interface Lead {
   createdAt: string;
   updatedAt: string;
   calls?: Call[];
+}
+
+// ── Contact discovery (missing email / phone) ──
+export type ContactProvider = 'website_contact_scraper' | 'hunter';
+
+export interface ContactEvidence {
+  provider: ContactProvider;
+  method: 'website_scraping' | 'provider_api';
+  sourceUrl: string | null;
+  pageKind: 'home' | 'contact' | 'about' | 'team' | 'other' | 'provider';
+  section?: string;
+  extraction: string;
+  snippet: string;
+  hunterSources?: string[];
+  at: string;
+}
+
+export interface DiscoveredContact {
+  id: string;
+  kind: 'email' | 'phone';
+  value: string;
+  displayValue: string;
+  scope: 'company' | 'person';
+  personName: string | null;
+  role: string | null;
+  method: 'website_scraping' | 'provider_api';
+  provider: ContactProvider;
+  providerLabel: string;
+  providers: ContactProvider[];
+  sourceUrl: string | null;
+  evidence: ContactEvidence[];
+  multipleSources: boolean;
+  /** Distinct pages of the company website that show it. */
+  pagesSeen: number;
+  confidence: 'high' | 'medium' | 'low';
+  verificationStatus: 'not_verified' | 'format_checked' | 'provider_reported_valid' | 'provider_reported_accept_all';
+  verificationNote: string;
+  status: 'applied' | 'alternate' | 'candidate' | 'dismissed';
+  reviewReason: string;
+  onLead: boolean;
+  foundAt: string;
+}
+
+export interface DiscoveryEvent {
+  at: string;
+  tool: string;
+  status: string;
+  message: string;
+  url: string | null;
+}
+
+export interface WebsiteCandidate {
+  url: string;
+  domain: string;
+  via: string[];
+  title: string;
+  score: number;
+  reasons: string[];
+  error: string;
+}
+
+export interface EnrichmentJobView {
+  id: string;
+  status: string;
+  outcome: string | null;
+  attempts: number;
+  maxAttempts: number;
+  message: string;
+  originalMissing: ('email' | 'phone')[];
+  events: DiscoveryEvent[];
+  website: string | null;
+  websiteSource: 'lead' | 'user' | 'email_domain' | 'web_search' | 'company_directory' | null;
+  websiteCandidates: WebsiteCandidate[];
+  /** What the run noticed: js_rendered, website_blocked, hunter_not_configured, hunter_quota_exhausted, … */
+  flags: string[];
+  nextAttemptAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface ContactDiscoveryView {
+  leadId: string;
+  leadWebsite: string | null;
+  missingNow: ('email' | 'phone')[];
+  originalMissing: ('email' | 'phone')[];
+  identity: { sufficient: boolean; reason: string };
+  job: EnrichmentJobView | null;
+  contacts: DiscoveredContact[];
+  suppressed: { phone: boolean; email: boolean };
+  config: { websiteSearch: boolean; hunter: boolean; workerEnabled: boolean };
 }
 
 export interface Paginated<T> {

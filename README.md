@@ -864,7 +864,8 @@ All routes are under `/api/v1`. Interactive documentation is at `/docs`. Routes 
 | Meetings | `GET /meetings` (`upcoming`) · `POST /meetings/{id}/decision` |
 | Saved segments | `GET/POST /lead-segments` and `PUT/DELETE /lead-segments/{id}` |
 | Delivery history | `GET /integrations/deliveries` · `POST /integrations/deliveries/{id}/retry` |
-| Enrichment queue | `GET/POST /enrichment` (progress, queue matching or selected leads, retry completed checks) |
+| Enrichment queue | `GET/POST /enrichment` (progress and counts of contacts found, queue matching or selected leads, retry completed checks) |
+| Contact discovery | `GET /enrichment/leads/{id}` (job, activity log, every contact found with evidence) · `POST /enrichment/leads/{id}/run` (optional `website`) · `POST /enrichment/contacts/{id}/accept` · `POST /enrichment/contacts/{id}/dismiss` |
 | Campaigns | `GET /campaigns` · `POST /campaigns` · `GET/PATCH/DELETE /campaigns/{id}` · `POST /campaigns/{id}/leads` · `DELETE /campaigns/{id}/leads/{lead_id}` · `POST /campaigns/{id}/launch` · `/pause` · `/resume` · `/repeat` |
 | Calls | `GET /calls/languages` · `GET /calls` · `GET /calls/{id}` · `GET /calls/{id}/recording` · `POST /calls/{id}/analyze` · `POST /calls/dial` |
 | Browser calls | `GET /voice/status` · `POST /voice/sessions` · `POST /voice/sessions/{id}/turn` · `POST /voice/sessions/{id}/end` |
@@ -1044,7 +1045,7 @@ Also verified in a real browser: registration, business analysis, live discovery
 | "Cannot reach the server" when signing in locally | On Windows `localhost` can resolve to IPv6 while the API listens on IPv4. Use `VITE_API_BASE_URL=/api/v1` in `.env.local` (dev proxy) and hard-reload the page |
 | `ai_configured: false` | No AI key set, or the backend wasn't restarted after adding one |
 | Discovery returns 0 leads | Keywords too narrow or minimum fit too high. Add `TAVILY_API_KEY` for LinkedIn/X and web sources |
-| Discovered leads have no phone | Tenders, job posts and freelance projects rarely publish contacts. Use **Enrich**, or import your own list |
+| Discovered leads have no phone | Tenders, job posts and freelance projects rarely publish contacts. **Contact Discovery** on the lead page reads the company's own website (and asks Hunter for an email when `HUNTER_API_KEY` is set), or import your own list |
 | Find People shows nobody | No individual has switched on **Let companies find me** yet |
 | Campaign won't launch | Missing Twilio keys, `PUBLIC_BASE_URL` isn't public HTTPS, or the offering isn't approved |
 | "This number is not on the platform's approved call list" | Add the number to `PLATFORM_CALL_ALLOWLIST`, or use your own Twilio account |
@@ -1191,7 +1192,7 @@ it now has a coherent transcript to read rather than four repeated greetings.
 
 - **No live phone call has been placed yet.** The Twilio flow is complete and signature-validated but awaits a phone number and a public URL.
 - **Follow-up emails are drafted, not sent.** An email provider integration is next.
-- **Contact enrichment.** Public tenders and job posts rarely include phone numbers. Next: extract buyer emails from tenders and add a contact finder with sources shown.
+- **Contact enrichment.** Public tenders and job posts rarely include phone numbers. Contact Discovery reads the company's own site (plain HTML, no JavaScript rendering) and optionally asks Hunter for an email; direct personal contacts are found only where a site or Hunter ties them to the person. Next: extract buyer emails from tenders.
 - **LinkedIn** has no public post-search API, and scraping violates its terms. LinkedIn and X posts are found through Tavily web search and X's official API only.
 - **Scaling.** Scheduled jobs take a leased lock, so a second API instance is safe, but the work still runs on one instance at a time and rate limiting stays per instance. Moving the schedulers into their own worker is the next step — see [Operations](docs/OPERATIONS.md#running-more-than-one-instance).
 - **Background delivery.** Events are stored before they are sent and retried with a growing wait (up to 7 attempts over 24 hours), so a restart or an endpoint that is down loses nothing. Sending still happens inside the API process; there is no separate worker.

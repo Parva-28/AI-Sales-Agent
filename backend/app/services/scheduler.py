@@ -19,8 +19,8 @@ from app.core.locks import job_lock
 from app.db import SessionLocal
 from app.models.db_models import (AuthSession, BackgroundJob, BusinessProfile, DiscoveryRun,
                                   Tenant, utcnow)
-from app.services import (booking, campaign_engine, delivery, email_outbox, enrichment, jobs, recovery_runner,
-                          sms_outbox)
+from app.services import (booking, campaign_engine, delivery, email_outbox, enrichment, enrichment_cache, jobs,
+                          recovery_runner, sms_outbox)
 from app.services.discovery import reclaim_stuck_runs
 
 logger = logging.getLogger(__name__)
@@ -115,8 +115,11 @@ async def remove_finished_sessions() -> None:
             BackgroundJob.status.in_(("done", "failed")),
             BackgroundJob.finished_at < utcnow() - timedelta(days=7)))
         await db.commit()
+    cached = await enrichment_cache.purge_expired()
     if result.rowcount:
         logger.info("Removed %s sign-in sessions that ended over 30 days ago", result.rowcount)
+    if cached:
+        logger.info("Removed %s expired contact-discovery cache entries", cached)
     if counters or jobs_removed.rowcount:
         logger.info("Removed %s stale rate counters and %s finished jobs",
                     counters, jobs_removed.rowcount)

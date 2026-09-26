@@ -23,6 +23,7 @@ from app.db import SessionLocal
 from app.models.db_models import (
     Call,
     CampaignLead,
+    DiscoveredContact,
     DiscoveryRun,
     EnrichmentJob,
     Lead,
@@ -75,6 +76,7 @@ async def main() -> None:
         plan = [
             ("calls", delete(Call).where(Call.tenant_id == t)),
             ("enrichment jobs", delete(EnrichmentJob).where(EnrichmentJob.tenant_id == t)),
+            ("discovered contacts", delete(DiscoveredContact).where(DiscoveredContact.tenant_id == t)),
             ("campaign memberships", delete(CampaignLead).where(CampaignLead.tenant_id == t)),
             ("lead segments", delete(LeadSegment).where(LeadSegment.tenant_id == t)),
             ("leads", delete(Lead).where(Lead.tenant_id == t)),

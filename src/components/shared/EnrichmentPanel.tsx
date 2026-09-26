@@ -6,8 +6,14 @@ import { Card } from '../ui/Card';
 import { ErrorBanner, InfoBanner } from '../ui/Common';
 import { useI18n } from '../../lib/i18n';
 
-interface Job { id: string; leadId: string; name: string; status: string; attempts: number; message: string }
-interface Progress { counts: Record<string, number>; workerEnabled: boolean; items: Job[] }
+interface Job { id: string; leadId: string; name: string; status: string; outcome: string | null; attempts: number; message: string }
+interface Discovered {
+  leadsEnriched: number; emails: number; phones: number; toReview: number;
+  byProvider: Record<string, { emails: number; phones: number }>;
+}
+interface Progress { counts: Record<string, number>; workerEnabled: boolean; discovered?: Discovered; items: Job[] }
+const PROVIDERS: Record<string, string> = { website_contact_scraper: 'Website Contact Scraper', hunter: 'Hunter API' };
+const ACTIVE = ['queued', 'running', 'retrying'];
 export interface QueueResult { queued: number; alreadyPending: number; skipped: number; workerEnabled: boolean }
 export const queueMessage = (r: QueueResult) => `${r.queued} queued, ${r.alreadyPending} already pending, ${r.skipped} skipped (no company details, contacts already present, or previously checked).`;
 
@@ -43,6 +49,16 @@ export const EnrichmentPanel: React.FC<{ leadId?: string; refreshKey?: number; o
   return <Card padding="sm" className="space-y-2">
     <h2 className="text-sm font-semibold">{leadId ? t('Enrichment progress') : t('Workspace enrichment')}</h2>
     <p className="text-xs text-text-secondary">{t('Reads public company websites for missing email and phone fields. Existing contacts are kept; published contacts are not independently verified.')}</p>
+    {!!progress?.discovered?.leadsEnriched && (
+      <p className="text-xs" role="status">
+        <strong>{t('Found after lead generation:')}</strong>{' '}
+        {t('{e} email(s) and {p} phone(s) on {n} lead(s)', { e: progress.discovered.emails, p: progress.discovered.phones, n: progress.discovered.leadsEnriched })}
+        {' — '}{Object.entries(progress.discovered.byProvider).map(([provider, n]) =>
+          `${PROVIDERS[provider] || provider}: ${[n.emails ? t('{n} email(s)', { n: n.emails }) : '', n.phones ? t('{n} phone(s)', { n: n.phones }) : '']
+            .filter(Boolean).join(', ')}`).join(' · ')}
+        {progress.discovered.toReview > 0 && <> · {t('{n} to review', { n: progress.discovered.toReview })}</>}
+      </p>
+    )}
     <ErrorBanner message={error} />
     {notice && <p className="text-xs text-text-secondary" role="status">{notice}</p>}
     {progress && !progress.workerEnabled && <InfoBanner tone="warning">{t('Background processing is disabled on this server. Queued jobs are saved and will wait until it is enabled.')}</InfoBanner>}
@@ -54,7 +70,7 @@ export const EnrichmentPanel: React.FC<{ leadId?: string; refreshKey?: number; o
       {progress.items.map((job) => <li key={job.id} className="text-xs border-t border-border-hairline pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2"><Link className="text-accent break-all" to={`/leads/${job.leadId}`}>{job.name}</Link><span>{t(job.status.replace(/_/g, ' '))} · {t('attempts {n}/3', { n: job.attempts })}</span></div>
         <p className="text-text-secondary mt-1">{job.message}</p>
-        {['failed', 'no_contacts', 'completed'].includes(job.status) && <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => retry(job.leadId)}>{t('Retry enrichment')}</Button>}
+        {!ACTIVE.includes(job.status) && <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => retry(job.leadId)}>{t('Retry enrichment')}</Button>}
       </li>)}
     </ul></details>}
   </Card>;

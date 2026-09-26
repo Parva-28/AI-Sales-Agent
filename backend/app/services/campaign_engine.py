@@ -28,6 +28,7 @@ from app.services import call_opening
 from app.services.call_analysis import (analyze_call_background, prospect_spoke, schedule_call_retry,
                                         schedule_retry)
 from app.services import followup, jobs, recovery
+from app.services.enrichment import ENRICHED_PREFIXES
 from app.services.phones import phone_digits
 from app.services.targeting import location_matches
 from app.services.telephony import TelephonyError, place_call, telephony_status
@@ -155,6 +156,10 @@ async def _start_due_campaigns(db: AsyncSession, now: datetime) -> None:
 
 async def _auto_enroll(db: AsyncSession, campaign: Campaign) -> None:
     enrolled = select(CampaignLead.lead_id).where(CampaignLead.campaign_id == campaign.id)
+    # A phone that contact discovery found after the lead was generated is never
+    # dialled on its own: finding a contact must not place a call. A person adds
+    # those leads to a campaign themselves.
+    phone_source = func.coalesce(Lead.field_sources["phone"].as_string(), "")
     candidates = (await db.execute(select(Lead.id).where(
         Lead.tenant_id == campaign.tenant_id,
         Lead.origin == "discovered",
@@ -162,6 +167,7 @@ async def _auto_enroll(db: AsyncSession, campaign: Campaign) -> None:
         Lead.fit_total >= campaign.auto_enroll_min_fit,
         Lead.status.in_(("new", "reviewed")),
         Lead.id.notin_(enrolled),
+        *(phone_source.notlike(f"{prefix}%") for prefix in ENRICHED_PREFIXES),
     ).limit(50))).scalars().all()
     if candidates:
         await enroll_leads(db, campaign, list(candidates))

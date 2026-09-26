@@ -10,7 +10,7 @@ from app.models.db_models import (
     Notification, Tenant, User,
 )
 from app.models.db_models import AgentSession, Match, Meeting, TalentProfile
-from app.models.db_models import BookingInvite, SmsMessage
+from app.models.db_models import BookingInvite, DiscoveredContact, EnrichmentJob, SmsMessage
 from app.services import language_switch
 from app.services.persona import opportunity_type
 
@@ -116,6 +116,7 @@ def lead_out(l: Lead) -> dict[str, Any]:
         "recommendedApproach": l.recommended_approach,
         "marketIntelligence": l.market_intelligence,
         "enrichedAt": iso(l.enriched_at),
+        "discoveredContacts": discovered_by(l.field_sources),
         "status": l.status,
         "interestScore": l.interest_score,
         "isHot": l.is_hot,
@@ -123,6 +124,76 @@ def lead_out(l: Lead) -> dict[str, Any]:
         "notes": l.notes,
         "createdAt": iso(l.created_at),
         "updatedAt": iso(l.updated_at),
+    }
+
+
+def discovered_by(field_sources: Optional[dict[str, str]]) -> dict[str, Optional[str]]:
+    """Which scraper or provider filled each contact field after the lead was generated, if any."""
+    out: dict[str, Optional[str]] = {}
+    for key in ("email", "phone"):
+        src = str((field_sources or {}).get(key) or "")
+        out[key] = ("website_contact_scraper" if src.startswith("company_website:")
+                    # Hunter answers email questions only; it is never a phone's source.
+                    else "hunter" if src.startswith("hunter_api:") and key == "email" else None)
+    return out
+
+
+PROVIDER_LABELS = {"website_contact_scraper": "Website Contact Scraper", "hunter": "Hunter API"}
+
+
+def discovered_contact_out(c: DiscoveredContact, lead: Lead) -> dict[str, Any]:
+    evidence = list(c.evidence or [])
+    if c.kind == "phone":
+        # Hunter returns emails only, so no phone may carry Hunter evidence or credit.
+        evidence = [e for e in evidence if e.get("provider") != "hunter"]
+    providers = sorted({e.get("provider") or c.provider for e in evidence} or {c.provider})
+    return {
+        "id": c.id,
+        "kind": c.kind,
+        "value": c.value,
+        "displayValue": c.display_value or c.value,
+        "scope": c.scope,
+        "personName": c.person_name,
+        "role": c.role,
+        "method": c.method,
+        "provider": c.provider,
+        "providerLabel": PROVIDER_LABELS.get(c.provider, c.provider),
+        "providers": providers,
+        "sourceUrl": c.source_url,
+        "evidence": evidence,
+        # Independent tools agreeing (our scraper and Hunter). One site repeating its own
+        # footer on every page is one source, counted separately as pages.
+        "multipleSources": len(providers) > 1,
+        "pagesSeen": len({e.get("sourceUrl") for e in evidence
+                          if e.get("sourceUrl") and e.get("provider") == "website_contact_scraper"}),
+        "confidence": c.confidence,
+        "verificationStatus": c.verification_status,
+        "verificationNote": c.verification_note,
+        "status": c.status,
+        "reviewReason": c.review_reason,
+        "onLead": (getattr(lead, c.kind) or "").lower() == c.value.lower(),
+        "foundAt": iso(c.found_at),
+    }
+
+
+def enrichment_job_out(j: EnrichmentJob) -> dict[str, Any]:
+    return {
+        "id": j.id,
+        "status": j.status,
+        "outcome": j.outcome,
+        "attempts": j.attempts,
+        "maxAttempts": 3,
+        "message": j.message,
+        "originalMissing": j.original_missing or [],
+        "events": j.events or [],
+        "website": j.website,
+        "websiteSource": j.website_source,
+        "websiteCandidates": j.website_candidates or [],
+        "flags": j.flags or [],
+        "nextAttemptAt": iso(j.next_attempt_at),
+        "createdAt": iso(j.created_at),
+        "updatedAt": iso(j.updated_at),
+        "finishedAt": iso(j.finished_at),
     }
 
 

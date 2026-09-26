@@ -92,6 +92,26 @@ class Settings(BaseSettings):
     sam_gov_api_key: str = ""
     discovery_interval_hours: int = 6
 
+    # ── Contact discovery (missing email/phone) ──
+    # Hunter.io is an optional email fallback, used only when the company website
+    # yields no email. Free plan: 50 credits a month, 1 credit per email returned.
+    # Empty = never called; website scraping works without it.
+    hunter_api_key: str = ""
+    # Emails a Hunter domain search may return (each one costs a credit).
+    hunter_domain_search_limit: int = 2
+    # Hunter's own 0-100 confidence below which its email is kept for review
+    # instead of being written to the lead.
+    hunter_min_score: int = 70
+    # Pages the Website Contact Scraper reads per site: homepage, contact, about,
+    # team and footer links. Kept small so one lead cannot crawl a whole site.
+    contact_scrape_max_pages: int = 6
+    # How long a site's scrape is reused for other leads of the same company.
+    contact_scrape_cache_hours: int = 24
+    # Queue contact discovery automatically when a lead is saved (discovered,
+    # imported, added by hand, from a CRM or the API) without an email or phone.
+    # False: only the "Find missing contacts" buttons start it.
+    contact_discovery_on_save: bool = True
+
     # ── Billing (Stripe Checkout; plan changes apply directly when unset) ──
     stripe_secret_key: str = ""
     billing_currency: str = "usd"

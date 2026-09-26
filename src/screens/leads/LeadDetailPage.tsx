@@ -12,7 +12,7 @@ import { Modal } from '../../components/ui/Modal';
 import { ScoreRing } from '../../components/ui/ScoreRing';
 import { Input, Label, Select, Textarea } from '../../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, StatusBadge } from '../../components/ui/Common';
-import { EnrichmentPanel, queueMessage, type QueueResult } from '../../components/shared/EnrichmentPanel';
+import { ContactDiscovery } from '../../components/shared/ContactDiscovery';
 import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { RecoveryPanel } from '../../components/shared/RecoveryPanel';
 import { BookingPanel } from '../../components/shared/BookingPanel';
@@ -30,10 +30,16 @@ const PROVENANCE: Record<string, string> = {
   source_post: 'from post',
   customer_import: 'imported',
   user: 'edited',
-  inferred_from_location: 'inferred'
+  inferred_from_location: 'inferred',
+  company_directory_lookup: 'directory lookup',
+  'web_search:tavily': 'web search',
+  email_domain: 'from email domain'
 };
 
-const provenanceLabel = (src?: string) => (src ? PROVENANCE[src] || (src.startsWith('company_website') ? 'company site' : src) : null);
+// Contacts found after the lead was generated say who found them.
+const provenanceLabel = (src?: string) =>
+  src ? PROVENANCE[src] || (src.startsWith('company_website') ? 'scraped from company site'
+    : src.startsWith('hunter_api') ? 'via Hunter API' : src) : null;
 
 const FitBar: React.FC<{ label: string; weight: number; value: number }> = ({ label, weight, value }) => (
   <div>
@@ -94,7 +100,6 @@ export const LeadDetailPage: React.FC = () => {
   const [dialLang, setDialLang] = useState('en');
   const [notice, setNotice] = useState<string | null>(null);
   const [crms, setCrms] = useState<CrmCard[]>([]);
-  const [enrichmentRefresh, setEnrichmentRefresh] = useState(0);
 
   useEffect(() => {
     api.get<IntegrationStatus>('/integrations').then((s) => setCrms(s.crms.filter((c) => c.connected))).catch(() => undefined);
@@ -176,8 +181,8 @@ export const LeadDetailPage: React.FC = () => {
     <div>
       <Label>
         {t(label)}
-        {provenanceLabel(lead.fieldSources[key as string]) && (
-          <span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-canvas text-text-muted">{provenanceLabel(lead.fieldSources[key as string])}</span>
+        {provenanceLabel(lead.fieldSources[key as string]) && !(key === 'phone' && lead.fieldSources.phone?.startsWith('hunter_api')) && (
+          <span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-canvas text-text-muted">{t(provenanceLabel(lead.fieldSources[key as string]) || '')}</span>
         )}
       </Label>
       <Input value={(form[key] as string) || ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...props} />
@@ -269,7 +274,7 @@ export const LeadDetailPage: React.FC = () => {
         <InfoBanner tone="warning">
           {t('No public email or phone was found for this prospect, so the AI cannot call them.')}
           {lead.companyWebsite || lead.companyName
-            ? t(' Try Enrich below to read their company website, or reach them ')
+            ? t(' Contact Discovery below searches their company website, or reach them ')
             : t(' Reach them ')}
           {lead.sourceUrl ? (
             <>
@@ -284,6 +289,9 @@ export const LeadDetailPage: React.FC = () => {
           )}
         </InfoBanner>
       )}
+
+      {/* Prominent on purpose: a lead that lacked an email or phone, and what was found afterwards. */}
+      <ContactDiscovery leadId={lead.id} onLeadChanged={refreshEnrichment} />
 
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
@@ -477,9 +485,10 @@ export const LeadDetailPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">{t('Contact & company')}</h2>
               <div className="flex gap-1">
-                {(lead.companyWebsite || lead.companyName) && (
-                  <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />} isLoading={busy === 'enrich'} onClick={() => act('enrich', async () => { const result = await api.post<QueueResult>('/enrichment', { leadIds: [leadId], retry: true }); setNotice(queueMessage(result)); setEnrichmentRefresh((v) => v + 1); })}>
-                    {t('Enrich')}
+                {(!lead.email || !lead.phone) && (
+                  <Button size="sm" variant="ghost" leftIcon={<Search className="w-3.5 h-3.5" />}
+                    onClick={() => document.getElementById('contact-discovery')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                    {t('Find missing contacts')}
                   </Button>
                 )}
               </div>
@@ -540,7 +549,6 @@ export const LeadDetailPage: React.FC = () => {
         </div>
       </div>
 
-      <EnrichmentPanel leadId={leadId} refreshKey={enrichmentRefresh} onUpdated={refreshEnrichment} />
       <AddToCampaignModal open={campaignOpen} onClose={() => setCampaignOpen(false)} leadIds={[lead.id]} onDone={load} />
       <Modal isOpen={dialOpen} onClose={() => setDialOpen(false)} title={t('Call now with the AI agent')} subtitle={`${lead.phone}`} maxWidth="max-w-md">
         <div className="space-y-4">

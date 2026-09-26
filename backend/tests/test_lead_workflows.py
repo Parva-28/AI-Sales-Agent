@@ -11,12 +11,31 @@ from sqlalchemy import delete, func, select
 
 from app.core.security import start_session
 from app.db import SessionLocal
-from app.models.db_models import EnrichmentJob, Lead, LeadSegment, Tenant, User, utcnow
+from app.models.db_models import DiscoveredContact, EnrichmentJob, Lead, LeadSegment, Tenant, User, utcnow
 from app.routers.auth import _erase_workspace
 from app.services import enrichment
 from app.services.languages import COUNTRY_LANG, DIAL_CODE_LANG, LANGUAGES, REGION_LANG, resolve_language
 from app.services.discovery import enrich_lead
+from app.services.safe_fetch import Unreachable
 from app.services.web_fetch import FetchError
+
+
+def fake_site(pages, before=None):
+    """contact_scraper.scrape replaced by a site made of (url, html) pages; nothing is fetched."""
+    from app.services.contact_extract import read_page
+    from app.services.contact_scraper import ScrapeResult
+
+    async def scrape(website, log, **kwargs):
+        if before:
+            await before()
+        result = ScrapeResult(site=pages[0][0], domain="example.invalid", fetched_at=utcnow().isoformat())
+        for i, (url, html) in enumerate(pages):
+            read = read_page(html, url, is_home=i == 0, site_domain="example.invalid")
+            result.findings.extend(read.findings)
+            result.pages.append({"url": url, "kind": "home" if i == 0 else "contact", "status": "read",
+                                 "found": len(read.findings)})
+        return result
+    return scrape
 
 
 class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
@@ -227,9 +246,9 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_worker_keeps_exact_contact_provenance(self):
         lead_id, job_id = await self.queue_one()
-        crawl = {"pages": [{"url": "https://example.invalid", "text": "Welcome"},
-                           {"url": "https://example.invalid/contact", "text": "Email hello@example.invalid"}], "errors": []}
-        with patch("app.services.discovery.crawl_site", new=AsyncMock(return_value=crawl)):
+        site = fake_site([("https://example.invalid", "Welcome"),
+                          ("https://example.invalid/contact", "Email hello@example.invalid")])
+        with patch("app.services.contact_scraper.scrape", new=site):
             await enrichment.process_job(job_id, self.tenant.id)
         async with SessionLocal() as db:
             lead, job = await db.get(Lead, lead_id), await db.get(EnrichmentJob, job_id)
@@ -240,8 +259,8 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_contacts_is_not_reported_as_success(self):
         _, job_id = await self.queue_one()
-        with patch("app.services.discovery.crawl_site", new=AsyncMock(return_value={
-                "pages": [{"url": "https://example.invalid", "text": "About our company"}], "errors": []})):
+        with patch("app.services.contact_scraper.scrape",
+                   new=fake_site([("https://example.invalid", "About our company")])):
             await enrichment.process_job(job_id, self.tenant.id)
         async with SessionLocal() as db:
             self.assertEqual((await db.get(EnrichmentJob, job_id)).status, "no_contacts")
@@ -249,7 +268,7 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_fetch_retries_then_stops_and_can_be_requeued(self):
         lead_id, job_id = await self.queue_one()
         for attempt in range(1, 4):
-            with patch("app.services.discovery.crawl_site", new=AsyncMock(side_effect=FetchError("offline"))):
+            with patch("app.services.contact_scraper.scrape", new=AsyncMock(side_effect=Unreachable("offline"))):
                 await enrichment.process_job(job_id, self.tenant.id)
             async with SessionLocal() as db:
                 job = await db.get(EnrichmentJob, job_id)
@@ -266,8 +285,8 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
             job = await db.get(EnrichmentJob, job_id)
             job.status, job.lease_until = "running", utcnow() - timedelta(seconds=1)
             await db.commit()
-        with patch("app.services.discovery.crawl_site", new=AsyncMock(return_value={
-                "pages": [{"url": "https://example.invalid", "text": "No contacts here"}], "errors": []})):
+        with patch("app.services.contact_scraper.scrape",
+                   new=fake_site([("https://example.invalid", "No contacts here")])):
             await enrichment.tick()
         async with SessionLocal() as db:
             self.assertEqual((await db.get(EnrichmentJob, job_id)).status, "no_contacts")
@@ -285,14 +304,14 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_contact_edit_during_fetch_is_not_overwritten(self):
         lead_id, job_id = await self.queue_one()
 
-        async def fetch_with_edit(*args, **kwargs):
+        async def edit():
             async with SessionLocal() as db:
                 lead = await db.get(Lead, lead_id)
                 lead.email, lead.field_sources = "edited@example.invalid", {"email": "user"}
                 await db.commit()
-            return {"pages": [{"url": "https://example.invalid/contact", "text": "public@example.invalid"}], "errors": []}
 
-        with patch("app.services.discovery.crawl_site", new=fetch_with_edit):
+        site = fake_site([("https://example.invalid/contact", "public@example.invalid")], before=edit)
+        with patch("app.services.contact_scraper.scrape", new=site):
             await enrichment.process_job(job_id, self.tenant.id)
         async with SessionLocal() as db:
             lead = await db.get(Lead, lead_id)
@@ -305,7 +324,7 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
             job = await db.get(EnrichmentJob, job_id)
             job.status, job.attempts, job.lease_until = "running", 3, utcnow() - timedelta(seconds=1)
             await db.commit()
-        with patch("app.services.discovery.crawl_site", new=AsyncMock()) as fetch:
+        with patch("app.services.contact_scraper.scrape", new=AsyncMock()) as fetch:
             await enrichment.process_job(job_id, self.tenant.id)
             fetch.assert_not_awaited()
         async with SessionLocal() as db:
@@ -318,7 +337,7 @@ class LeadWorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.db.commit()
         await _erase_workspace(self.db, self.tenant.id)
         await self.db.commit()
-        for model in (LeadSegment, EnrichmentJob):
+        for model in (LeadSegment, EnrichmentJob, DiscoveredContact):
             self.assertEqual((await self.db.execute(select(func.count()).select_from(model))).scalar_one(), 0)
 
 

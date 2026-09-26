@@ -267,6 +267,76 @@ class EnrichmentJob(Base):
     lease_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+    # Contact discovery (migration 0020). Which contact fields the lead lacked when
+    # it was first queued, what the latest run concluded (services/contact_discovery.py
+    # OUTCOMES), the steps it actually took, and which website it read and why.
+    original_missing: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    outcome: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    events: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(JSON, nullable=True)
+    website: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    # lead | user | email_domain | web_search | company_directory
+    website_source: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # Sites that could each be the company, when none could be told apart.
+    website_candidates: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(JSON, nullable=True)
+    # What the run noticed along the way: js_rendered, website_blocked, hunter_not_configured,
+    # hunter_quota_exhausted, hunter_error, protected_emails, website_unreadable.
+    flags: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class DiscoveredContact(Base):
+    """One email or phone found for a lead after it was generated, with its evidence.
+
+    Kept whether or not it was written to the lead: `status` says which. A value
+    found by several scrapers or providers is one row with several evidence
+    entries, so agreement between sources never looks like a second contact.
+    """
+
+    __tablename__ = "discovered_contacts"
+    __table_args__ = (UniqueConstraint("tenant_id", "lead_id", "kind", "value", name="uq_discovered_contact"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("dct"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    kind: Mapped[str] = mapped_column(String(10))  # email | phone
+    value: Mapped[str] = mapped_column(String(320))  # lower-case email, or +E.164 phone
+    display_value: Mapped[str] = mapped_column(String(120), default="")  # as the page printed it
+    scope: Mapped[str] = mapped_column(String(20), default="company")  # company | person
+    person_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    role: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)  # sales, support, ...
+    method: Mapped[str] = mapped_column(String(30))  # website_scraping | provider_api
+    provider: Mapped[str] = mapped_column(String(40))  # website_contact_scraper | hunter
+    source_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    # [{provider, method, sourceUrl, pageKind, extraction, snippet, at}]
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    confidence: Mapped[str] = mapped_column(String(10), default="medium")  # high | medium | low
+    # not_verified | format_checked | provider_reported_valid | provider_reported_accept_all
+    verification_status: Mapped[str] = mapped_column(String(40), default="not_verified")
+    verification_note: Mapped[str] = mapped_column(String(300), default="")
+    # applied (written to the lead) | alternate (another good contact) |
+    # candidate (needs review) | dismissed (a person rejected it)
+    status: Mapped[str] = mapped_column(String(20), default="candidate", index=True)
+    review_reason: Mapped[str] = mapped_column(String(300), default="")
+    found_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class EnrichmentCache(Base):
+    """Public lookups reused across leads: a site's scrape, a search, a Hunter answer.
+
+    Not tenant data. It holds only what a public website or a platform-level
+    provider returned, so the same company in two leads is read once and a
+    provider credit is not spent twice on the same question.
+    """
+
+    __tablename__ = "enrichment_cache"
+
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
 
 
 class Campaign(Base):

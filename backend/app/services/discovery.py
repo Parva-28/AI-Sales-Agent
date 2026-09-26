@@ -677,6 +677,9 @@ async def advance_run(run_id: str) -> bool:
                 more = await _chunk_finalise(db, run, tenant, profile)
             run.lease_until = None
             await db.commit()
+            if run.status == "completed":
+                from app.services import enrichment
+                enrichment.run_soon()  # start contact discovery for the new leads now
             return more
         except Exception as e:
             logger.exception("Discovery run %s failed during %s", run_id, run.phase)
@@ -835,8 +838,9 @@ async def _chunk_finalise(db: AsyncSession, run: DiscoveryRun, tenant: Tenant,
         db.add(lead)
         record_usage(db, tenant.id, "lead_created", 1, lead.id)
     await db.flush()
-    from app.services.enrichment import enqueue_leads
-    await enqueue_leads(db, tenant.id, to_create)
+    from app.services.enrichment import enqueue_new_leads
+    # Contact discovery runs later in its own worker, so this run finishes now.
+    enqueue_new_leads(db, tenant.id, to_create)
     run.leads_created = len(to_create)
     run.status = "completed"
     run.phase = PHASE_FINALISING

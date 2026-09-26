@@ -24,18 +24,20 @@ from app.core.entitlements import ensure_active, remaining_lead_quota
 from app.core.security import CurrentUser, client_ip, get_current_user
 from app.core.serializers import call_out, lead_out
 from app.db import get_db
-from app.models.db_models import (BookingInvite, BusinessProfile, Call, ContactPlan, DoNotCall, EnrichmentJob, Lead, SmsMessage,
-                                  utcnow)
+from app.models.db_models import (BookingInvite, BusinessProfile, Call, ContactPlan, DiscoveredContact, DoNotCall,
+                                  EnrichmentJob, Lead, SmsMessage, utcnow)
 from app.services.connectors import RawPost
-from app.services.discovery import enrich_lead, qualify_posts
+from app.services.discovery import qualify_posts
 from app.services.gemini_service import ensure_str_list, gemini_service, split_runaway_list
 from app.services.languages import resolve_language
 from app.services.targeting import places_for
-from app.services import followup, market_intel
+from app.services import enrichment, followup, market_intel
 from app.services.persona import OPPORTUNITY_PATTERNS, OPPORTUNITY_TYPES, approach_context
 from app.services.phones import excel_rounded, normalize_phone, phone_digits
+from app.services.safe_fetch import registrable_domain
 from app.services.scoring import clamp, fit_label, freshness_score, weighted_total
 from app.services.timezones import resolve_timezone
+from app.services.website_finder import clean_website
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/leads", tags=["Leads"])
@@ -159,8 +161,11 @@ async def list_leads(
                              .offset((page - 1) * pageSize).limit(pageSize))).scalars().all()
     platforms = (await db.execute(select(Lead.source_platform).where(Lead.tenant_id == current.tenant_id)
                                   .distinct())).scalars().all()
-    return {"items": [lead_out(l) for l in rows], "total": total, "page": page, "pageSize": pageSize,
-            "platforms": sorted(p for p in platforms if p)}
+    # Contact discovery state for the leads on this page, in one query.
+    jobs = dict((await db.execute(select(EnrichmentJob.lead_id, EnrichmentJob.status).where(
+        EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id.in_([l.id for l in rows])))).all()) if rows else {}
+    return {"items": [{**lead_out(l), "enrichmentStatus": jobs.get(l.id)} for l in rows], "total": total, "page": page,
+            "pageSize": pageSize, "platforms": sorted(p for p in platforms if p)}
 
 
 class SmartSearch(BaseModel):
@@ -399,6 +404,7 @@ async def import_leads(
                 existing_keys.add(f"{dk}|{who}"[:300])
     quota = await remaining_lead_quota(db, current.tenant)
     created, invalid = 0, []
+    imported: list[Lead] = []
     # Every row not imported is listed with its reason, so none goes missing unexplained.
     duplicate_rows: list[dict[str, Any]] = []
     over_limit_rows: list[int] = []
@@ -474,15 +480,21 @@ async def import_leads(
             data_confidence="high",
         )
         db.add(lead)
+        imported.append(lead)
         created += 1
     if created:
         record_usage(db, current.tenant_id, "lead_created", created)
+        await db.flush()
+    # A row with only a phone or only an email is looked up on its company's website.
+    queued = enrichment.enqueue_new_leads(db, current.tenant_id, imported)
     audit(db, "leads.imported", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
           detail={"file": file.filename, "created": created, "duplicates": len(duplicate_rows),
-                  "invalid": len(invalid), "overLeadLimit": len(over_limit_rows)},
+                  "invalid": len(invalid), "overLeadLimit": len(over_limit_rows), "contactDiscoveryQueued": queued},
           ip=client_ip(request))
     await db.commit()
-    return {"totalRows": total, "created": created, "duplicates": len(duplicate_rows),
+    if queued:
+        enrichment.run_soon()
+    return {"totalRows": total, "created": created, "duplicates": len(duplicate_rows), "contactDiscoveryQueued": queued,
             "duplicateRows": duplicate_rows[:100], "invalid": invalid[:100], "invalidCount": len(invalid),
             "overLeadLimit": len(over_limit_rows), "overLeadLimitRows": over_limit_rows[:100],
             "leadQuota": current.tenant.lead_quota,
@@ -523,27 +535,51 @@ FIELD_MAP = {
 @router.post("")
 async def create_lead(body: LeadCreate, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     ensure_active(current.tenant)
-    phone = normalize_phone(body.phone, body.defaultCountryCode or "") if body.phone else None
-    if body.phone and not phone:
+    phone = normalize_phone(body.phone, body.defaultCountryCode or "") if body.phone and body.phone.strip() else None
+    if body.phone and body.phone.strip() and not phone:
         raise HTTPException(400, "Invalid phone number")
-    if not phone and not body.email:
-        raise HTTPException(400, "Provide a phone number or email")
-    key = f"phone:{phone_digits(phone)}" if phone else f"email:{body.email.lower()}"
+    email = (body.email or "").strip().lower() or None
+    if email and not EMAIL_RE.match(email):
+        raise HTTPException(400, "Invalid email address")
+    company = (body.companyName or "").strip()
+    website = None
+    if body.companyWebsite and body.companyWebsite.strip():
+        try:
+            website = clean_website(body.companyWebsite)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    # A company name and website are enough: contact discovery looks for the
+    # email and phone on that website (the same rule as the Add lead form).
+    if not phone and not email and not (company and website):
+        raise HTTPException(400, "Provide a phone number or email, or a company name and website.")
+    if phone:
+        key = f"phone:{phone_digits(phone)}"
+    elif email:
+        key = f"email:{email}"
+    else:
+        key = f"site:{registrable_domain(website)}|{(body.prospectName or '').strip().lower()}"[:300]
     if (await db.execute(select(Lead.id).where(Lead.tenant_id == current.tenant_id, Lead.dedupe_key == key))).first():
-        raise HTTPException(409, "A lead with this phone/email already exists")
+        raise HTTPException(409, "A lead with this phone, email or company website already exists")
     lead = Lead(tenant_id=current.tenant_id, origin="manual", dedupe_key=key, source_platform="Added manually",
                 data_confidence="high")
     for field, column in FIELD_MAP.items():
         value = getattr(body, field, None)
         if value is not None and column != "assigned_user_id":
-            setattr(lead, column, value)
+            setattr(lead, column, value.strip() if isinstance(value, str) else value)
+            if getattr(lead, column) == "":
+                setattr(lead, column, None if column not in ("notes", "requirement_text") else "")
+    lead.company_website = website
     lead.phone = phone
-    lead.email = body.email.lower() if body.email else None
+    lead.email = email
     lead.timezone = resolve_timezone(body.timezone, body.country, body.location, phone)
     lead.field_sources = {k: "user" for k in FIELD_MAP.values() if getattr(lead, k, None)}
     db.add(lead)
+    await db.flush()
     record_usage(db, current.tenant_id, "lead_created", 1, lead.id)
+    queued = enrichment.enqueue_new_leads(db, current.tenant_id, [lead])
     await db.commit()
+    if queued:
+        enrichment.run_soon()
     return lead_out(lead)
 
 
@@ -644,6 +680,8 @@ async def delete_lead(lead_id: str, request: Request, current: CurrentUser = Dep
                       db: AsyncSession = Depends(get_db)):
     lead = await _get_lead(db, current, lead_id)
     await db.execute(delete(EnrichmentJob).where(EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id == lead.id))
+    await db.execute(delete(DiscoveredContact).where(DiscoveredContact.tenant_id == current.tenant_id,
+                                                     DiscoveredContact.lead_id == lead.id))
     await _delete_booking_links(db, current.tenant_id, lead.id)
     await db.delete(lead)
     audit(db, "lead.deleted", tenant_id=current.tenant_id, actor_user_id=current.id, actor_email=current.user.email,
@@ -665,6 +703,8 @@ async def bulk_action(body: BulkAction, current: CurrentUser = Depends(get_curre
     for lead in rows:
         if body.delete:
             await db.execute(delete(EnrichmentJob).where(EnrichmentJob.tenant_id == current.tenant_id, EnrichmentJob.lead_id == lead.id))
+            await db.execute(delete(DiscoveredContact).where(DiscoveredContact.tenant_id == current.tenant_id,
+                                                             DiscoveredContact.lead_id == lead.id))
             await _delete_booking_links(db, current.tenant_id, lead.id)
             await db.delete(lead)
         elif body.status:
@@ -799,9 +839,15 @@ async def recommend_approach(lead_id: str, current: CurrentUser = Depends(get_cu
 
 @router.post("/{lead_id}/enrich")
 async def enrich(lead_id: str, current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Queue contact discovery for this lead. Kept for API callers; the app uses /enrichment/leads/{id}/run.
+
+    It used to read the website inside the request. It now goes through the same
+    queue, robots.txt rules and address checks as everything else."""
     lead = await _get_lead(db, current, lead_id)
     if not lead.company_website and not lead.company_name:
         raise HTTPException(400, "Add the company name or website first — enrichment reads the company's public site.")
-    found = await enrich_lead(lead)
+    result = await enrichment.enqueue_leads(db, current.tenant_id, [lead], retry=True)
     await db.commit()
-    return {**lead_out(lead), "enriched": found}
+    if result["queued"]:
+        enrichment.run_soon()
+    return {**lead_out(lead), "enriched": False, "queued": bool(result["queued"] or result["alreadyPending"])}
