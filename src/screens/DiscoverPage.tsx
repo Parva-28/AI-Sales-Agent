@@ -25,6 +25,10 @@ const place = (text: string, slot: string, node: React.ReactNode) => {
 };
 
 const recommendedOf = (list: SourceInfo[]) => list.filter((x) => x.available && x.recommended).map((x) => x.id);
+// The page opens with every source this server can search ticked.
+const availableOf = (list: SourceInfo[]) => list.filter((x) => x.available).map((x) => x.id);
+// A provider's own reason ("Tavily: search credits used up") when it is short enough for a chip.
+const chipError = (errors: string[]) => (errors[0] && errors[0].length <= 60 ? errors[0] : '');
 
 export const DiscoverPage: React.FC = () => {
   const { t } = useI18n();
@@ -54,7 +58,7 @@ export const DiscoverPage: React.FC = () => {
     Promise.all([api.get<SourceInfo[]>('/discovery/sources'), api.get<BusinessProfile>('/business/profile'), loadRuns()])
       .then(([s, p]) => {
         setSources(s);
-        setSelected(recommendedOf(s));
+        setSelected(availableOf(s));
         setProfile(p);
         setIndustries(p.icp.target_industries || []);
         setLocations(p.icp.locations || []);
@@ -360,7 +364,7 @@ export const DiscoverPage: React.FC = () => {
                 .filter(([id]) => !id.startsWith('_'))
                 .map(([id, s]) => (
                   <span key={id} className={clsx('text-xs px-2.5 py-1 rounded-full border', s.errors.length ? 'border-rose-200 bg-coral-tint text-rose-700' : 'border-border-hairline bg-canvas')} title={s.errors.join('\n')}>
-                    {sources.find((x) => x.id === id)?.name || id}: {t('{n} posts', { n: s.fetched })}{s.errors.length ? ` · ${t('error')}` : ''}
+                    {sources.find((x) => x.id === id)?.name || id}: {t('{n} posts', { n: s.fetched })}{s.errors.length ? ` · ${chipError(s.errors) || t('error')}` : ''}
                   </span>
                 ))}
             </div>

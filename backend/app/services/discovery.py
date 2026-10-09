@@ -36,8 +36,10 @@ from app.services.web_fetch import FetchError, crawl_site, extract_contacts, nor
 
 logger = logging.getLogger(__name__)
 
-POSTS_PER_QUERY = 10
-MAX_KEYWORD_QUERIES = 6
+# Wide enough that the free sources alone give the AI a full batch to judge: at 10 posts
+# and 6 queries a run with the paid web search unavailable found 2 leads (9 Oct 2026).
+POSTS_PER_QUERY = 20
+MAX_KEYWORD_QUERIES = 10
 MAX_PHRASE_QUERIES = 5
 LLM_BATCH_SIZE = 8
 # Posts sent to the AI per run, best-matching and newest first. Free LLM tiers allow a
@@ -155,15 +157,47 @@ def build_queries(profile: BusinessProfile, criteria: dict[str, Any]) -> tuple[l
     return keywords, phrases
 
 
+# Paid APIs that refuse because the account is out of credits or the key is wrong.
+# Said once, in words, and the provider is not asked again in the same fetch: every
+# further query would fail the same way and only delay the sources that work.
+PROVIDER_NAMES = {"api.tavily.com": "Tavily", "api.x.com": "X API", "api.twitter.com": "X API", "api.sam.gov": "SAM.gov"}
+# Some providers take the key in the query string (SAM.gov's api_key). A connector error
+# is shown to the workspace on the run, so it must never carry a URL's parameters.
+_SECRET_PARAM = re.compile(r"([?&](?:api_key|apikey|key|token|access_token|client_secret)=)[^&\s'\"]+", re.I)
+
+
+def connector_error_text(exc: Exception) -> str:
+    """What a failed connector request is shown as: the status and host, never the URL's query."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code} from {exc.request.url.host}"
+    return _SECRET_PARAM.sub(r"\1<hidden>", f"{type(exc).__name__}: {str(exc)[:120]}")
+REFUSALS = {401: "API key rejected", 403: "API key not allowed", 402: "needs paid API credits",
+            429: "rate limit or credits used up", 432: "search credits used up", 433: "search credits used up"}
+
+
+def provider_refusal(exc: Exception) -> Optional[tuple[str, str]]:
+    """(host, plain message) when a paid provider turned the request down for its account."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return None
+    host, code = exc.request.url.host, exc.response.status_code
+    if host not in PROVIDER_NAMES or code not in REFUSALS:
+        return None
+    return host, f"{PROVIDER_NAMES[host]}: {REFUSALS[code]} (HTTP {code})"
+
+
 async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str],
                       sites: Optional[list[str]] = None) -> tuple[list[RawPost], dict[str, dict[str, Any]]]:
     sources = [s for s in sources if sites or not SOURCES[s].get("needs_sites")]
     stats: dict[str, dict[str, Any]] = {s: {"fetched": 0, "errors": []} for s in sources}
     sem = asyncio.Semaphore(6)
+    refused: dict[str, str] = {}  # provider host -> why it said no
+    host_of: dict[str, str] = {}  # source -> the provider host it was refused by
 
     async with httpx.AsyncClient(timeout=25.0, follow_redirects=True, headers={"User-Agent": "AISalesAgent/1.0"}) as client:
         async def run(source: str, query: str) -> list[RawPost]:
             async with sem:
+                if host_of.get(source) in refused:
+                    return []
                 try:
                     if SOURCES[source].get("needs_sites"):
                         posts = await SOURCES[source]["fn"](client, query, POSTS_PER_QUERY, domains=sites)
@@ -174,8 +208,11 @@ async def fetch_posts(sources: list[str], keywords: list[str], phrases: list[str
                     stats[source]["fetched"] += len(posts)
                     return posts
                 except Exception as e:  # one failing source must never kill the run
-                    logger.warning("Connector %s failed for %r: %s", source, query, e)
-                    msg = f"{type(e).__name__}: {str(e)[:120]}"
+                    logger.warning("Connector %s failed for %r: %s", source, query, connector_error_text(e))
+                    refusal = provider_refusal(e)
+                    if refusal:
+                        refused[refusal[0]], host_of[source] = refusal[1], refusal[0]
+                    msg = refusal[1] if refusal else connector_error_text(e)
                     if msg not in stats[source]["errors"]:
                         stats[source]["errors"].append(msg)
                     return []

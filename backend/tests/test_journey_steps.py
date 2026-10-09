@@ -83,14 +83,27 @@ class ContinuousDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         await scheduler.scheduled_discovery()
         return (await self.db.execute(select(DiscoveryRun).where(DiscoveryRun.trigger == "scheduled"))).scalars().all()
 
-    async def test_a_new_trial_workspace_discovers_continuously(self):
-        self.assertTrue((await self.db.get(Tenant, self.tenant.id)).continuous_discovery)
+    async def opt_in(self):
+        self.tenant.continuous_discovery = True
+        await self.db.commit()
+
+    async def test_a_new_workspace_searches_only_when_asked(self):
+        """Leads are searched for when someone presses Run discovery, not on their own (9 Oct 2026)."""
+        self.assertFalse((await self.db.get(Tenant, self.tenant.id)).continuous_discovery)
+        await self.ready()
+        self.assertEqual(await self.scheduled_runs(), [])
+        schedule = (await self.client.get("/discovery/schedule")).json()
+        self.assertEqual((schedule["enabled"], schedule["nextRunAt"]), (False, None))
+
+    async def test_a_workspace_that_switches_rescans_on_gets_them(self):
+        await self.opt_in()
         await self.ready()
         schedule = (await self.client.get("/discovery/schedule")).json()
         self.assertEqual((schedule["enabled"], schedule["intervalHours"], schedule["pausedReason"]), (True, 24, None))
         self.assertIsNotNone(schedule["nextRunAt"])
 
     async def test_the_trial_rescans_daily_with_the_customers_last_criteria(self):
+        await self.opt_in()
         await self.ready(last_run_hours_ago=23)
         self.assertEqual(await self.scheduled_runs(), [])
         await self.db.execute(DiscoveryRun.__table__.update().values(started_at=utcnow() - timedelta(hours=25)))
@@ -99,6 +112,7 @@ class ContinuousDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((run.criteria["locations"], run.sources), (["Gujarat"], ["reddit"]))
 
     async def test_the_schedule_says_why_it_is_paused(self):
+        await self.opt_in()
         schedule = (await self.client.get("/discovery/schedule")).json()
         self.assertEqual((schedule["pausedReason"], schedule["nextRunAt"]), ("Finish your business profile first.", None))
 

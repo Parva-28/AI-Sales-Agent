@@ -28,7 +28,7 @@ export const OpportunityPreview: React.FC<{
   const [run, setRun] = useState<DiscoveryRun | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [starting, setStarting] = useState(true);
+  const [starting, setStarting] = useState(false);
   const poll = useRef<number | null>(null);
   // Manual setup ("Continue without AI") leaves nothing to search for.
   const searchable = profile.services.length > 0 || profile.searchQueries.length > 0;
@@ -73,7 +73,9 @@ export const OpportunityPreview: React.FC<{
     setError(null);
     setStarting(true);
     try {
-      track(await api.post<DiscoveryRun>('/discovery/run', { onboarding: true, minFit: 50 }));
+      // Every source this server can search, as on the Discover page.
+      const all = sources.filter((s) => s.available).map((s) => s.id);
+      track(await api.post<DiscoveryRun>('/discovery/run', { onboarding: true, minFit: 50, sources: all }));
     } catch (e) {
       // A run already in progress is this workspace's own search: follow it.
       const running = await api
@@ -95,21 +97,12 @@ export const OpportunityPreview: React.FC<{
     Promise.all([api.get<SourceInfo[]>('/discovery/sources'), api.get<DiscoveryRun[]>('/discovery/runs')])
       .then(([s, runs]) => {
         setSources(s);
-        // Coming back to this step shows the run already made rather than starting another.
+        // Coming back to this step shows the run already made. Nothing starts on its own:
+        // the search begins when the customer presses Run discovery.
         const previous = runs.find((r) => r.trigger === 'onboarding') || runs.find((r) => r.status === 'running');
-        if (previous) {
-          setStarting(false);
-          track(previous);
-        } else if (searchable) {
-          start();
-        } else {
-          setStarting(false);
-        }
+        if (previous) track(previous);
       })
-      .catch((e) => {
-        setError(errorText(e));
-        setStarting(false);
-      });
+      .catch((e) => setError(errorText(e)));
     return () => {
       if (poll.current) window.clearInterval(poll.current);
     };
@@ -119,7 +112,7 @@ export const OpportunityPreview: React.FC<{
   const name = (id: string) => t(sources.find((s) => s.id === id)?.name || id);
   const plan = profile.buyerChannels;
   const running = run?.status === 'running';
-  const searched = run?.sources.length ? run.sources : sources.filter((s) => s.recommended).map((s) => s.id);
+  const searched = run?.sources.length ? run.sources : sources.filter((s) => s.available).map((s) => s.id);
 
   if (!searchable) {
     return (
@@ -186,7 +179,9 @@ export const OpportunityPreview: React.FC<{
         <div className="flex items-center gap-3">
           {running || starting ? (
             <AgentAvatar className="w-9 h-9" label={t('Discovery running')} />
-          ) : run?.status === 'completed' ? (
+          ) : !run ? (
+            <Radar className="w-6 h-6 text-accent" />
+          ) : run.status === 'completed' ? (
             <CheckCircle2 className="w-6 h-6 text-success" />
           ) : (
             <XCircle className="w-6 h-6 text-danger" />
@@ -195,18 +190,25 @@ export const OpportunityPreview: React.FC<{
             <div className="text-sm font-semibold">
               {running || starting
                 ? t('Searching public sources and qualifying posts with AI…')
-                : run?.status === 'completed'
-                  ? t('{n} opportunities found', { n: run.leadsCreated })
-                  : t('Discovery failed')}
+                : !run
+                  ? t('Press Run discovery to search every source for opportunities.')
+                  : run.status === 'completed'
+                    ? t('{n} opportunities found', { n: run.leadsCreated })
+                    : t('Discovery failed')}
             </div>
             {run && (
               <div className="text-xs text-text-secondary">
                 {t('{scanned} posts scanned · {relevant} relevant', { scanned: run.recordsScanned, relevant: run.relevantFound })}
-                {running ? ` · ${t('this usually takes one to two minutes')}` : ''}
+                {running ? ` · ${t('this usually takes two to three minutes')}` : ''}
               </div>
             )}
             {run?.error && <div className="text-xs text-rose-700 mt-1">{run.error}</div>}
           </div>
+          {!running && !starting && !run && (
+            <Button size="sm" onClick={start} disabled={!sources.length}>
+              {t('Run discovery')}
+            </Button>
+          )}
           {!running && !starting && run?.status === 'failed' && (
             <Button size="sm" variant="outline" onClick={start}>
               {t('Try again')}
@@ -245,7 +247,7 @@ export const OpportunityPreview: React.FC<{
         )}
         {run?.status === 'completed' && run.leadsCreated === 0 && (
           <p className="text-sm text-text-secondary mt-3">
-            {t('No matching posts from the last 30 days in these sources right now. Continuous discovery keeps looking and notifies you when one appears.')}
+            {t('No matching posts from the last 30 days in these sources right now. Run discovery again later from Lead Discovery.')}
           </p>
         )}
         {run?.status === 'completed' && run.leadsCreated > leads.length && leads.length > 0 && (

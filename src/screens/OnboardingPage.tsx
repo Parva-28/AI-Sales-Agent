@@ -360,8 +360,8 @@ export const OnboardingPage: React.FC = () => {
               <h1 className="text-2xl font-bold tracking-tight">{individual ? t('Opportunities for you, right now') : t('Opportunities for your business, right now')}</h1>
               <p className="text-sm text-text-secondary mt-1">
                 {individual
-                  ? t('The AI worked out where clients who need your skills post, and is searching there now. These are real, public posts, each linked to the original.')
-                  : t('The AI worked out where buyers of what you sell post their requirements, and is searching there now. These are real, public posts, each linked to the original.')}
+                  ? t('The AI worked out where clients who need your skills post. Press Run discovery to search there. You get real, public posts, each linked to the original.')
+                  : t('The AI worked out where buyers of what you sell post their requirements. Press Run discovery to search there. You get real, public posts, each linked to the original.')}
               </p>
             </div>
             <OpportunityPreview profile={profile} individual={individual} onProfile={setProfile} onRun={setPreviewRun} />

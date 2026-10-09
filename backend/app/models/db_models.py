@@ -63,9 +63,10 @@ class Tenant(Base):
     # Which products the tenant subscribed to (journey step 4)
     lead_gen_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     calling_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    # Journey step 8: every plan re-scans on its own (migration 0010 switched existing
-    # workspaces on); a new workspace starts with it on too.
-    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Journey step 8: automatic re-scans. A new workspace starts with them off, so leads
+    # are searched for only when someone presses Run discovery until they switch this on
+    # (Discover page). Existing workspaces keep their own setting.
+    continuous_discovery: Mapped[bool] = mapped_column(Boolean, default=False)
     lead_quota: Mapped[int] = mapped_column(Integer, default=100)
     voice_minutes_quota: Mapped[int] = mapped_column(Integer, default=30)
     # Calling infrastructure (journey step 5): platform Twilio or the tenant's own

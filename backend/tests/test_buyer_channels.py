@@ -82,6 +82,48 @@ class SiteSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(posts, [])
         self.assertNotIn("sites", stats)
 
+    async def test_a_provider_out_of_credits_is_named_once_and_not_asked_again(self):
+        """Seen 9 Oct 2026: every Tavily source said only "error" and no lead was found."""
+        import httpx
+
+        asked = []
+
+        async def refused(client, query, limit):
+            asked.append(query)
+            request = httpx.Request("POST", "https://api.tavily.com/search")
+            raise httpx.HTTPStatusError("432", request=request, response=httpx.Response(432, request=request))
+
+        async def works(client, query, limit):
+            return [RawPost(platform="Freelancer", url=f"https://f.test/{query}", title=query, text="need x")]
+
+        keywords = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        with patch.dict("app.services.discovery.SOURCES", {"social": {"fn": refused, "style": "keyword"},
+                                                          "freelancer": {"fn": works, "style": "keyword"}}):
+            posts, stats = await fetch_posts(["social", "freelancer"], keywords, [])
+        self.assertEqual(stats["social"]["errors"], ["Tavily: search credits used up (HTTP 432)"])
+        self.assertLess(len(asked), len(keywords), "once refused, the provider is not asked for every query")
+        self.assertEqual(len(posts), len(keywords), "the sources that work are unaffected")
+
+    async def test_a_key_in_a_request_url_never_reaches_the_run(self):
+        """Seen 9 Oct 2026: SAM.gov's api_key was stored in the run's source errors."""
+        import httpx
+
+        async def failing(client, query, limit):
+            request = httpx.Request("GET", "https://api.sam.gov/opportunities/v2/search?api_key=SAM-secret123&q=x")
+            raise httpx.HTTPStatusError("500 for url " + str(request.url), request=request,
+                                        response=httpx.Response(500, request=request))
+
+        async def unreachable(client, query, limit):
+            raise httpx.ConnectError("failed for https://example.test/s?token=abc&key=k2")
+
+        with patch.dict("app.services.discovery.SOURCES", {"samgov": {"fn": failing, "style": "keyword"},
+                                                          "ted": {"fn": unreachable, "style": "keyword"}}):
+            _, stats = await fetch_posts(["samgov", "ted"], ["x"], [])
+        shown = " ".join(stats["samgov"]["errors"] + stats["ted"]["errors"])
+        for secret in ("SAM-secret123", "abc", "k2"):
+            self.assertNotIn(secret, shown)
+        self.assertEqual(stats["samgov"]["errors"], ["HTTP 500 from api.sam.gov"])
+
 
 class ChannelEndpointTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = fixtures.DatabaseTests.asyncSetUp
