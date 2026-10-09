@@ -140,10 +140,18 @@ async def email_outbox_tick() -> None:
     await locked("email_outbox_tick", 300, email_outbox.tick)
 
 
+async def work_jobs() -> None:
+    # A discovery run whose worker stopped is put back on the queue first, so it
+    # carries on within a tick of its lease expiring instead of at the next sweep.
+    async with SessionLocal() as db:
+        await reclaim_stuck_runs(db)
+    await jobs.tick()
+
+
 async def jobs_tick() -> None:
     # Each job holds its own lease, the same as deliveries and outbox messages;
     # this only stops two instances claiming the same batch in the same second.
-    await locked("jobs_tick", 300, jobs.tick)
+    await locked("jobs_tick", 300, work_jobs)
 
 
 async def recovery_tick() -> None:

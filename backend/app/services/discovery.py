@@ -20,8 +20,9 @@ from app.core.activity import audit, notify, record_usage
 from app.core.entitlements import remaining_lead_quota
 from app.core.serializers import lead_out
 from app.db import SessionLocal
+from app.services import jobs
 from app.services.delivery import queue
-from app.models.db_models import BusinessProfile, DiscoveryRun, Lead, Tenant, utcnow
+from app.models.db_models import BackgroundJob, BusinessProfile, DiscoveryRun, Lead, Tenant, utcnow
 from app.services.buyer_channels import planned_sites, planned_sources, refresh_channels
 from app.services.connectors import SOURCES, RawPost, source_available
 from app.services.persona import qualify_intro, qualify_signals
@@ -561,6 +562,10 @@ RUN_LEASE_SECONDS = 240
 # A run that has been claimed this many times without finishing is not making
 # progress; failing it is better than occupying the tenant's slot forever.
 MAX_RUN_ATTEMPTS = 25
+# A stopped run is normally picked up within a lease and a tick. One stuck far longer
+# (left over from before stuck runs were requeued) would qualify posts staged long
+# ago, so it is ended instead of carried on; that still frees the workspace.
+STALE_RUN_HOURS = 2
 
 PHASE_FETCHING = "fetching"
 PHASE_QUALIFYING = "qualifying"
@@ -621,16 +626,28 @@ async def reclaim_stuck_runs(db: AsyncSession) -> int:
     Without this a run sits at "running" forever: the tenant's next scheduled
     discovery is skipped because one is apparently already in flight, and the
     workspace sees a spinner that never resolves.
+
+    A freed run also gets its job back when it has none pending. A run started
+    from the screen is advanced by a task in the process that started it; the job
+    worker, finding the run leased by that task, closes its own row. When that
+    process stops (a deploy, a crash), nothing was left to carry the run on, and
+    every new run was refused as "already in progress" (seen 9 Oct 2026).
     """
     now = utcnow()
     stuck = (await db.execute(select(DiscoveryRun).where(
         DiscoveryRun.status == "running",
-        DiscoveryRun.lease_until.is_not(None),
-        DiscoveryRun.lease_until <= now,
+        or_(DiscoveryRun.lease_until.is_(None), DiscoveryRun.lease_until <= now),
     ))).scalars().all()
+    if not stuck:
+        return 0
+    queued = set((await db.execute(select(BackgroundJob.key).where(
+        BackgroundJob.kind == "discovery_run", BackgroundJob.status == "pending",
+        BackgroundJob.key.in_([run.id for run in stuck])))).scalars())
 
     reclaimed = 0
     for run in stuck:
+        if run.lease_until is None and run.id in queued:
+            continue  # not started yet, or between chunks: its job will claim it
         if run.attempts >= MAX_RUN_ATTEMPTS:
             run.status = "failed"
             run.error = (f"Stopped after {run.attempts} attempts without finishing "
@@ -639,12 +656,20 @@ async def reclaim_stuck_runs(db: AsyncSession) -> int:
             run.lease_until = None
             logger.warning("Discovery run %s failed after %s attempts", run.id, run.attempts)
             continue
+        if run.id not in queued and run.started_at and run.started_at < now - timedelta(hours=STALE_RUN_HOURS):
+            run.status = "failed"
+            run.error = "Interrupted when the server restarted, too long ago to carry on. Start a new run."
+            run.finished_at = now
+            run.lease_until = None
+            logger.warning("Discovery run %s was interrupted and is too old to resume", run.id)
+            continue
         # The lease is simply dropped: whatever the dead worker had written is
         # already in `staged`, so the next chunk carries on from there.
         run.lease_until = None
+        if run.id not in queued:
+            await jobs.revive(db, "discovery_run", run.id, payload={"runId": run.id}, tenant_id=run.tenant_id)
         reclaimed += 1
-    if stuck:
-        await db.commit()
+    await db.commit()
     return reclaimed
 
 

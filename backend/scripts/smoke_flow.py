@@ -25,6 +25,10 @@ if not SMOKE_DB:
     sys.exit("Set SMOKE_DB to a throwaway database URL (see the docstring).")
 os.environ.update({
     "DATABASE_URL": SMOKE_DB, "DEBUG": "false", "JWT_SECRET": "smoke-flow-" + "x" * 40, "RUN_SCHEDULER": "false",
+    # Discovery runs as durable job chunks. With no scheduler they only advance when work
+    # starts in this process, so without this the discovery check waits ten minutes on a
+    # run that never moves.
+    "IN_PROCESS_WORK": "true",
     "PLATFORM_ADMIN_EMAILS": "admin.khoj.smoke@gmail.com",
 })
 

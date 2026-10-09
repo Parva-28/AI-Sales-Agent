@@ -286,6 +286,64 @@ class DiscoveryChunkingTests(fixtures.DatabaseTests):
         await self.db.refresh(run)
         self.assertEqual(run.status, "running")
 
+    async def job_for(self, run):
+        return (await self.db.execute(select(BackgroundJob).where(
+            BackgroundJob.kind == "discovery_run", BackgroundJob.key == run.id))).scalar_one_or_none()
+
+    async def test_a_screen_started_run_carries_on_after_its_process_stops(self):
+        """The route queues a job and also drives the run in its own process. The worker,
+        finding the run leased by that task, closes its job; then the process stops. Seen
+        on 9 Oct 2026: the run said "running" for good and every new run got a 409."""
+        run = await self.make_run()
+        await jobs.enqueue(self.db, "discovery_run", key=run.id, payload={"runId": run.id},
+                           tenant_id=self.tenant.id)
+        await self.db.commit()
+        self.assertIsNotNone(await discovery.claim_run(self.db, run.id))  # the in-process task
+        await jobs.tick()  # the worker loses the claim
+        job = await self.job_for(run)
+        await self.db.refresh(job)
+        self.assertEqual(job.status, "done")
+        await self.db.refresh(run)
+        run.lease_until = utcnow() - timedelta(seconds=1)  # the process stopped mid-chunk
+        await self.db.commit()
+
+        self.assertEqual(await discovery.reclaim_stuck_runs(self.db), 1)
+        await self.db.refresh(job)
+        self.assertEqual(job.status, "pending")
+
+        async def fake_fetch(sources, keywords, phrases, sites=None):
+            return [], {s: {"fetched": 0, "errors": []} for s in sources}
+
+        with patch.object(discovery, "fetch_posts", new=fake_fetch), \
+             patch.object(discovery, "build_queries", return_value=(["kw"], [])):
+            for _ in range(10):
+                await jobs.tick()
+                await self.db.refresh(run)
+                if run.status != "running":
+                    break
+        self.assertEqual(run.status, "completed")
+
+    async def test_a_queued_run_that_has_not_started_is_left_to_its_job(self):
+        run = await self.make_run()
+        await jobs.enqueue(self.db, "discovery_run", key=run.id, payload={"runId": run.id},
+                           tenant_id=self.tenant.id)
+        await self.db.commit()
+        self.assertEqual(await discovery.reclaim_stuck_runs(self.db), 0)
+        job = await self.job_for(run)
+        await self.db.refresh(job)
+        self.assertEqual((job.status, job.attempts), ("pending", 0))
+
+    async def test_a_run_stuck_since_long_ago_is_ended_not_resumed(self):
+        """A run left stuck before runs were requeued would qualify posts staged weeks ago."""
+        run = await self.make_run(started_at=utcnow() - timedelta(hours=discovery.STALE_RUN_HOURS + 1))
+        run.lease_until = utcnow() - timedelta(days=1)
+        await self.db.commit()
+        self.assertEqual(await discovery.reclaim_stuck_runs(self.db), 0)
+        await self.db.refresh(run)
+        self.assertEqual(run.status, "failed")  # the workspace can start a new run
+        self.assertIn("Start a new run", run.error or "")
+        self.assertIsNone(await self.job_for(run), "nothing is queued to carry it on")
+
     async def test_fetching_walks_the_sources_a_chunk_at_a_time(self):
         run = await self.make_run()
         calls: list[list[str]] = []

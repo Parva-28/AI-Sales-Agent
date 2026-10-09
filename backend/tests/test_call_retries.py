@@ -14,9 +14,10 @@ from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import test_billing_campaign_safety as fixtures
+from sqlalchemy import select
 
 from app.config import settings
-from app.models.db_models import Call, DoNotCall, Lead, utcnow
+from app.models.db_models import Call, DoNotCall, Lead, Notification, utcnow
 from app.services.call_analysis import _update_enrolment, planned_retry_at, schedule_call_retry
 from app.services.campaign_engine import _place_due_retries, handle_status
 from app.services.timezones import next_time_within_window
@@ -170,6 +171,21 @@ class StandaloneRetryTests(unittest.IsolatedAsyncioTestCase):
         await _update_enrolment(self.db, call, lead, True)
         self.assertIsNone(call.next_retry_at, "cancelling the retry cancels the callback with it")
 
+    async def test_a_browser_test_call_never_books_a_real_callback(self):
+        """A test call is practice: whoever played the prospect is not the lead. Seen on
+        9 Oct 2026: "call me back tomorrow" on a test call became a retry the dialler owed."""
+        lead = await self.lead()
+        call = Call(tenant_id=self.tenant.id, lead_id=lead.id, channel="web", direction="outbound",
+                    status="completed", agent_outcome="callback", callback_requested_at=utcnow() + timedelta(days=1),
+                    transcript=[{"speaker": "prospect", "text": "Call me back tomorrow at 11."}])
+        self.db.add(call)
+        await self.db.flush()
+        await _update_enrolment(self.db, call, lead, True)
+        self.assertIsNone(call.next_retry_at, "nothing is dialled from a practice call")
+        self.assertIsNotNone(call.callback_requested_at, "what was said is still on the call")
+        notes = (await self.db.execute(select(Notification).where(Notification.type == "call.callback"))).scalars().all()
+        self.assertEqual(notes, [], "no 'the AI will call back' promise for a call that will not happen")
+
     async def test_planned_retry_time_is_known_before_the_call_ends(self):
         """The voicemail names the next attempt, so the time must exist while still on the call."""
         call = await self.a_call()
@@ -246,6 +262,31 @@ class RetryGuardTests(unittest.IsolatedAsyncioTestCase):
         await self.spoke_and_asked_for_a_callback(lead)
         dialer = await self.run_tick()
         self.assertEqual(dialer.await_count, 1, "a callback promised to a person must be dialled")
+
+    async def test_a_callback_left_on_a_browser_test_call_is_not_dialled(self):
+        """Test calls analysed before that rule can still hold a due marker."""
+        lead = await self.lead()
+        lead.status = "callback"
+        call = await self.spoke_and_asked_for_a_callback(lead)
+        call.channel = "web"
+        await self.db.flush()
+        dialer = await self.run_tick()
+        self.assertEqual(dialer.await_count, 0, "a practice call never rings the lead's phone")
+
+    async def test_an_expired_test_call_callback_is_not_reported_as_missed(self):
+        from app.services import followup
+
+        practice = await self.spoke_and_asked_for_a_callback(await self.lead())
+        practice.channel = "web"
+        real = await self.spoke_and_asked_for_a_callback(await self.lead())
+        for call in (practice, real):
+            call.next_retry_at = call.callback_requested_at = utcnow() - timedelta(hours=3)
+        await self.db.flush()
+        self.assertEqual(await followup.expire_stale(self.db, utcnow()), 2)
+        self.assertIsNone(practice.next_retry_at, "the stale marker is still cleared")
+        missed = (await self.db.execute(select(Notification.link).where(
+            Notification.type == "followup.callback_missed"))).scalars().all()
+        self.assertEqual(missed, [f"/leads/{real.lead_id}"], "only the phone call's callback was missed")
 
     async def test_a_callback_nobody_actually_asked_for_is_not_placed(self):
         """Status alone is not evidence: the prospect must have spoken and asked."""

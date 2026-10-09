@@ -151,10 +151,12 @@ async def _update_enrolment(db: AsyncSession, call: Call, lead: Optional[Lead], 
             cl.callback_at = cl.next_attempt_at = call.callback_requested_at
         else:
             cl.status, cl.outcome, cl.next_attempt_at = "completed", level, None
-    elif call.callback_requested_at and not call.retry_cancelled:
+    elif call.callback_requested_at and not call.retry_cancelled and call.channel == "phone":
         # A "Call now" has no enrolment to carry the callback, so the call holds it. The
         # prospect named this time, so it stands even outside normal calling hours —
-        # promising a call and never placing it is worse than calling late.
+        # promising a call and never placing it is worse than calling late. A browser
+        # test call is practice: the dialler never honours a callback asked for there
+        # (response_blocks_call), so none is written down or announced.
         call.next_retry_at = call.callback_requested_at
 
     if lead and lead.status == "interested" and not already_interested:
@@ -169,7 +171,7 @@ async def _update_enrolment(db: AsyncSession, call: Call, lead: Optional[Lead], 
             lead_d, call_d = lead_out(lead), call_out(call, include_transcript=False)
             queue(db, tenant, "prospect.interested", {"lead": lead_d, "call": call_d}, lead=lead_d, call=call_d,
                   crms=await crm.stored_connected(db, tenant))
-    elif call.callback_requested_at and lead:
+    elif call.callback_requested_at and lead and call.channel == "phone":
         notify(db, call.tenant_id, "call.callback", f"Callback scheduled with {lead.prospect_name or lead.company_name or 'prospect'}",
                f"The AI will call back at {call.callback_requested_at.isoformat()} (UTC).", f"/calls/{call.id}")
 

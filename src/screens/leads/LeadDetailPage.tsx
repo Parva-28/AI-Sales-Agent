@@ -293,7 +293,9 @@ export const LeadDetailPage: React.FC = () => {
       {/* Prominent on purpose: a lead that lacked an email or phone, and what was found afterwards. */}
       <ContactDiscovery leadId={lead.id} onLeadChanged={refreshEnrichment} />
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      {/* grid-cols-1 is minmax(0, 1fr): a bare `grid` sizes its one column to the longest
+          unwrapped line, so a truncated call summary widened the page past a phone screen. */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <Card className="space-y-4">
             <div className="flex items-start justify-between gap-3">

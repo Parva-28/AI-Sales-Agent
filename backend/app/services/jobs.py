@@ -133,6 +133,24 @@ async def enqueue(db: AsyncSession, kind: str, key: str, *, payload: Optional[di
     return job
 
 
+async def revive(db: AsyncSession, kind: str, key: str, *, payload: Optional[dict[str, Any]] = None,
+                 tenant_id: Optional[str] = None) -> Optional[BackgroundJob]:
+    """Queue work again whose job row was closed although the work itself is unfinished.
+
+    `enqueue` never does this, on purpose. It is for work whose own record is the
+    better judge of whether it is done — a discovery run still marked running after
+    the process driving it stopped. The caller commits.
+    """
+    job = (await db.execute(select(BackgroundJob).where(
+        BackgroundJob.kind == kind, BackgroundJob.key == key))).scalar_one_or_none()
+    if job is None:
+        return await enqueue(db, kind, key, payload=payload, tenant_id=tenant_id)
+    if job.status != "pending":
+        job.status, job.attempts, job.finished_at, job.last_error = "pending", 0, None, ""
+        job.next_attempt_at, job.lease_until = utcnow(), None
+    return job
+
+
 async def process(job_id: str) -> None:
     """Run one claimed job and record what happened."""
     async with SessionLocal() as db:

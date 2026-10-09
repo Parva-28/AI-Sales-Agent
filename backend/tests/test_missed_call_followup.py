@@ -209,6 +209,11 @@ class FollowupTests(unittest.IsolatedAsyncioTestCase):
         lead = await self.a_lead()
         call = await self.a_call(lead)
         await self.finish(call, "no-answer")
+        # The follow-up email queued above took its created_at from the real clock (a column
+        # default the test clock cannot reach), which made it look newer than the recovery
+        # email below whenever the suite ran after NOW. Put it at the test's own time.
+        for queued in await self.emails(lead):
+            queued.created_at = NOW
         self.db.add(EmailMessage(tenant_id=self.tenant.id, lead_id=lead.id, direction="outbound",
                                  message_type="recovery_initial", to_email=lead.email, subject="About your requirement",
                                  delivery_status="sent", idempotency_key="rcv-test", sent_at=NOW + timedelta(minutes=1),

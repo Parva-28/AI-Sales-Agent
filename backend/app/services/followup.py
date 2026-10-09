@@ -941,7 +941,10 @@ async def expire_stale(db: AsyncSession, now: datetime) -> int:
     calls = (await db.execute(select(Call).where(
         Call.next_retry_at.is_not(None), Call.next_retry_at < cutoff, Call.retry_cancelled.is_(False)))).scalars().all()
     for c in calls:
-        if c.agent_outcome == "callback" and c.callback_requested_at == c.next_retry_at and c.lead_id:
+        # A browser test call analysed before such calls stopped holding a callback still
+        # carries the marker; it is cleared, but nothing was ever going to be dialled.
+        if (c.channel == "phone" and c.agent_outcome == "callback" and c.callback_requested_at == c.next_retry_at
+                and c.lead_id):
             missed_callbacks.append((c.tenant_id, c.lead_id))
         c.next_retry_at = None
         expired += 1

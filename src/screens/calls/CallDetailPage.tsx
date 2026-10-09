@@ -230,6 +230,7 @@ export const CallDetailPage: React.FC = () => {
               {call.callbackRequestedAt && (
                 <p className="text-sm flex items-center gap-2 text-warning">
                   <CalendarClock className="w-4 h-4" /> {t('Callback requested for {time}', { time: fmtDateTime(call.callbackRequestedAt) })}
+                  {call.channel === 'web' && <span className="text-text-muted">· {t('practice call, so no call is placed')}</span>}
                 </p>
               )}
             </Card>
