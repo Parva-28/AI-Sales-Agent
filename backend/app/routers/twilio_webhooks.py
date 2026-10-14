@@ -235,12 +235,13 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
 
 
 async def _respond_with_turn(db: AsyncSession, call: Call, mode: str, started: Optional[float] = None,
-                             decision: Optional[language_switch.Decision] = None, request_id: str = "") -> Response:
+                             decision: Optional[language_switch.Decision] = None, request_id: str = "",
+                             tenant: Optional[Tenant] = None) -> Response:
     """Ask the model for the next line. `started` is when the webhook began, so the time
     already spent loading the call counts against the model's deadline. `decision` is
     this turn's language decision, already applied to the call."""
     started = started if started is not None else time.monotonic()
-    ctx = await call_context(db, call)
+    ctx = await call_context(db, call, tenant)
     turn = await agent_turn(ctx, call.transcript or [], mode, deadline=_model_deadline(started),
                             extra_instruction=language_switch.instruction(decision))
     turn = language_switch.guard_turn(turn, decision)
@@ -364,7 +365,7 @@ async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_
     prepared = await call_opening.take(call.id, wait=_remaining(started) - SAVE_RESERVE_SECONDS)
     if prepared:
         return await _reply(db, call, prepared["turn"], prepared["audio_id"], started, synthesize=False)
-    return await _respond_with_turn(db, call, "opening", started)
+    return await _respond_with_turn(db, call, "opening", started, tenant=tenant)
 
 
 @router.post("/voice/turn")
@@ -412,7 +413,7 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
             turn = await booking.consent_turn(db, call, speech, deadline=_model_deadline(started))
             return await _reply(db, call, turn, started=started, request_id=request_id)
         mode = "wrap_up" if call.turn_count >= MAX_TURNS else "reply"
-        return await _respond_with_turn(db, call, mode, started, decision, request_id)
+        return await _respond_with_turn(db, call, mode, started, decision, request_id, tenant=tenant)
     call.silence_count += 1
     if call.silence_count >= 2:
         if not prospect_spoke(call):
@@ -428,7 +429,7 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
         vr.hangup()
         await db.commit()
         return twiml(vr)
-    return await _respond_with_turn(db, call, "silence", started, request_id=request_id)
+    return await _respond_with_turn(db, call, "silence", started, request_id=request_id, tenant=tenant)
 
 
 @router.post("/voice/status")
@@ -568,7 +569,7 @@ async def transfer_result(request: Request, call_id: str, db: AsyncSession = Dep
         await db.commit()
         vr.hangup()
         return twiml(vr)
-    return await _respond_with_turn(db, call, "transfer_failed", started, request_id=request_id)
+    return await _respond_with_turn(db, call, "transfer_failed", started, request_id=request_id, tenant=tenant)
 
 
 @router.post("/voice/inbound")
@@ -603,4 +604,4 @@ async def inbound(request: Request, db: AsyncSession = Depends(get_db)):
     db.add(call)
     await db.flush()
     audit(db, "call.inbound", tenant_id=tenant.id, target_type="call", target_id=call.id, detail={"from": from_number})
-    return await _respond_with_turn(db, call, "inbound", started)
+    return await _respond_with_turn(db, call, "inbound", started, tenant=tenant)

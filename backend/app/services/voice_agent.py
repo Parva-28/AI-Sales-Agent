@@ -86,8 +86,13 @@ _CONTEXT_MAX_ENTRIES = 200
 _contexts: dict[str, tuple[float, "AgentContext"]] = {}
 
 
-async def call_context(db: AsyncSession, call: Call) -> AgentContext:
-    """build_context for a live call (phone or browser), read once per call and then reused."""
+async def call_context(db: AsyncSession, call: Call, tenant: Optional[Tenant] = None) -> AgentContext:
+    """build_context for a live call (phone or browser), read once per call and then reused.
+
+    `tenant` is the workspace a phone webhook already loaded with the call. Given, it
+    decides afresh whether a live transfer is possible now; without it the answer
+    from when the context was built stands, less any transfer already tried.
+    """
     from app.services import booking  # imports the dialler, which imports this module
 
     now = time.monotonic()
@@ -95,12 +100,12 @@ async def call_context(db: AsyncSession, call: Call) -> AgentContext:
     if entry and entry[0] > now:
         ctx = entry[1]
         link_handled = any(t.get("kind") in booking.MARKERS for t in call.transcript or [])
-        # A phone webhook has already loaded the workspace with the call, so this is
-        # read from the session rather than the database. A browser call never transfers.
-        tenant = await db.get(Tenant, call.tenant_id) if call.channel == "phone" else None
+        # No database read here: this path exists to spare a live turn the round trips.
+        can_transfer = (handoff.can_transfer(call, tenant) if tenant is not None
+                        else ctx.can_transfer and not call.transfer_status)
         return replace(ctx, can_text_link=ctx.can_text_link and not link_handled,
                        recorded=call_is_recorded(call), language=call.language or ctx.language,
-                       can_transfer=handoff.can_transfer(call, tenant))
+                       can_transfer=can_transfer)
     ctx = await build_context(db, call)
     for key in [k for k, (expires, _) in _contexts.items() if expires <= now]:
         _contexts.pop(key, None)
