@@ -607,6 +607,12 @@ phrases it in the person's language; which page opens and which button **Show me
 topic, never from the AI, and the AI is told truthfully whether calling is locked and why. With no AI key the
 question is matched to a topic by its words and the written English answer is returned.
 
+**Key moments on a call** — a finished call's page shows a timeline marking where the buyer pushed back,
+showed interest, asked for a callback or a person, switched language, and where KHOJ stopped the agent saying
+something unapproved. Choosing one jumps to those lines and says which of the agent's rules it followed. Every
+moment comes from what the live call recorded on its transcript lines (the agent's objection flag and, now, the
+outcome it decided on that line), not from a later guess (`lib/moments.ts`).
+
 **Booking link by text** — when SMS (SMSGate) and Calendly are configured, a prospect who asks for a
 person is first asked: *"I can text you a link to choose a suitable time with our team. Shall I send it
 to this number?"* The answer is read by code, not the model: only a clear yes records consent (a system

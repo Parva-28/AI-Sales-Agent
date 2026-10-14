@@ -441,6 +441,10 @@ export interface TranscriptLine {
   to?: string;
   /** transfer_failed: why nobody took it. */
   reason?: Exclude<TransferStatus, 'ringing' | 'connected'>;
+  /** Agent lines: the outcome the agent decided on this line (interested, callback, handoff…). */
+  intent?: string;
+  /** Agent lines: the call's closing line. */
+  end?: boolean;
 }
 
 /** The prospect changed the call's language; `turn` is the transcript index of what they said. */

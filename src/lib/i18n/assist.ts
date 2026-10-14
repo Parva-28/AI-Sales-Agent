@@ -142,4 +142,99 @@ export const TEXT_ASSIST: Record<string, Translation> = {
   },
   'Your question': { hi: 'आपका सवाल', gu: 'તમારો પ્રશ્ન', es: 'Tu pregunta' },
   Ask: { hi: 'पूछें', gu: 'પૂછો', es: 'Preguntar' },
+
+  // ── A call's key moments (CallMoments, lib/moments.ts) ──
+  'Key moments': { hi: 'मुख्य पल', gu: 'મુખ્ય ક્ષણો', es: 'Momentos clave' },
+  '{n} moments': { hi: '{n} पल', gu: '{n} ક્ષણો', es: '{n} momentos' },
+  'Choose a moment to jump to it in the transcript and see why the AI did what it did.': {
+    hi: 'कोई पल चुनें, बातचीत में उस जगह पहुँचें और देखें कि AI ने ऐसा क्यों किया।',
+    gu: 'કોઈ ક્ષણ પસંદ કરો, વાતચીતમાં તે જગ્યાએ પહોંચો અને જુઓ કે AI એ આવું કેમ કર્યું.',
+    es: 'Elige un momento para ir a él en la transcripción y ver por qué la IA hizo lo que hizo.'
+  },
+  'Why the AI did this': { hi: 'AI ने ऐसा क्यों किया', gu: 'AI એ આવું કેમ કર્યું', es: 'Por qué lo hizo la IA' },
+  Objection: { hi: 'आपत्ति', gu: 'વાંધો', es: 'Objeción' },
+  'The buyer hesitated or pushed back. The agent acknowledged it and answered it briefly, as its rules say, then carried on.': {
+    hi: 'खरीदार हिचकिचाया या आपत्ति जताई। एजेंट ने उसे स्वीकार किया और अपने नियमों के अनुसार संक्षेप में जवाब देकर बात आगे बढ़ाई।',
+    gu: 'ખરીદદાર ખચકાયો અથવા વાંધો લીધો. એજન્ટે તે સ્વીકાર્યું અને તેના નિયમો મુજબ ટૂંકમાં જવાબ આપીને વાત આગળ વધારી.',
+    es: 'El comprador dudó o puso una objeción. El agente la reconoció y la respondió brevemente, como dicen sus reglas, y siguió.'
+  },
+  'Showed interest': { hi: 'रुचि दिखाई', gu: 'રસ બતાવ્યો', es: 'Mostró interés' },
+  'The buyer asked for a meeting, a price, details or a proposal. The agent stopped asking questions and arranged the next step with your team.': {
+    hi: 'खरीदार ने मीटिंग, कीमत, जानकारी या प्रस्ताव माँगा। एजेंट ने सवाल पूछना बंद किया और आपकी टीम के साथ अगला कदम तय किया।',
+    gu: 'ખરીદદારે મીટિંગ, કિંમત, વિગતો અથવા પ્રસ્તાવ માંગ્યો. એજન્ટે પ્રશ્નો પૂછવાનું બંધ કર્યું અને તમારી ટીમ સાથે આગળનું પગલું નક્કી કર્યું.',
+    es: 'El comprador pidió una reunión, un precio, detalles o una propuesta. El agente dejó de preguntar y acordó el siguiente paso con tu equipo.'
+  },
+  'Asked for a callback': { hi: 'वापस कॉल माँगी', gu: 'પાછો કૉલ માંગ્યો', es: 'Pidió que le llamen' },
+  'The buyer asked to talk later. The agent agreed and confirmed a time, so the call back is scheduled.': {
+    hi: 'खरीदार ने बाद में बात करने को कहा। एजेंट ने हामी भरी और समय पक्का किया, इसलिए वापस कॉल तय है।',
+    gu: 'ખરીદદારે પછી વાત કરવા કહ્યું. એજન્ટે સંમતિ આપી અને સમય નક્કી કર્યો, તેથી પાછો કૉલ નક્કી છે.',
+    es: 'El comprador pidió hablar más tarde. El agente aceptó y confirmó una hora, así que la llamada está programada.'
+  },
+  'Asked for a person': { hi: 'किसी व्यक्ति से बात माँगी', gu: 'કોઈ વ્યક્તિ સાથે વાત માંગી', es: 'Pidió hablar con una persona' },
+  'The buyer wanted a real person. The agent put them through if live transfers were on; otherwise it said your team will contact them shortly.': {
+    hi: 'खरीदार किसी असली व्यक्ति से बात करना चाहता था। लाइव ट्रांसफ़र चालू थे तो एजेंट ने कॉल जोड़ी; नहीं तो कहा कि आपकी टीम जल्द संपर्क करेगी।',
+    gu: 'ખરીદદાર કોઈ અસલી વ્યક્તિ સાથે વાત કરવા માંગતો હતો. લાઇવ ટ્રાન્સફર ચાલુ હતા તો એજન્ટે કૉલ જોડ્યો; નહીં તો કહ્યું કે તમારી ટીમ જલ્દી સંપર્ક કરશે.',
+    es: 'El comprador quería hablar con una persona. El agente le pasó la llamada si las transferencias estaban activas; si no, dijo que tu equipo le contactará pronto.'
+  },
+  'The buyer was clearly not interested. The agent thanked them and ended the call without pushing.': {
+    hi: 'खरीदार को साफ़ तौर पर रुचि नहीं थी। एजेंट ने धन्यवाद कहा और बिना दबाव डाले कॉल खत्म की।',
+    gu: 'ખરીદદારને સ્પષ્ટપણે રસ ન હતો. એજન્ટે આભાર માન્યો અને દબાણ કર્યા વિના કૉલ પૂરો કર્યો.',
+    es: 'El comprador claramente no estaba interesado. El agente le dio las gracias y terminó la llamada sin insistir.'
+  },
+  'Asked not to be called': { hi: 'कॉल न करने को कहा', gu: 'કૉલ ન કરવા કહ્યું', es: 'Pidió que no le llamen' },
+  'The buyer asked not to be called again. The agent apologised, and the number went on your Do-Not-Call list.': {
+    hi: 'खरीदार ने दोबारा कॉल न करने को कहा। एजेंट ने माफ़ी माँगी, और नंबर आपकी डू-नॉट-कॉल सूची में चला गया।',
+    gu: 'ખરીદદારે ફરી કૉલ ન કરવા કહ્યું. એજન્ટે માફી માંગી, અને નંબર તમારી ડુ-નોટ-કૉલ યાદીમાં ગયો.',
+    es: 'El comprador pidió que no le vuelvan a llamar. El agente se disculpó y el número pasó a tu lista de No llamar.'
+  },
+  'Unapproved claim stopped': { hi: 'बिना मंज़ूरी का दावा रोका गया', gu: 'મંજૂરી વગરનો દાવો રોકાયો', es: 'Afirmación no aprobada detenida' },
+  'The agent began to say something that is not in your approved business details. KHOJ removed it before it was spoken.': {
+    hi: 'एजेंट कुछ ऐसा कहने लगा जो आपकी मंज़ूर व्यवसाय जानकारी में नहीं है। KHOJ ने बोले जाने से पहले उसे हटा दिया।',
+    gu: 'એજન્ટ કંઈક એવું કહેવા લાગ્યો જે તમારી મંજૂર વ્યવસાય વિગતોમાં નથી. KHOJ એ બોલાય તે પહેલાં તેને દૂર કર્યું.',
+    es: 'El agente empezó a decir algo que no está en los datos aprobados de tu negocio. KHOJ lo quitó antes de que se dijera.'
+  },
+  'Put through to a person': { hi: 'व्यक्ति से जोड़ा गया', gu: 'વ્યક્તિ સાથે જોડાયું', es: 'Pasada a una persona' },
+  'Transfer not taken': { hi: 'ट्रांसफ़र नहीं उठाया गया', gu: 'ટ્રાન્સફર ઉપાડાયો નહીં', es: 'Transferencia no atendida' },
+  'Transfer started': { hi: 'ट्रांसफ़र शुरू हुआ', gu: 'ટ્રાન્સફર શરૂ થયો', es: 'Transferencia iniciada' },
+  'Your colleague pressed 1 and took the call. The AI left the conversation.': {
+    hi: 'आपके सहकर्मी ने 1 दबाकर कॉल ली। AI बातचीत से हट गया।',
+    gu: 'તમારા સહકર્મીએ 1 દબાવીને કૉલ લીધો. AI વાતચીતમાંથી નીકળી ગયું.',
+    es: 'Tu compañero pulsó 1 y atendió la llamada. La IA salió de la conversación.'
+  },
+  'Nobody took the transfer, so the AI came back on the line and arranged a call back.': {
+    hi: 'किसी ने ट्रांसफ़र नहीं उठाया, इसलिए AI लाइन पर लौटा और वापस कॉल तय की।',
+    gu: 'કોઈએ ટ્રાન્સફર ઉપાડ્યો નહીં, તેથી AI લાઇન પર પાછું આવ્યું અને પાછો કૉલ નક્કી કર્યો.',
+    es: 'Nadie atendió la transferencia, así que la IA volvió a la línea y acordó devolver la llamada.'
+  },
+  'The buyer asked for a person and live transfers were on, so the AI rang your colleague.': {
+    hi: 'खरीदार ने किसी व्यक्ति से बात माँगी और लाइव ट्रांसफ़र चालू थे, इसलिए AI ने आपके सहकर्मी को कॉल किया।',
+    gu: 'ખરીદદારે કોઈ વ્યક્તિ સાથે વાત માંગી અને લાઇવ ટ્રાન્સફર ચાલુ હતા, તેથી AI એ તમારા સહકર્મીને કૉલ કર્યો.',
+    es: 'El comprador pidió una persona y las transferencias estaban activas, así que la IA llamó a tu compañero.'
+  },
+  'The buyer agreed to get a link by text to pick a meeting time with your team.': {
+    hi: 'खरीदार आपकी टीम के साथ मीटिंग का समय चुनने के लिए SMS से लिंक पाने को राज़ी हुआ।',
+    gu: 'ખરીદદાર તમારી ટીમ સાથે મીટિંગનો સમય પસંદ કરવા SMS દ્વારા લિંક મેળવવા સંમત થયો.',
+    es: 'El comprador aceptó recibir un enlace por SMS para elegir una hora de reunión con tu equipo.'
+  },
+  'The buyer did not agree to a text, so nothing was sent.': {
+    hi: 'खरीदार SMS के लिए राज़ी नहीं हुआ, इसलिए कुछ नहीं भेजा गया।',
+    gu: 'ખરીદદાર SMS માટે સંમત ન થયો, તેથી કંઈ મોકલાયું નહીં.',
+    es: 'El comprador no aceptó el SMS, así que no se envió nada.'
+  },
+  'The booking link could not be texted, so the agent arranged for your team to follow up.': {
+    hi: 'बुकिंग लिंक SMS से नहीं भेजा जा सका, इसलिए एजेंट ने आपकी टीम के फ़ॉलो-अप की व्यवस्था की।',
+    gu: 'બુકિંગ લિંક SMS દ્વારા મોકલી શકાઈ નહીં, તેથી એજન્ટે તમારી ટીમના ફોલો-અપની વ્યવસ્થા કરી.',
+    es: 'No se pudo enviar el enlace de reserva por SMS, así que el agente dejó el seguimiento a tu equipo.'
+  },
+  'Language switched': { hi: 'भाषा बदली', gu: 'ભાષા બદલાઈ', es: 'Cambio de idioma' },
+  'The buyer spoke {language}, so the agent switched to it.': {
+    hi: 'खरीदार ने {language} में बात की, इसलिए एजेंट भी उसी में बोलने लगा।',
+    gu: 'ખરીદદારે {language} માં વાત કરી, તેથી એજન્ટ પણ તેમાં બોલવા લાગ્યો.',
+    es: 'El comprador habló en {language}, así que el agente cambió a ese idioma.'
+  },
+  'Nobody answered, so the agent left a short voicemail.': {
+    hi: 'किसी ने फ़ोन नहीं उठाया, इसलिए एजेंट ने एक छोटा वॉइसमेल छोड़ा।',
+    gu: 'કોઈએ ફોન ઉપાડ્યો નહીં, તેથી એજન્ટે એક ટૂંકો વોઇસમેઇલ છોડ્યો.',
+    es: 'Nadie contestó, así que el agente dejó un breve mensaje de voz.'
+  }
 };

@@ -272,3 +272,13 @@
 @media (prefers-reduced-motion: reduce) {
   .journey-next::after { animation: none; opacity: 0.6; }
 }
+
+/* A call's key moment, jumped to from the timeline: its lines flash once. */
+.moment-flash { animation: moment-flash 2.4s ease-out both; }
+@keyframes moment-flash {
+  0%, 30% { box-shadow: 0 0 0 3px #ffd600; }
+  100% { box-shadow: 0 0 0 3px rgba(255, 214, 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moment-flash { animation: none; box-shadow: 0 0 0 3px #ffd600; }
+}

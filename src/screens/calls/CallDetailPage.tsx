@@ -12,6 +12,8 @@ import { FollowupPanel, OUTCOME_LABEL } from '../../components/shared/FollowupPa
 import { Badge } from '../../components/ui/Badge';
 import { BlockedClaims } from '../../components/shared/BlockedClaims';
 import { TransferSwitch } from '../../components/shared/TransferSwitch';
+import { CallMoments } from '../../components/shared/CallMoments';
+import { callMoments } from '../../lib/moments';
 import { SwitchingNote, useLanguageName } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import type { Call, LanguageEvent, TranscriptLine } from '../../lib/types';
@@ -82,6 +84,20 @@ export const CallDetailPage: React.FC = () => {
 
   const lastTurn = useRef<HTMLDivElement>(null);
   const turnCount = call?.transcript?.length ?? 0;
+  // Key moments: choosing one scrolls the transcript to it and makes its lines flash.
+  const lineEls = useRef<(HTMLDivElement | null)[]>([]);
+  const lineRef = (i: number) => (el: HTMLDivElement | null) => {
+    lineEls.current[i] = el;
+    if (i === turnCount - 1) lastTurn.current = el;
+  };
+  const [moment, setMoment] = useState<number | null>(null);
+  const [flash, setFlash] = useState<{ lines: number[]; at: number } | null>(null);
+  const flashes = useRef(0); // a new number each time, so choosing the same moment again flashes again
+  useEffect(() => {
+    if (!flash) return;
+    const id = setTimeout(() => setFlash(null), 2600);
+    return () => clearTimeout(id);
+  }, [flash]);
   useEffect(() => {
     // Follow the conversation while it is happening. 'nearest' leaves the page alone
     // when the newest line is already on screen, so reading earlier lines isn't yanked.
@@ -138,6 +154,7 @@ export const CallDetailPage: React.FC = () => {
   const name = call.lead?.prospectName || call.lead?.companyName || call.toNumber || 'Prospect';
   const switched = !!call.initialLanguage && call.initialLanguage !== call.language;
   // Language switches are drawn under the prospect line that caused them.
+  const moments = callMoments(call, languageName);
   const switchesAt = new Map<number, LanguageEvent[]>();
   for (const e of call.languageEvents || []) switchesAt.set(e.turn, [...(switchesAt.get(e.turn) || []), e]);
 
@@ -281,6 +298,20 @@ export const CallDetailPage: React.FC = () => {
 
           <BookingPanel callId={call.id} />
 
+          {!live && moments.length > 0 && (
+            <CallMoments
+              moments={moments}
+              lines={call.transcript || []}
+              active={moment}
+              onPick={(i) => {
+                const m = moments[i];
+                setMoment(i);
+                lineEls.current[m.line]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                setFlash({ lines: m.reply !== undefined ? [m.line, m.reply] : [m.line], at: ++flashes.current });
+              }}
+            />
+          )}
+
           <Card>
             <h2 className="text-sm font-semibold mb-4">{t('Transcript')}</h2>
             {!call.transcript?.length ? (
@@ -290,25 +321,27 @@ export const CallDetailPage: React.FC = () => {
                 {call.transcript.map((turn, i) => (
                   <React.Fragment key={i}>
                   {turn.speaker === 'system' && TRANSFER_EVENTS[turn.kind || ''] ? (
-                  <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
-                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', TRANSFER_EVENTS[turn.kind || ''])}>
+                  <div key={i} ref={lineRef(i)}
+                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', TRANSFER_EVENTS[turn.kind || ''], flash?.lines.includes(i) && 'moment-flash')}>
                     <span className="h-px flex-1 bg-border-soft" />
                     {transferText(turn)}
                     <span className="h-px flex-1 bg-border-soft" />
                   </div>
                 ) : turn.speaker === 'system' && BOOKING_EVENTS[turn.kind || ''] ? (
-                  <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
-                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', BOOKING_EVENTS[turn.kind || ''])}>
+                  <div key={i} ref={lineRef(i)}
+                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', BOOKING_EVENTS[turn.kind || ''], flash?.lines.includes(i) && 'moment-flash')}>
                     <span className="h-px flex-1 bg-border-soft" />
                     {turn.text}
                     <span className="h-px flex-1 bg-border-soft" />
                   </div>
                 ) : (
-                  <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
+                  <div key={i} ref={lineRef(i)}
                        className={clsx('flex', turn.speaker === 'agent' ? 'justify-start' : 'justify-end')}>
                     <div
+                      key={flash?.lines.includes(i) ? flash.at : undefined}
                       className={clsx(
                         'max-w-[85%] px-4 py-2.5 rounded-2xl text-sm',
+                        flash?.lines.includes(i) && 'moment-flash',
                         turn.speaker === 'agent' ? 'bg-accent-tint/60 rounded-tl-sm' : turn.objection ? 'bg-warning-tint rounded-tr-sm' : 'bg-canvas border border-border-hairline rounded-tr-sm'
                       )}
                     >

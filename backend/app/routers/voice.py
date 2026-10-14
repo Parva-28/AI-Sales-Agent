@@ -127,7 +127,9 @@ async def session_turn(
         turn = language_switch.guard_turn(turn, decision)
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=turn["language"],
             **({"kind": turn["kind"]} if turn.get("kind") else {}),
-            **({"blocked": turn["blocked"]} if turn.get("blocked") else {}))
+            **({"blocked": turn["blocked"]} if turn.get("blocked") else {}),
+            # The outcome the agent decided on this line, so the call page can mark the moment.
+            **({"intent": turn["intent"]} if turn["intent"] != "continue" else {}))
     ended = turn["intent"] != "continue"
     if ended:
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
