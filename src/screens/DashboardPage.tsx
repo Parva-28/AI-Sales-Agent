@@ -1,65 +1,41 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { clsx } from 'clsx';
-import { CheckCircle2, Circle, Compass, Flame, PhoneCall, Upload } from 'lucide-react';
+import { Compass, Flame, PhoneCall, Upload } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner, FitPill, FullPageSpinner, PageHeader, Stat } from '../components/ui/Common';
-import { AgentAvatar } from '../components/ui/AgentAvatar';
+import { JourneyTracker } from '../components/shared/JourneyTracker';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 
 // The chart library is the app's largest dependency; the page shows without waiting for it.
 const ActivityChart = lazy(() => import('../components/shared/ActivityChart'));
-import type { AnalyticsOverview, Campaign, DiscoveryRun, Paginated, Lead, TelephonyStatus } from '../lib/types';
+import type { AnalyticsOverview, DiscoveryRun } from '../lib/types';
 import { timeAgo } from '../lib/format';
 
 export const DashboardPage: React.FC = () => {
-  const { user, tenant, validationStatus } = useAuth();
+  const { user, tenant } = useAuth();
   const { t } = useI18n();
   const [data, setData] = useState<{
     overview: AnalyticsOverview;
     runs: DiscoveryRun[];
-    campaigns: Campaign[];
-    telephony: TelephonyStatus;
-    leadCount: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
       api.get<AnalyticsOverview>('/analytics/overview', { days: 30 }),
-      api.get<DiscoveryRun[]>('/discovery/runs'),
-      api.get<Campaign[]>('/campaigns'),
-      api.get<TelephonyStatus>('/workspace/telephony'),
-      api.get<Paginated<Lead>>('/leads', { pageSize: 1 })
+      api.get<DiscoveryRun[]>('/discovery/runs')
     ])
-      .then(([overview, runs, campaigns, telephony, leads]) => setData({ overview, runs, campaigns, telephony, leadCount: leads.total }))
+      .then(([overview, runs]) => setData({ overview, runs }))
       .catch((e) => setError(errorText(e)));
   }, []);
 
   if (error) return <ErrorBanner message={error} />;
   if (!data) return <FullPageSpinner />;
-  const { overview, runs, campaigns, telephony, leadCount } = data;
+  const { overview, runs } = data;
   const k = overview.kpis;
-
-  const checklist = [
-    { done: true, label: t('Business profile analyzed'), link: '/settings?tab=business' },
-    { done: validationStatus === 'approved', label: t('Offering approved for AI selling'), link: '/settings?tab=business' },
-    {
-      done: leadCount > 0,
-      label: tenant?.leadGenEnabled ? t('Discover your first leads') : t('Import your lead list'),
-      link: tenant?.leadGenEnabled ? '/discover' : '/leads/import'
-    },
-    ...(tenant?.callingEnabled
-      ? [
-          { done: telephony.ready, label: t('Calling infrastructure ready'), link: '/settings?tab=calling' },
-          { done: campaigns.some((c) => c.status !== 'draft'), label: t('Launch your first AI calling campaign'), link: '/campaigns/new' }
-        ]
-      : [])
-  ];
-  const remaining = checklist.filter((c) => !c.done).length;
 
   return (
     <div className="space-y-6">
@@ -69,17 +45,17 @@ export const DashboardPage: React.FC = () => {
         actions={
           <>
             {tenant?.leadGenEnabled && (
-              <Link to="/discover">
+              <Link to="/discover" data-tour="dash.discover">
                 <Button leftIcon={<Compass className="w-4 h-4" />}>{t('Discover leads')}</Button>
               </Link>
             )}
-            <Link to="/leads/import">
+            <Link to="/leads/import" data-tour="dash.import">
               <Button variant="outline" leftIcon={<Upload className="w-4 h-4" />}>
                 {t('Import leads')}
               </Button>
             </Link>
             {tenant?.callingEnabled && (
-              <Link to="/campaigns/new">
+              <Link to="/campaigns/new" data-tour="dash.campaign">
                 <Button variant="secondary" leftIcon={<PhoneCall className="w-4 h-4" />}>
                   {t('New campaign')}
                 </Button>
@@ -89,31 +65,8 @@ export const DashboardPage: React.FC = () => {
         }
       />
 
-      {remaining > 0 && (
-        <Card>
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2.5">
-              <AgentAvatar className="w-8 h-8" />
-              <h2 className="text-sm font-semibold">{t('Get set up')}</h2>
-            </div>
-            <span className="text-xs text-text-muted">
-              {t('{done}/{total} done', { done: checklist.length - remaining, total: checklist.length })}
-            </span>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {checklist.map((c) => (
-              <Link
-                key={c.label}
-                to={c.link}
-                className={clsx('flex items-center gap-2 p-3 rounded-2xl border text-sm', c.done ? 'border-success bg-success-tint/50 text-success' : 'border-border-hairline hover:bg-canvas')}
-              >
-                {c.done ? <CheckCircle2 className="w-4 h-4 text-success shrink-0" /> : <Circle className="w-4 h-4 text-text-muted shrink-0" />}
-                {c.label}
-              </Link>
-            ))}
-          </div>
-        </Card>
-      )}
+      {/* Where they are in the journey the tour taught, and the one thing to do next. */}
+      <JourneyTracker />
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <Stat label={t('Leads (30d)')} value={k.leads} hint={t('{n} high-intent', { n: k.highIntent })} />

@@ -20,7 +20,7 @@ import { clsx } from 'clsx';
 import { ArrowRight, Check, Compass, ShieldCheck, TrendingUp, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useI18n } from '../../lib/i18n';
-import type { Tour } from '../../lib/tour';
+import type { Tour, TourStep } from '../../lib/tour';
 
 export type TourOutcome = 'finished' | 'skipped';
 
@@ -182,38 +182,22 @@ interface Placement {
   card: { x: number; y: number; w: number };
 }
 
-export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcome, goTo?: string) => void }> = ({
-  tour,
-  onClose
-}) => {
-  const { t } = useI18n();
-  const { steps } = tour;
-  const [index, setIndex] = useState(0);
-  const [direction, setDirection] = useState<'next' | 'back'>('next');
+/**
+ * Where the frame around `target` and the card beside it go. Both are measured
+ * together, so they glide to their new places in the same frame; moving them by
+ * transform keeps the motion off the layout path. Re-measured when the page moves
+ * under them, when the card's words change its height, and — while the target is
+ * not on the page yet, as just after opening a page — whenever the page changes.
+ */
+function useSpotlight(target: string | undefined, cardRef: React.RefObject<HTMLDivElement | null>, stepKey: unknown) {
   const [place, setPlace] = useState<Placement | null>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const step = steps[index];
-  const last = index === steps.length - 1;
 
-  const next = useCallback(() => {
-    if (last) return;
-    setDirection('next');
-    setIndex((i) => i + 1);
-  }, [last]);
-  const back = useCallback(() => {
-    setDirection('back');
-    setIndex((i) => Math.max(0, i - 1));
-  }, []);
-
-  // Measure the lit item and the card together, so both glide to their new places in
-  // the same frame. Moving them by transform keeps the motion off the layout path.
   const measure = useCallback(() => {
     const card = cardRef.current;
     if (!card) return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const el = visibleTarget(step.target);
-    const r = el?.getBoundingClientRect() ?? null;
+    const r = visibleTarget(target)?.getBoundingClientRect() ?? null;
     const frame = r
       ? { x: r.left - PAD, y: r.top - PAD, w: r.width + PAD * 2, h: r.height + PAD * 2, lit: true }
       : // Nothing to light: shrink the frame to the middle, so the whole screen stays dim.
@@ -238,15 +222,14 @@ export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcom
         };
     }
     setPlace({ frame, card: spot });
-  }, [step.target]);
+  }, [target, cardRef]);
 
   // A new step: bring its item into view, then place everything before the screen paints.
   useLayoutEffect(() => {
-    visibleTarget(step.target)?.scrollIntoView({ block: 'nearest' });
+    visibleTarget(target)?.scrollIntoView({ block: 'nearest' });
     measure();
-  }, [step.target, index, measure]);
+  }, [target, stepKey, measure]);
 
-  // And again whenever the page moves under it, or the card's words change its height.
   useEffect(() => {
     let frame = 0;
     const later = () => {
@@ -255,32 +238,38 @@ export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcom
     };
     window.addEventListener('resize', later);
     window.addEventListener('scroll', later, true);
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
-    if (cardRef.current) observer?.observe(cardRef.current);
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
+    if (cardRef.current) resize?.observe(cardRef.current);
+    // A page that is still loading draws its buttons later: watch for the target to appear.
+    let found = !target || !!visibleTarget(target);
+    const appear = found
+      ? null
+      : new MutationObserver(() => {
+          if (found || !visibleTarget(target)) return;
+          found = true;
+          visibleTarget(target)?.scrollIntoView({ block: 'nearest' });
+          later();
+          appear?.disconnect();
+        });
+    appear?.observe(document.body, { childList: true, subtree: true });
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', later);
       window.removeEventListener('scroll', later, true);
-      observer?.disconnect();
+      resize?.disconnect();
+      appear?.disconnect();
     };
-  }, [measure]);
+  }, [target, measure, cardRef]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose('skipped');
-      else if (e.key === 'ArrowRight') next();
-      else if (e.key === 'ArrowLeft') back();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [next, back, onClose]);
+  return place;
+}
 
+/** The dimmed page with a glowing frame cut out around the lit item. */
+const SpotFrame: React.FC<{ place: Placement | null }> = ({ place }) => {
   const f = place?.frame;
-  const c = place?.card;
-
   return (
-    <div className="tour-fade-in fixed inset-0 z-[70]">
-      {/* Holds back clicks on the dimmed page: the tour explains, it does not navigate. */}
+    <>
+      {/* Holds back clicks on the dimmed page: the spotlight explains, it does not navigate. */}
       <div className="absolute inset-0" onClick={(e) => e.stopPropagation()} aria-hidden />
       <div
         aria-hidden
@@ -293,6 +282,63 @@ export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcom
           boxShadow: '0 0 0 9999px rgba(23, 23, 23, 0.72)'
         }}
       />
+    </>
+  );
+};
+
+/** A shortcut step is shown only when its button is on the page (calling may be off, say). */
+const shown = (step: TourStep) => !step.shortcut || !!visibleTarget(step.target);
+
+export const TourSpotlight: React.FC<{
+  tour: Tour;
+  onClose: (outcome: TourOutcome, goTo?: string) => void;
+  /** Told which step is next before it shows, so a phone can open or close its menu drawer. */
+  onStep?: (step: TourStep) => void;
+}> = ({ tour, onClose, onStep }) => {
+  const { t } = useI18n();
+  const { steps } = tour;
+  const [index, setIndex] = useState(0);
+  const [direction, setDirection] = useState<'next' | 'back'>('next');
+  const [skipped, setSkipped] = useState<number[]>([]);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const step = steps[index];
+  const last = index === steps.length - 1;
+
+  const go = useCallback(
+    (by: 1 | -1) => {
+      let to = index + by;
+      while (to > 0 && to < steps.length - 1 && !shown(steps[to])) to += by;
+      if (to < 0 || to >= steps.length) return;
+      if (!shown(steps[to])) return;
+      setSkipped(steps.flatMap((s, i) => (shown(s) ? [] : [i])));
+      setDirection(by > 0 ? 'next' : 'back');
+      onStep?.(steps[to]);
+      setIndex(to);
+    },
+    [index, steps, onStep]
+  );
+  const next = useCallback(() => go(1), [go]);
+  const back = useCallback(() => go(-1), [go]);
+  // Count only the steps this person is actually shown.
+  const total = steps.length - skipped.length;
+  const position = index + 1 - skipped.filter((i) => i < index).length;
+  const place = useSpotlight(step.target, cardRef, index);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose('skipped');
+      else if (e.key === 'ArrowRight') next();
+      else if (e.key === 'ArrowLeft') back();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [next, back, onClose]);
+
+  const c = place?.card;
+
+  return (
+    <div className="tour-fade-in fixed inset-0 z-[70]">
+      <SpotFrame place={place} />
       <div
         ref={cardRef}
         role="dialog"
@@ -307,7 +353,7 @@ export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcom
         }}
       >
         <div className="flex items-center justify-between gap-2 pl-4 pr-2 py-1.5 border-b-[1.5px] border-ink bg-priority">
-          <span className="term-label text-ink">{t('Step {n} of {total}', { n: index + 1, total: steps.length })}</span>
+          <span className="term-label text-ink">{t('Step {n} of {total}', { n: position, total })}</span>
           <button
             type="button"
             onClick={() => onClose('skipped')}
@@ -330,7 +376,7 @@ export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcom
             </h2>
             {step.menu && (
               <p className="term-label text-text-muted">
-                {t('In the menu')}: <span className="text-text-primary">{t(step.menu)}</span>
+                {t(step.shortcut ? 'Button on your Overview page' : 'In the menu')}: <span className="text-text-primary">{t(step.menu)}</span>
               </p>
             )}
           </div>
@@ -387,6 +433,88 @@ export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcom
               </Button>
             )}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── Pointing at one thing ──
+
+/** One thing to light up, with what to say about it. The words arrive already in the person's language. */
+export interface Pointer {
+  target: string;
+  title: string;
+  body?: string;
+  /** What asked for it, shown on the card's top bar: "Ask KHOJ", "Do this next". */
+  label: string;
+}
+
+/**
+ * Lights up a single button or menu item, like one step of the tour, with "Open it"
+ * to press it for them. Used by Ask KHOJ's "Show me" and the dashboard's "Do this
+ * next". If the page has not drawn the item yet, the card waits in the middle and
+ * glides over once it appears.
+ */
+export const PointerSpotlight: React.FC<{ pointer: Pointer; onClose: () => void }> = ({ pointer, onClose }) => {
+  const { t } = useI18n();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const place = useSpotlight(pointer.target, cardRef, pointer);
+  const lit = !!place?.frame.lit;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const open = () => {
+    // Found before closing: closing may take the phone's menu drawer, and the item, away.
+    const el = visibleTarget(pointer.target);
+    onClose();
+    el?.click();
+  };
+  const c = place?.card;
+
+  return (
+    <div className="tour-fade-in fixed inset-0 z-[70]">
+      <SpotFrame place={place} />
+      <div
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pointer-title"
+        className="tour-glide fixed left-0 top-0 flex flex-col max-h-[60vh] sm:max-h-[calc(100vh-2rem)] bg-surface border-[1.5px] border-ink shadow-elevated"
+        style={{
+          transform: `translate(${c?.x ?? 0}px, ${c?.y ?? 0}px)`,
+          width: c?.w ?? CARD_WIDTH,
+          visibility: place ? 'visible' : 'hidden'
+        }}
+      >
+        <div className="flex items-center justify-between gap-2 pl-4 pr-2 py-1.5 border-b-[1.5px] border-ink bg-priority">
+          <span className="term-label text-ink">{pointer.label}</span>
+          <button type="button" onClick={onClose} className="p-1.5 text-ink hover:bg-priority-hover focus-ring" aria-label={t('Close')}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="tour-text-next flex-1 min-h-0 overflow-y-auto p-4 space-y-2" aria-live="polite">
+          <h2 id="pointer-title" className="font-display text-lg font-bold leading-tight text-text-primary">
+            {pointer.title}
+          </h2>
+          {pointer.body && <p className="text-sm text-text-primary leading-relaxed">{pointer.body}</p>}
+          {!lit && <p className="text-xs text-text-muted">{t('Opening the page…')}</p>}
+        </div>
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t-[1.5px] border-ink bg-surface-dim">
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t('Got it')}
+          </Button>
+          {lit && (
+            <Button size="sm" autoFocus onClick={open} rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+              {t('Open it')}
+            </Button>
+          )}
         </div>
       </div>
     </div>

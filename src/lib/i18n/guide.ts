@@ -219,7 +219,73 @@ export const TEXT_GUIDE: Record<string, Translation> = {
     es: 'Repítelo cuando quieras con «Recorrido del sitio» arriba'
   },
   'Find my first buyers': { hi: 'मेरे पहले खरीदार खोजें', gu: 'મારા પહેલા ખરીદદારો શોધો', es: 'Encontrar mis primeros compradores' },
-  'Show my setup checklist': { hi: 'मेरी सेटअप सूची दिखाएँ', gu: 'મારી સેટઅપ યાદી બતાવો', es: 'Ver mi lista de configuración' },
+  'Show my progress': { hi: 'मेरी प्रगति दिखाएँ', gu: 'મારી પ્રગતિ બતાવો', es: 'Ver mi progreso' },
+
+  // The Overview page's three buttons
+  'Button on your Overview page': { hi: 'आपके अवलोकन पेज पर बटन', gu: 'તમારા ઝાંખી પેજ પરનું બટન', es: 'Botón en tu página de Resumen' },
+  'Shortcut: find buyers now': { hi: 'शॉर्टकट: अभी खरीदार खोजें', gu: 'શૉર્ટકટ: હમણાં ખરીદદારો શોધો', es: 'Atajo: busca compradores ya' },
+  'This button opens Lead Discovery straight away, so you can start your first search from here.': {
+    hi: 'यह बटन सीधे लीड डिस्कवरी खोलता है, ताकि आप अपनी पहली खोज यहीं से शुरू कर सकें।',
+    gu: 'આ બટન સીધું લીડ શોધ ખોલે છે, જેથી તમે તમારી પહેલી શોધ અહીંથી જ શરૂ કરી શકો.',
+    es: 'Este botón abre Descubrir leads al instante, para que empieces tu primera búsqueda desde aquí.'
+  },
+  'The same search as Lead Discovery in the menu': {
+    hi: 'मेनू की लीड डिस्कवरी वाली ही खोज',
+    gu: 'મેનૂમાંની લીડ શોધ જેવી જ શોધ',
+    es: 'La misma búsqueda que Descubrir leads en el menú'
+  },
+  'Your first possible buyers, a minute from now.': {
+    hi: 'आपके पहले संभावित खरीदार, बस एक मिनट में।',
+    gu: 'તમારા પહેલા સંભવિત ખરીદદારો, બસ એક મિનિટમાં.',
+    es: 'Tus primeros posibles compradores, en un minuto.'
+  },
+  'Already have a list?': { hi: 'पहले से सूची है?', gu: 'પહેલેથી યાદી છે?', es: '¿Ya tienes una lista?' },
+  'Bring in buyers you already know from a spreadsheet. They join your leads, ready to check and call.': {
+    hi: 'जिन खरीदारों को आप पहले से जानते हैं, उन्हें स्प्रेडशीट से लाएँ। वे आपकी लीड में जुड़ जाते हैं, जाँचने और कॉल करने के लिए तैयार।',
+    gu: 'જે ખરીદદારોને તમે પહેલેથી ઓળખો છો તેમને સ્પ્રેડશીટમાંથી લાવો. તે તમારી લીડમાં જોડાય છે, તપાસવા અને કૉલ કરવા તૈયાર.',
+    es: 'Trae desde una hoja de cálculo a compradores que ya conoces. Se suman a tus leads, listos para revisar y llamar.'
+  },
+  'Upload a .csv or Excel file, up to 5,000 rows': {
+    hi: '.csv या Excel फ़ाइल अपलोड करें, 5,000 पंक्तियों तक',
+    gu: '.csv અથવા Excel ફાઇલ અપલોડ કરો, 5,000 પંક્તિઓ સુધી',
+    es: 'Sube un archivo .csv o Excel, de hasta 5.000 filas'
+  },
+  'Each row needs a phone number or an email': {
+    hi: 'हर पंक्ति में फ़ोन नंबर या ईमेल होना चाहिए',
+    gu: 'દરેક પંક્તિમાં ફોન નંબર અથવા ઇમેઇલ જોઈએ',
+    es: 'Cada fila necesita un teléfono o un correo'
+  },
+  'You match the columns before anything is saved': {
+    hi: 'कुछ भी सहेजने से पहले आप कॉलम मिलाते हैं',
+    gu: 'કંઈ પણ સાચવાય તે પહેલાં તમે કૉલમ મેળવો છો',
+    es: 'Emparejas las columnas antes de guardar nada'
+  },
+  'Your existing contacts get the same AI agent.': {
+    hi: 'आपके मौजूदा संपर्कों को भी वही AI एजेंट मिलता है।',
+    gu: 'તમારા હાલના સંપર્કોને પણ એ જ AI એજન્ટ મળે છે.',
+    es: 'Tus contactos de siempre tienen el mismo agente de IA.'
+  },
+  'Start calling': { hi: 'कॉल करना शुरू करें', gu: 'કૉલ કરવાનું શરૂ કરો', es: 'Empieza a llamar' },
+  'Create a campaign: pick the buyers, choose the calling hours, and your AI agent calls them for you.': {
+    hi: 'एक कैंपेन बनाएँ: खरीदार चुनें, कॉल का समय चुनें, और आपका AI एजेंट आपके लिए उन्हें कॉल करता है।',
+    gu: 'એક ઝુંબેશ બનાવો: ખરીદદારો પસંદ કરો, કૉલનો સમય પસંદ કરો, અને તમારો AI એજન્ટ તમારા માટે તેમને કૉલ કરે છે.',
+    es: 'Crea una campaña: elige a los compradores y el horario, y tu agente de IA les llama por ti.'
+  },
+  'You choose who is called and when': {
+    hi: 'किसे और कब कॉल हो, आप चुनते हैं',
+    gu: 'કોને અને ક્યારે કૉલ થાય, તે તમે પસંદ કરો છો',
+    es: 'Tú eliges a quién se llama y cuándo'
+  },
+  'Do-Not-Call numbers are always skipped': {
+    hi: 'डू-नॉट-कॉल नंबर हमेशा छोड़ दिए जाते हैं',
+    gu: 'ડુ-નોટ-કૉલ નંબર હંમેશા છોડી દેવાય છે',
+    es: 'Los números de No llamar siempre se saltan'
+  },
+  'Your AI agent starts the conversations, so you do not have to.': {
+    hi: 'बातचीत आपका AI एजेंट शुरू करता है, आपको नहीं करनी पड़ती।',
+    gu: 'વાતચીત તમારો AI એજન્ટ શરૂ કરે છે, તમારે કરવી પડતી નથી.',
+    es: 'Tu agente de IA empieza las conversaciones, para que tú no tengas que hacerlo.'
+  },
 
   // Freelancer steps
   'Tell KHOJ your skills. It searches freelance sites, job boards and tenders for clients asking for exactly that.': {

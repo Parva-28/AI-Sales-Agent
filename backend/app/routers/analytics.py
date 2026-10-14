@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import usage_by_kind_this_month
+from app.core.entitlements import calling_blocker
 from app.core.security import CurrentUser, get_current_user
 from app.core.serializers import lead_out
 from app.db import get_db
@@ -114,4 +115,41 @@ async def overview(days: int = Query(30, ge=1, le=365), current: CurrentUser = D
             "voiceMinutesUsed": round(voice_used / 60, 1), "voiceMinutesQuota": current.tenant.voice_minutes_quota,
             "leadsUsed": int(leads_used), "leadQuota": current.tenant.lead_quota,
         },
+    }
+
+
+# The journey a seller makes through the app, in order. The dashboard draws it as a
+# strip and points at the first stage still to do.
+JOURNEY = ("find", "check", "practise", "call", "review", "follow_up")
+
+
+@router.get("/journey")
+async def journey(current: CurrentUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """How far this workspace has got through the journey, from its own data (all time).
+
+    `callBlocker` says why AI calling cannot start yet, so the dashboard can point at
+    what unlocks it instead of at a Campaigns page that would refuse.
+    """
+    tid, tenant = current.tenant_id, current.tenant
+    statuses = dict((await db.execute(select(Lead.status, func.count(Lead.id)).where(Lead.tenant_id == tid)
+                                      .group_by(Lead.status))).all())
+
+    async def calls(*where) -> int:
+        return (await db.execute(select(func.count(Call.id)).where(Call.tenant_id == tid, *where))).scalar_one()
+
+    counts = {
+        "find": sum(statuses.values()),
+        # Anything past "new" means someone looked at it: reviewed, added to a campaign, called…
+        "check": sum(n for s, n in statuses.items() if s != "new"),
+        "practise": await calls(Call.channel == "web"),
+        "call": await calls(Call.channel == "phone"),
+        # Sentiment is only set when the prospect actually spoke and the call was analysed.
+        "review": await calls(Call.channel == "phone", Call.analyzed.is_(True), Call.sentiment.isnot(None)),
+        "follow_up": statuses.get("interested", 0) + statuses.get("handed_off", 0),
+    }
+
+    return {
+        "stages": [{"key": k, "count": counts[k], "done": counts[k] > 0} for k in JOURNEY],
+        "callBlocker": await calling_blocker(db, tenant),
+        "leadGenEnabled": tenant.lead_gen_enabled,
     }

@@ -1128,3 +1128,13 @@ export interface FollowupView {
   /** Every text to and from this lead, oldest first. */
   smsThread: { id: string; direction: 'inbound' | 'outbound'; body: string; status: string; purpose: string; at: string | null; error: string }[];
 }
+
+export type JourneyStageKey = 'find' | 'check' | 'practise' | 'call' | 'review' | 'follow_up';
+
+/** GET /analytics/journey: how far the workspace has got, from its own data. */
+export interface Journey {
+  stages: { key: JourneyStageKey; count: number; done: boolean }[];
+  /** Why AI calling cannot start yet, if it cannot. */
+  callBlocker: 'plan' | 'review' | 'rejected' | 'telephony' | null;
+  leadGenEnabled: boolean;
+}

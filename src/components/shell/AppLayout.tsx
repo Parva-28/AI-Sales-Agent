@@ -14,7 +14,11 @@ import { api } from '../../lib/api';
 import type { AppNotification } from '../../lib/types';
 import { daysLeft, timeAgo } from '../../lib/format';
 import { COMPANY_TOUR, INDIVIDUAL_TOUR, markTourSeen, tourSeen } from '../../lib/tour';
-import { TourSpotlight, TourWelcome } from './GuidedTour';
+import type { TourStep } from '../../lib/tour';
+import { PointerSpotlight, TourSpotlight, TourWelcome } from './GuidedTour';
+import type { Pointer } from './GuidedTour';
+import { GuideProvider } from '../../lib/guide';
+import type { ShowMe } from '../../lib/guide';
 
 type NavItem = { key: string; path: string; icon: React.ComponentType<{ className?: string }> };
 type NavSection = { code: string; title: string; items: NavItem[] };
@@ -252,22 +256,37 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
   const [tour, setTour] = useState<'off' | 'offer' | 'running'>(() =>
     tourAllowed && !tourSeen(user?.id) ? 'offer' : 'off'
   );
+  // On a phone the menu lives in a drawer: it is open while a step points at a menu
+  // item, and closed while one points at a button on the page.
+  const [tourOnMenu, setTourOnMenu] = useState(false);
+  const tourContent = individual ? INDIVIDUAL_TOUR : COMPANY_TOUR;
   const startTour = () => {
-    // On a phone the menu lives in the drawer, so open it for the tour to light up.
-    if (window.innerWidth < 1024) setMobileOpen(true);
+    // The tour also points at the Overview page's own buttons, so it runs there.
+    if (location.pathname !== '/dashboard') navigate('/dashboard');
+    setTourOnMenu(!!tourContent.steps[0].target?.startsWith('nav.'));
     setTour('running');
   };
+  const onTourStep = useCallback((step: TourStep) => setTourOnMenu(!!step.target?.startsWith('nav.')), []);
+
+  // "Show me": open the page if it is another one, then light up the one thing asked about.
+  const [pointer, setPointer] = useState<Pointer | null>(null);
+  const showMe = useCallback(
+    ({ path, ...rest }: ShowMe) => {
+      if (path && `${location.pathname}${location.search}` !== path) navigate(path);
+      setPointer(rest);
+    },
+    [location.pathname, location.search, navigate]
+  );
+  const closePointer = useCallback(() => setPointer(null), []);
   const endTour = useCallback(
     (outcome: 'finished' | 'skipped' | 'declined', goTo?: string) => {
       markTourSeen(user?.id, outcome);
       setTour('off');
-      if (outcome !== 'declined' && window.innerWidth < 1024) setMobileOpen(false);
       // The last screen ends on an action: open the page it names.
       if (goTo) navigate(goTo);
     },
     [user?.id, navigate]
   );
-  const tourContent = individual ? INDIVIDUAL_TOUR : COMPANY_TOUR;
   const declineTour = useCallback(() => endTour('declined'), [endTour]);
 
   const label = (item: NavItem) =>
@@ -369,7 +388,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
     <div className="min-h-screen flex bg-canvas">
       <aside className="hidden lg:block w-60 shrink-0 bg-surface h-screen sticky top-0 border-r-[1.5px] border-ink">{sidebar}</aside>
 
-      {mobileOpen && (
+      {(mobileOpen || (tour === 'running' && tourOnMenu) || !!pointer?.target.startsWith('nav.')) && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-ink/60" onClick={() => setMobileOpen(false)} />
           <aside className="absolute left-0 top-0 bottom-0 w-64 bg-surface border-r-[1.5px] border-ink flex flex-col">
@@ -498,12 +517,15 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         )}
 
         <main className="flex-1 w-full max-w-[1400px] mx-auto p-3 sm:p-5 space-y-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-          <Outlet />
+          <GuideProvider value={showMe}>
+            <Outlet />
+          </GuideProvider>
         </main>
       </div>
 
+      {pointer && <PointerSpotlight pointer={pointer} onClose={closePointer} />}
       {tour === 'offer' && <TourWelcome tour={tourContent} onStart={startTour} onDecline={declineTour} />}
-      {tour === 'running' && <TourSpotlight tour={tourContent} onClose={endTour} />}
+      {tour === 'running' && <TourSpotlight tour={tourContent} onClose={endTour} onStep={onTourStep} />}
     </div>
   );
 };

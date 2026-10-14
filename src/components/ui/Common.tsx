@@ -129,6 +129,7 @@ export const Tabs: React.FC<{
       <button
         key={t.id}
         role="tab"
+        data-tour={`tab.${t.id}`}
         aria-selected={active === t.id}
         onClick={() => onChange(t.id)}
         className={clsx(

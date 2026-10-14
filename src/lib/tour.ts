@@ -13,8 +13,10 @@ export interface TourStep {
   /** Which stage of the journey this step explains, lit as "you are here". */
   stage: number;
   title: string;
-  /** The menu item's own name, so people can find it again. */
+  /** The menu item's or button's own name, so people can find it again. */
   menu?: string;
+  /** A button on the Overview page rather than a menu item. Skipped when the page doesn't show it. */
+  shortcut?: boolean;
   body: string;
   points: string[];
   /** One line on what this stage earns them. */
@@ -117,6 +119,41 @@ export const COMPANY_TOUR: Tour = {
       points: ['Call back the most interested first', 'See what each one needs and the next step'],
       why: 'This is where calls turn into customers.'
     },
+    // The Overview page's three buttons do the first steps in one click.
+    {
+      target: 'dash.discover',
+      stage: 0,
+      shortcut: true,
+      title: 'Shortcut: find buyers now',
+      menu: 'Discover leads',
+      body: 'This button opens Lead Discovery straight away, so you can start your first search from here.',
+      points: ['The same search as Lead Discovery in the menu', 'Nobody is contacted while it searches'],
+      why: 'Your first possible buyers, a minute from now.'
+    },
+    {
+      target: 'dash.import',
+      stage: 0,
+      shortcut: true,
+      title: 'Already have a list?',
+      menu: 'Import leads',
+      body: 'Bring in buyers you already know from a spreadsheet. They join your leads, ready to check and call.',
+      points: [
+        'Upload a .csv or Excel file, up to 5,000 rows',
+        'Each row needs a phone number or an email',
+        'You match the columns before anything is saved'
+      ],
+      why: 'Your existing contacts get the same AI agent.'
+    },
+    {
+      target: 'dash.campaign',
+      stage: 3,
+      shortcut: true,
+      title: 'Start calling',
+      menu: 'New campaign',
+      body: 'Create a campaign: pick the buyers, choose the calling hours, and your AI agent calls them for you.',
+      points: ['You choose who is called and when', 'Do-Not-Call numbers are always skipped'],
+      why: 'Your AI agent starts the conversations, so you do not have to.'
+    },
     {
       stage: 6,
       title: 'You are ready',
@@ -125,7 +162,7 @@ export const COMPANY_TOUR: Tour = {
     }
   ],
   primary: { label: 'Find my first buyers', path: '/discover' },
-  secondary: { label: 'Show my setup checklist', path: '/dashboard' }
+  secondary: { label: 'Show my progress', path: '/dashboard' }
 };
 
 export const INDIVIDUAL_TOUR: Tour = {

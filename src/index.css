@@ -255,3 +255,20 @@
   .tour-fade-in, .tour-pop-in, .tour-text-next, .tour-text-back, .tour-rise, .tour-stage { animation: none; }
   .tour-dot { display: none; }
 }
+
+/* The journey tracker's next stage breathes, so the eye finds it first. */
+.journey-next::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 2px solid #ffd600;
+  animation: journey-pulse 1.8s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes journey-pulse {
+  from { opacity: 0.9; transform: scale(0.9); }
+  to { opacity: 0; transform: scale(1.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey-next::after { animation: none; opacity: 0.6; }
+}

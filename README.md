@@ -590,9 +590,16 @@ colleague will be in touch instead.
 **Guided tour** — on a first visit the app says in one sentence what it is for and shows the whole journey
 (find → check → practise → call → review → follow up) as an animated strip. The tour then dims the page and
 lights one menu item at a time, gliding between them, with a card saying what that stage does, what you do there
-and what it earns you, plus Skip / Back / Next. It ends on an action ("Find my first buyers"). Freelancers get
+and what it earns you, plus Skip / Back / Next. It then lights the Overview page's shortcut buttons (Discover
+leads, Import leads, New campaign; any the workspace doesn't show are skipped). It ends on an action ("Find my first buyers"). Freelancers get
 their own shorter version. It is remembered per user in the browser and can be replayed from **Website
 walkthrough** in the top bar (`lib/tour.ts`, `components/shell/GuidedTour.tsx`).
+
+**Journey tracker** — the dashboard keeps the tour's journey as a strip lit from the workspace's own data
+(`GET /analytics/journey`): leads found, leads checked, practice calls, phone calls, conversations, buyers who
+said yes. "Do this next" names the first stage still to do — or, when AI calling is locked, what unlocks it
+(plan, approval, phone line) — and **Show me** lights the button for it, the way the tour does
+(`components/shared/JourneyTracker.tsx`).
 
 **Booking link by text** — when SMS (SMSGate) and Calendly are configured, a prospect who asks for a
 person is first asked: *"I can text you a link to choose a suitable time with our team. Shall I send it
