@@ -93,4 +93,53 @@ export const TEXT_ASSIST: Record<string, Translation> = {
     gu: 'જ્યારે કોઈ ખરીદદાર કૉલ પર મીટિંગ, કિંમત અથવા પ્રસ્તાવ માંગે છે, ત્યારે તે લાયકાત સમીક્ષામાં તમારા ફોલો-અપ માટે દેખાય છે.',
     es: 'Cuando un comprador pide una reunión, un precio o una propuesta en una llamada, aparece en Revisión de calificación para que le hagas seguimiento.'
   },
+
+  // ── Ask KHOJ ──
+  'Ask KHOJ': { hi: 'KHOJ से पूछें', gu: 'KHOJ ને પૂછો', es: 'Pregunta a KHOJ' },
+  'Ask how to do anything in KHOJ, in your own words. I will answer and show you where to click.': {
+    hi: 'KHOJ में कुछ भी कैसे करें, अपने शब्दों में पूछें। मैं जवाब दूँगा और दिखाऊँगा कि कहाँ क्लिक करना है।',
+    gu: 'KHOJ માં કંઈ પણ કેવી રીતે કરવું, તમારા શબ્દોમાં પૂછો. હું જવાબ આપીશ અને બતાવીશ કે ક્યાં ક્લિક કરવું.',
+    es: 'Pregunta con tus palabras cómo hacer cualquier cosa en KHOJ. Te responderé y te mostraré dónde hacer clic.'
+  },
+  'How do I find buyers?': { hi: 'मैं खरीदार कैसे खोजूँ?', gu: 'હું ખરીદદારો કેવી રીતે શોધું?', es: '¿Cómo encuentro compradores?' },
+  'How do I import my own list?': {
+    hi: 'मैं अपनी सूची कैसे इम्पोर्ट करूँ?',
+    gu: 'હું મારી યાદી કેવી રીતે ઇમ્પોર્ટ કરું?',
+    es: '¿Cómo importo mi propia lista?'
+  },
+  'How does the AI call my leads?': {
+    hi: 'AI मेरी लीड को कॉल कैसे करता है?',
+    gu: 'AI મારી લીડને કૉલ કેવી રીતે કરે છે?',
+    es: '¿Cómo llama la IA a mis leads?'
+  },
+  'Why is AI calling locked?': { hi: 'AI कॉलिंग बंद क्यों है?', gu: 'AI કૉલિંગ બંધ કેમ છે?', es: '¿Por qué están bloqueadas las llamadas con IA?' },
+  'How do I find work?': { hi: 'मैं काम कैसे खोजूँ?', gu: 'હું કામ કેવી રીતે શોધું?', es: '¿Cómo encuentro trabajo?' },
+  'How do companies contact me?': {
+    hi: 'कंपनियाँ मुझसे संपर्क कैसे करती हैं?',
+    gu: 'કંપનીઓ મારો સંપર્ક કેવી રીતે કરે છે?',
+    es: '¿Cómo me contactan las empresas?'
+  },
+  'How do I update my profile?': {
+    hi: 'मैं अपनी प्रोफ़ाइल कैसे अपडेट करूँ?',
+    gu: 'હું મારી પ્રોફાઇલ કેવી રીતે અપડેટ કરું?',
+    es: '¿Cómo actualizo mi perfil?'
+  },
+  'This answer is from the English help guide.': {
+    hi: 'यह जवाब अंग्रेज़ी सहायता गाइड से है।',
+    gu: 'આ જવાબ અંગ્રેજી સહાય માર્ગદર્શિકામાંથી છે.',
+    es: 'Esta respuesta viene de la guía de ayuda en inglés.'
+  },
+  'I could not find that in the help guide. Try one of these:': {
+    hi: 'सहायता गाइड में यह नहीं मिला। इनमें से कोई आज़माएँ:',
+    gu: 'સહાય માર્ગદર્શિકામાં આ મળ્યું નહીં. આમાંથી કોઈ અજમાવો:',
+    es: 'No encontré eso en la guía de ayuda. Prueba con una de estas:'
+  },
+  'Looking it up…': { hi: 'खोज रहा हूँ…', gu: 'શોધી રહ્યો છું…', es: 'Buscando…' },
+  'e.g. How do I call my leads?': {
+    hi: 'जैसे: मैं अपनी लीड को कॉल कैसे करूँ?',
+    gu: 'જેમ કે: હું મારી લીડને કૉલ કેવી રીતે કરું?',
+    es: 'p. ej. ¿Cómo llamo a mis leads?'
+  },
+  'Your question': { hi: 'आपका सवाल', gu: 'તમારો પ્રશ્ન', es: 'Tu pregunta' },
+  Ask: { hi: 'पूछें', gu: 'પૂછો', es: 'Preguntar' },
 };

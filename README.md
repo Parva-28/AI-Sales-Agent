@@ -601,6 +601,12 @@ said yes. "Do this next" names the first stage still to do — or, when AI calli
 (plan, approval, phone line) — and **Show me** lights the button for it, the way the tour does
 (`components/shared/JourneyTracker.tsx`).
 
+**Ask KHOJ** — a help button on every page. Ask "how do I…?" in your own words and language; the answer comes
+only from the written help guide in `services/help_guide.py` (`POST /help/ask`). The AI picks the guide topic and
+phrases it in the person's language; which page opens and which button **Show me** lights up comes from the
+topic, never from the AI, and the AI is told truthfully whether calling is locked and why. With no AI key the
+question is matched to a topic by its words and the written English answer is returned.
+
 **Booking link by text** — when SMS (SMSGate) and Calendly are configured, a prospect who asks for a
 person is first asked: *"I can text you a link to choose a suitable time with our team. Shall I send it
 to this number?"* The answer is read by code, not the model: only a clear yes records consent (a system

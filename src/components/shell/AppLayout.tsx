@@ -16,6 +16,7 @@ import { daysLeft, timeAgo } from '../../lib/format';
 import { COMPANY_TOUR, INDIVIDUAL_TOUR, markTourSeen, tourSeen } from '../../lib/tour';
 import type { TourStep } from '../../lib/tour';
 import { PointerSpotlight, TourSpotlight, TourWelcome } from './GuidedTour';
+import { AskKhoj } from './AskKhoj';
 import type { Pointer } from './GuidedTour';
 import { GuideProvider } from '../../lib/guide';
 import type { ShowMe } from '../../lib/guide';
@@ -470,6 +471,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
               <button
                 type="button"
                 onClick={() => setTour('offer')}
+                data-tour="topbar.walkthrough"
                 className="h-9 px-2.5 flex items-center gap-1.5 border border-ink bg-priority text-ink term-label hover:bg-priority-hover focus-ring"
                 aria-label={t('Website walkthrough')}
                 title={t('Website walkthrough')}
@@ -516,13 +518,25 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-[1400px] mx-auto p-3 sm:p-5 space-y-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        {/* With Ask KHOJ in the corner, leave room under the page so it never sits on the last line. */}
+        <main
+          className={clsx(
+            'flex-1 w-full max-w-[1400px] mx-auto p-3 sm:p-5 space-y-5',
+            tourAllowed ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]' : 'pb-[calc(1.25rem+env(safe-area-inset-bottom))]'
+          )}
+        >
           <GuideProvider value={showMe}>
             <Outlet />
           </GuideProvider>
         </main>
       </div>
 
+      {/* Kept mounted so the conversation survives a "Show me"; hidden while something is lit. */}
+      {tourAllowed && (
+        <div className={clsx((tour !== 'off' || pointer) && 'hidden')}>
+          <AskKhoj individual={individual} onShowMe={showMe} />
+        </div>
+      )}
       {pointer && <PointerSpotlight pointer={pointer} onClose={closePointer} />}
       {tour === 'offer' && <TourWelcome tour={tourContent} onStart={startTour} onDecline={declineTour} />}
       {tour === 'running' && <TourSpotlight tour={tourContent} onClose={endTour} onStep={onTourStep} />}
