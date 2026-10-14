@@ -579,8 +579,17 @@ switch, and, on phone calls, what switching is possible from there.
 6. An interested prospect is marked `handed_off`: the AI stops calling them, the team is notified, HubSpot and webhooks are updated.
 
 **Asking for a person** — set a handoff number under Settings -> Calling and a prospect who asks to speak to
-someone is transferred there with TwiML `<Dial>` while still on the line; the transfer is recorded in the
-transcript. Leave it empty and the agent says a colleague will be in touch instead.
+someone is transferred there with TwiML `<Dial>` while still on the line, but only while that person is taking
+transfers: a switch in the top bar (and Settings), plus optional hours. The person's phone rings first and they
+hear who is waiting and why; only pressing 1 connects the prospect, so their own voicemail can never take the
+call. If nobody does, Twilio hands the call back (`/twilio/voice/transfer/result`) and the agent returns to
+arrange a call back — the prospect is never dropped. One transfer per call; each step is recorded in the
+transcript (`services/handoff.py`). Leave the number empty, or switch transfers off, and the agent says a
+colleague will be in touch instead.
+
+**Guided tour** — on a first visit the app offers a four-step tour: the page dims and one menu item stays lit,
+with a card explaining it in plain words, and Skip / Back / Next on every step. It is remembered per user in
+the browser and can be replayed from the **?** button in the top bar (`components/shell/GuidedTour.tsx`).
 
 **Booking link by text** — when SMS (SMSGate) and Calendly are configured, a prospect who asks for a
 person is first asked: *"I can text you a link to choose a suitable time with our team. Shall I send it

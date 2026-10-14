@@ -1,18 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { AgentAvatar } from '../ui/AgentAvatar';
 import {
-  BarChart3, Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Compass, CreditCard, Flame, Headphones, IdCard,
-  LayoutDashboard, LogOut, MailCheck, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText, Search, Settings,
-  ShieldCheck, UserSearch, Users, X
+  BarChart3, Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Compass, CreditCard, Flame, Headphones, HelpCircle,
+  IdCard, LayoutDashboard, LogOut, MailCheck, Menu, MessagesSquare, PhoneCall, PhoneForwarded, PhoneOff, Plug, ScrollText,
+  Search, Settings, ShieldCheck, UserSearch, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { usePersona } from '../../lib/persona';
 import { hasTranslation, useI18n, UI_LANGUAGES, type UiLanguage } from '../../lib/i18n';
-import { api } from '../../lib/api';
-import type { AppNotification } from '../../lib/types';
+import { api, errorText } from '../../lib/api';
+import type { AppNotification, Tenant } from '../../lib/types';
 import { daysLeft, timeAgo } from '../../lib/format';
+import { COMPANY_TOUR, INDIVIDUAL_TOUR, markTourSeen, tourSeen } from '../../lib/tour';
+import { TourSpotlight, TourWelcome } from './GuidedTour';
 
 type NavItem = { key: string; path: string; icon: React.ComponentType<{ className?: string }> };
 type NavSection = { code: string; title: string; items: NavItem[] };
@@ -243,6 +245,49 @@ const NotificationBell: React.FC = () => {
   );
 };
 
+/**
+ * "I'm taking live transfers" in one tap. When it is off, a caller who asks the AI
+ * for a person is promised a call back instead of being put through.
+ */
+const TransferSwitch: React.FC = () => {
+  const { user, tenant, setTenant } = useAuth();
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!tenant?.handoffConfigured || user?.role !== 'owner') return null;
+  const on = !!tenant.handoffAvailable;
+  const toggle = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setTenant(await api.put<Tenant>('/workspace/handoff/availability', { available: !on }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const Icon = on ? PhoneForwarded : PhoneOff;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={busy}
+      onClick={toggle}
+      title={error || (on ? t('You are taking live transfers. Tap to stop.') : t('Live transfers are off. Tap to take them.'))}
+      className={clsx(
+        'flex items-center gap-1.5 h-9 px-2 border border-ink term-label focus-ring disabled:opacity-60',
+        on ? 'bg-brand text-ink' : 'bg-surface text-text-secondary hover:bg-surface-dim',
+        error && 'border-danger'
+      )}
+    >
+      <Icon className="w-3.5 h-3.5" />
+      <span className="hidden md:inline">{on ? t('Transfers on') : t('Transfers off')}</span>
+    </button>
+  );
+};
+
 export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = 'app' }) => {
   const { user, tenant, validationStatus, logout } = useAuth();
   const { individual } = usePersona();
@@ -258,6 +303,27 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
     setMobileOpen(false);
   }, [location.pathname]);
 
+  // The guided tour: offered once on a first visit, and replayable from the top bar.
+  // The signed-in user is known before this layout first renders (RequireAuth waits).
+  const tourAllowed = !admin && !!user && user.role !== 'platform_admin';
+  const [tour, setTour] = useState<'off' | 'offer' | 'running'>(() =>
+    tourAllowed && !tourSeen(user?.id) ? 'offer' : 'off'
+  );
+  const startTour = () => {
+    // On a phone the menu lives in the drawer, so open it for the tour to light up.
+    if (window.innerWidth < 1024) setMobileOpen(true);
+    setTour('running');
+  };
+  const endTour = useCallback(
+    (outcome: 'finished' | 'skipped' | 'declined') => {
+      markTourSeen(user?.id, outcome);
+      setTour('off');
+      if (outcome !== 'declined' && window.innerWidth < 1024) setMobileOpen(false);
+    },
+    [user?.id]
+  );
+  const declineTour = useCallback(() => endTour('declined'), [endTour]);
+
   const label = (item: NavItem) =>
     t(individual && hasTranslation(`${item.key}.individual`) ? `${item.key}.individual` : item.key);
 
@@ -272,6 +338,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
       <NavLink
         key={item.path}
         to={item.path}
+        data-tour={item.key}
         className={clsx(
           'flex items-center gap-2.5 px-2.5 py-2 text-[12px] border transition-colors',
           active
@@ -432,7 +499,19 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
             ))}
           </div>
 
+          {!admin && <TransferSwitch />}
           <SysClock />
+          {tourAllowed && (
+            <button
+              type="button"
+              onClick={startTour}
+              className="w-9 h-9 flex items-center justify-center border border-ink bg-surface hover:bg-surface-dim focus-ring"
+              aria-label={t('Take the tour')}
+              title={t('Take the tour')}
+            >
+              <HelpCircle className="w-4 h-4 text-text-secondary" />
+            </button>
+          )}
           <NotificationBell />
 
           <div className="flex items-center border border-ink bg-surface">
@@ -474,6 +553,9 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
           <Outlet />
         </main>
       </div>
+
+      {tour === 'offer' && <TourWelcome onStart={startTour} onDecline={declineTour} />}
+      {tour === 'running' && <TourSpotlight steps={individual ? INDIVIDUAL_TOUR : COMPANY_TOUR} onClose={endTour} />}
     </div>
   );
 };

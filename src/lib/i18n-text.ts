@@ -16,6 +16,7 @@ import { TEXT_WORKSPACE } from './i18n/workspace';
 import { TEXT_CONTACTS } from './i18n/contacts';
 import { TEXT_LEADS } from './i18n/leads';
 import { TEXT_ONBOARDING } from './i18n/onboarding';
+import { TEXT_GUIDE } from './i18n/guide';
 
 export type Translation = { hi: string; gu: string; es: string };
 
@@ -127,4 +128,4 @@ const CORE: Record<string, Translation> = {
 
 export const TEXT: Record<string, Translation> = { ...CORE, ...TEXT_ONBOARDING, ...TEXT_LEADS, ...TEXT_CALLING, ...TEXT_ADMIN, ...TEXT_INTEGRATIONS,
   ...TEXT_CAMPAIGNS, ...TEXT_SETUP, ...TEXT_DISCOVER, ...TEXT_LEADWORK, ...TEXT_TALENT, ...TEXT_CALLFLOW, ...TEXT_WORKSPACE,
-  ...TEXT_CONTACTS };
+  ...TEXT_CONTACTS, ...TEXT_GUIDE };
