@@ -250,7 +250,7 @@ const CallingTab: React.FC = () => {
           checked={handoffAvailable}
           onChange={setHandoffAvailable}
           label={t('I am taking live transfers')}
-          description={t('Turn this off when you cannot pick up. You can also switch it from the top bar.')}
+          description={t('Turn this off when you cannot pick up. You can also switch it when you place an AI call.')}
         />
         <Toggle
           checked={hoursOn}

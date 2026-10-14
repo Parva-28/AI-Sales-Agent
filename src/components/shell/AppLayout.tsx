@@ -245,7 +245,8 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
     setMobileOpen(false);
   }, [location.pathname]);
 
-  // The guided tour: offered once on a first visit, and replayable from the top bar.
+  // The guided tour: offered once on a first visit, and replayable from the top bar,
+  // which opens the welcome screen again since it says what the app is for.
   // The signed-in user is known before this layout first renders (RequireAuth waits).
   const tourAllowed = !admin && !!user && user.role !== 'platform_admin';
   const [tour, setTour] = useState<'off' | 'offer' | 'running'>(() =>
@@ -257,13 +258,16 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
     setTour('running');
   };
   const endTour = useCallback(
-    (outcome: 'finished' | 'skipped' | 'declined') => {
+    (outcome: 'finished' | 'skipped' | 'declined', goTo?: string) => {
       markTourSeen(user?.id, outcome);
       setTour('off');
       if (outcome !== 'declined' && window.innerWidth < 1024) setMobileOpen(false);
+      // The last screen ends on an action: open the page it names.
+      if (goTo) navigate(goTo);
     },
-    [user?.id]
+    [user?.id, navigate]
   );
+  const tourContent = individual ? INDIVIDUAL_TOUR : COMPANY_TOUR;
   const declineTour = useCallback(() => endTour('declined'), [endTour]);
 
   const label = (item: NavItem) =>
@@ -446,7 +450,7 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
             {tourAllowed && (
               <button
                 type="button"
-                onClick={startTour}
+                onClick={() => setTour('offer')}
                 className="h-9 px-2.5 flex items-center gap-1.5 border border-ink bg-priority text-ink term-label hover:bg-priority-hover focus-ring"
                 aria-label={t('Website walkthrough')}
                 title={t('Website walkthrough')}
@@ -498,8 +502,8 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
         </main>
       </div>
 
-      {tour === 'offer' && <TourWelcome onStart={startTour} onDecline={declineTour} />}
-      {tour === 'running' && <TourSpotlight steps={individual ? INDIVIDUAL_TOUR : COMPANY_TOUR} onClose={endTour} />}
+      {tour === 'offer' && <TourWelcome tour={tourContent} onStart={startTour} onDecline={declineTour} />}
+      {tour === 'running' && <TourSpotlight tour={tourContent} onClose={endTour} />}
     </div>
   );
 };

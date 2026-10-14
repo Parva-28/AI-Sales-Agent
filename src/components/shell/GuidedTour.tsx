@@ -1,27 +1,110 @@
 /**
  * A guided tour for someone opening the app for the first time.
  *
- * On a first visit a small dialog asks whether they would like a tour. If they do,
- * the whole screen dims and only one menu item stays lit, at its normal brightness,
- * with a card beside it saying in plain words what that page is for. Four steps,
- * each with Skip, Back and Next. The tour only explains: clicks on the dimmed page
- * are held back, so nothing changes while it runs. It can be replayed any time from
- * the help button in the top bar.
+ * On a first visit a welcome screen says in one sentence what the app is for and
+ * draws the whole journey as a strip of stages, lighting up one after another. If
+ * they want the tour, the screen dims and one menu item at a time stays lit, with a
+ * card beside it saying in plain words what that stage is for, what you do there and
+ * what it earns you. The frame and the card glide from item to item and the words
+ * fade across. The last screen ends on an action rather than "Finish". Skip is on
+ * every step. The tour only explains: clicks on the dimmed page are held back, so
+ * nothing changes while it runs. It can be replayed from "Website walkthrough".
  *
  * A step points at an element by its `data-tour` attribute (AppLayout puts one on
  * every menu item), so the tour follows the menu wherever it is drawn: the sidebar
- * on a desktop, the slide-out drawer on a phone.
+ * on a desktop, the slide-out drawer on a phone. A step whose item is not in this
+ * menu, or that has none, shows its card in the middle of the screen.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
-import { Compass, X } from 'lucide-react';
+import { ArrowRight, Check, Compass, ShieldCheck, TrendingUp, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useI18n } from '../../lib/i18n';
-import type { TourStep } from '../../lib/tour';
+import type { Tour } from '../../lib/tour';
+
+export type TourOutcome = 'finished' | 'skipped';
+
+// ── The journey, drawn as a strip of stages ──
+
+const JourneyStrip: React.FC<{ stages: string[] }> = ({ stages }) => {
+  const { t } = useI18n();
+  return (
+    <ol className="relative grid gap-1" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
+      {/* The line the stages sit on, and a dot that travels it once. */}
+      <span aria-hidden className="absolute left-[8%] right-[8%] top-[13px] h-0.5 bg-ink/20">
+        <span className="tour-dot absolute -top-[3px] w-2 h-2 -ml-1 bg-priority border border-ink" />
+      </span>
+      {stages.map((stage, i) => (
+        <li
+          key={stage}
+          className="tour-stage relative flex flex-col items-center gap-1.5 text-center"
+          style={{ animationDelay: `${250 + i * 150}ms` }}
+        >
+          <span className="w-7 h-7 flex items-center justify-center border-[1.5px] border-ink bg-brand font-mono text-[11px] font-bold text-ink">
+            {i + 1}
+          </span>
+          <span className="text-[10px] sm:text-[11px] font-semibold leading-tight text-text-primary break-words">{t(stage)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+};
+
+/** The same journey in small, with the stage this step explains marked. */
+const MiniStrip: React.FC<{ stages: string[]; current: number }> = ({ stages, current }) => {
+  const { t } = useI18n();
+  const done = current >= stages.length;
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-1" aria-hidden>
+        {stages.map((stage, i) => (
+          <span
+            key={stage}
+            className={clsx(
+              'tour-fill h-1.5 flex-1 border border-ink',
+              i < current || done ? 'bg-brand' : i === current ? 'bg-priority' : 'bg-surface'
+            )}
+          />
+        ))}
+      </div>
+      <p className="term-label text-text-muted">
+        {done
+          ? t('Journey complete')
+          : t('You are here: {stage} ({n} of {total})', { stage: t(stages[current]), n: current + 1, total: stages.length })}
+      </p>
+    </div>
+  );
+};
+
+/** An outline of a lead card with its parts labelled. No names or numbers, real or made up. */
+const LeadSketch: React.FC = () => {
+  const { t } = useI18n();
+  const label = 'term-label text-ink bg-priority border border-ink px-1 py-px whitespace-nowrap';
+  return (
+    <div aria-hidden className="border border-dashed border-ink/40 bg-surface-dim p-2.5 space-y-2">
+      <div className="flex items-center gap-2.5">
+        <span className="w-9 h-9 shrink-0 rounded-full border-[3px] border-ink/25" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <span className="block h-2 w-3/4 bg-ink/20" />
+          <span className="block h-2 w-1/2 bg-ink/10" />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <span className={label}>{t('Match score')}</span>
+        <span className={label}>{t('Their post')}</span>
+        <span className={label}>{t('Contact details')}</span>
+      </div>
+    </div>
+  );
+};
 
 // ── The first-visit question ──
 
-export const TourWelcome: React.FC<{ onStart: () => void; onDecline: () => void }> = ({ onStart, onDecline }) => {
+export const TourWelcome: React.FC<{ tour: Tour; onStart: () => void; onDecline: () => void }> = ({
+  tour,
+  onStart,
+  onDecline
+}) => {
   const { t } = useI18n();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -33,32 +116,45 @@ export const TourWelcome: React.FC<{ onStart: () => void; onDecline: () => void 
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-ink/60" aria-hidden />
+      <div className="tour-fade-in absolute inset-0 bg-ink/60" aria-hidden />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-welcome-title"
-        className="relative w-full max-w-md bg-surface border-[1.5px] border-ink shadow-elevated"
+        aria-describedby="tour-welcome-summary"
+        className="tour-pop-in relative w-full max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto bg-surface border-[1.5px] border-ink shadow-elevated"
       >
         <div className="flex items-center gap-2 px-5 py-2.5 border-b-[1.5px] border-ink bg-priority">
           <Compass className="w-4 h-4 text-ink" aria-hidden />
-          <span className="term-label text-ink">{t('Guided tour')}</span>
+          <span className="term-label text-ink">{t('Website walkthrough')}</span>
         </div>
-        <div className="p-5 space-y-3">
-          <h2 id="tour-welcome-title" className="font-display text-xl font-bold text-text-primary">
-            {t('New here? Take a quick tour')}
-          </h2>
-          <p className="text-sm text-text-secondary leading-relaxed">
-            {t('In four short steps we show you where to find buyers, how to check them, and how your AI agent talks to them. It takes about a minute.')}
+        <div className="p-5 space-y-4">
+          <div className="space-y-1.5">
+            <h2 id="tour-welcome-title" className="font-display text-xl font-bold text-text-primary">
+              {t(tour.headline)}
+            </h2>
+            <p id="tour-welcome-summary" className="text-[15px] text-text-primary leading-relaxed">
+              {t(tour.summary)}
+            </p>
+          </div>
+          <div className="space-y-2">
+            <p className="term-label text-text-muted">{t('How it works')}</p>
+            <JourneyStrip stages={tour.stages} />
+          </div>
+          <p className="flex items-start gap-2 text-sm text-text-primary bg-accent-tint border border-ink/20 px-3 py-2">
+            <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-success" aria-hidden />
+            {t('Nothing is sent and nobody is called until you press the button.')}
           </p>
-          <p className="text-xs text-text-muted">{t('You can replay it any time from the Website walkthrough button at the top.')}</p>
+          <p className="text-xs text-text-muted">
+            {t('The walkthrough takes about 2 minutes. You can skip it at any step, and replay it from the top bar.')}
+          </p>
         </div>
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-5 py-3 border-t-[1.5px] border-ink bg-surface-dim">
           <Button variant="ghost" onClick={onDecline}>
-            {t('No thanks')}
+            {t('Later')}
           </Button>
-          <Button autoFocus onClick={onStart}>
-            {t('Show me around')}
+          <Button autoFocus onClick={onStart} rightIcon={<ArrowRight className="w-4 h-4" />}>
+            {t('Show me (2 min)')}
           </Button>
         </div>
       </div>
@@ -71,76 +167,103 @@ export const TourWelcome: React.FC<{ onStart: () => void; onDecline: () => void 
 const PAD = 6; // space between the lit item and its frame
 const GAP = 14; // space between the frame and the card
 const EDGE = 16; // closest the card comes to the edge of the screen
-const CARD_WIDTH = 340;
-const PHONE = 640; // below this the card sits along the bottom of the screen
+const CARD_WIDTH = 380;
+const PHONE = 640; // below this the card sits along the bottom (or top) of the screen
 
 /** The element a step points at, ignoring copies that are not on screen (the desktop sidebar on a phone). */
-function visibleTarget(name: string): HTMLElement | null {
+function visibleTarget(name: string | undefined): HTMLElement | null {
+  if (!name) return null;
   const all = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`));
   return all.find((el) => el.getClientRects().length > 0) ?? null;
 }
 
-export const TourSpotlight: React.FC<{ steps: TourStep[]; onClose: (outcome: 'finished' | 'skipped') => void }> = ({
-  steps,
+interface Placement {
+  frame: { x: number; y: number; w: number; h: number; lit: boolean };
+  card: { x: number; y: number; w: number };
+}
+
+export const TourSpotlight: React.FC<{ tour: Tour; onClose: (outcome: TourOutcome, goTo?: string) => void }> = ({
+  tour,
   onClose
 }) => {
   const { t } = useI18n();
+  const { steps } = tour;
   const [index, setIndex] = useState(0);
-  const [rect, setRect] = useState<DOMRect | null>(null);
-  const [cardStyle, setCardStyle] = useState<React.CSSProperties>({ visibility: 'hidden' });
+  const [direction, setDirection] = useState<'next' | 'back'>('next');
+  const [place, setPlace] = useState<Placement | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const step = steps[index];
   const last = index === steps.length - 1;
 
-  const next = useCallback(() => (last ? onClose('finished') : setIndex((i) => i + 1)), [last, onClose]);
-  const back = useCallback(() => setIndex((i) => Math.max(0, i - 1)), []);
+  const next = useCallback(() => {
+    if (last) return;
+    setDirection('next');
+    setIndex((i) => i + 1);
+  }, [last]);
+  const back = useCallback(() => {
+    setDirection('back');
+    setIndex((i) => Math.max(0, i - 1));
+  }, []);
 
-  // Bring the item into view and measure it, then again whenever the page moves under it.
-  useEffect(() => {
-    visibleTarget(step.target)?.scrollIntoView({ block: 'nearest' });
-    const measure = () => setRect(visibleTarget(step.target)?.getBoundingClientRect() ?? null);
-    let frame = requestAnimationFrame(measure);
-    const onMove = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    };
-    window.addEventListener('resize', onMove);
-    window.addEventListener('scroll', onMove, true);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('resize', onMove);
-      window.removeEventListener('scroll', onMove, true);
-    };
-  }, [step.target]);
-
-  // Place the card beside the lit item, or along the bottom of a phone screen.
-  useLayoutEffect(() => {
+  // Measure the lit item and the card together, so both glide to their new places in
+  // the same frame. Moving them by transform keeps the motion off the layout path.
+  const measure = useCallback(() => {
     const card = cardRef.current;
     if (!card) return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    const el = visibleTarget(step.target);
+    const r = el?.getBoundingClientRect() ?? null;
+    const frame = r
+      ? { x: r.left - PAD, y: r.top - PAD, w: r.width + PAD * 2, h: r.height + PAD * 2, lit: true }
+      : // Nothing to light: shrink the frame to the middle, so the whole screen stays dim.
+        { x: vw / 2, y: vh / 2, w: 0, h: 0, lit: false };
     const height = card.offsetHeight;
-    const width = Math.min(CARD_WIDTH, vw - EDGE * 2);
+    let spot: Placement['card'];
     if (vw < PHONE) {
-      // Under the lit item would cover it when it sits low on the screen, so go on top then.
-      const low = !!rect && rect.bottom + PAD > vh - height - EDGE * 2;
-      setCardStyle(low ? { left: EDGE, right: EDGE, top: EDGE } : { left: EDGE, right: EDGE, bottom: EDGE });
-    } else if (!rect) {
-      setCardStyle({ left: (vw - width) / 2, top: Math.max(EDGE, (vh - height) / 2), width });
+      const w = vw - EDGE * 2;
+      // Docked along the bottom, unless that would cover the lit item; then along the top.
+      const low = !!r && r.bottom + PAD > vh - height - EDGE * 2;
+      spot = { x: EDGE, y: !r ? Math.max(EDGE, (vh - height) / 2) : low ? EDGE : vh - height - EDGE, w };
     } else {
-      const top = Math.min(Math.max(rect.top - PAD, EDGE), vh - height - EDGE);
-      const besideFits = rect.right + PAD + GAP + width + EDGE <= vw;
-      setCardStyle(
-        besideFits
-          ? { left: rect.right + PAD + GAP, top, width }
-          : {
-              left: Math.max(EDGE, Math.min(rect.left, vw - width - EDGE)),
-              top: Math.min(rect.bottom + PAD + GAP, vh - height - EDGE),
-              width
-            }
-      );
+      const w = Math.min(CARD_WIDTH, vw - EDGE * 2);
+      if (!r) spot = { x: (vw - w) / 2, y: Math.max(EDGE, (vh - height) / 2), w };
+      else if (r.right + PAD + GAP + w + EDGE <= vw)
+        spot = { x: r.right + PAD + GAP, y: Math.min(Math.max(r.top - PAD - 40, EDGE), vh - height - EDGE), w };
+      else
+        spot = {
+          x: Math.max(EDGE, Math.min(r.left, vw - w - EDGE)),
+          y: Math.max(EDGE, Math.min(r.bottom + PAD + GAP, vh - height - EDGE)),
+          w
+        };
     }
-  }, [rect, index]);
+    setPlace({ frame, card: spot });
+  }, [step.target]);
+
+  // A new step: bring its item into view, then place everything before the screen paints.
+  useLayoutEffect(() => {
+    visibleTarget(step.target)?.scrollIntoView({ block: 'nearest' });
+    measure();
+  }, [step.target, index, measure]);
+
+  // And again whenever the page moves under it, or the card's words change its height.
+  useEffect(() => {
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    window.addEventListener('resize', later);
+    window.addEventListener('scroll', later, true);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
+    if (cardRef.current) observer?.observe(cardRef.current);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', later);
+      window.removeEventListener('scroll', later, true);
+      observer?.disconnect();
+    };
+  }, [measure]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -152,34 +275,36 @@ export const TourSpotlight: React.FC<{ steps: TourStep[]; onClose: (outcome: 'fi
     return () => window.removeEventListener('keydown', onKey);
   }, [next, back, onClose]);
 
+  const f = place?.frame;
+  const c = place?.card;
+
   return (
-    <div className="fixed inset-0 z-[70]">
+    <div className="tour-fade-in fixed inset-0 z-[70]">
       {/* Holds back clicks on the dimmed page: the tour explains, it does not navigate. */}
       <div className="absolute inset-0" onClick={(e) => e.stopPropagation()} aria-hidden />
-      {rect ? (
-        <div
-          aria-hidden
-          className="fixed border-2 border-priority pointer-events-none transition-all duration-200 ease-out"
-          style={{
-            left: rect.left - PAD,
-            top: rect.top - PAD,
-            width: rect.width + PAD * 2,
-            height: rect.height + PAD * 2,
-            // Everything outside the frame is dimmed; the item inside keeps its own colours.
-            boxShadow: '0 0 0 9999px rgba(23, 23, 23, 0.72)'
-          }}
-        />
-      ) : (
-        <div aria-hidden className="absolute inset-0 bg-ink/70" />
-      )}
+      <div
+        aria-hidden
+        className={clsx('tour-glide fixed left-0 top-0 border-2 pointer-events-none', f?.lit ? 'border-priority' : 'border-transparent')}
+        style={{
+          transform: `translate(${f?.x ?? 0}px, ${f?.y ?? 0}px)`,
+          width: f?.w ?? 0,
+          height: f?.h ?? 0,
+          // Everything outside the frame is dimmed; the item inside keeps its own colours.
+          boxShadow: '0 0 0 9999px rgba(23, 23, 23, 0.72)'
+        }}
+      />
       <div
         ref={cardRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-step-title"
         aria-describedby="tour-step-body"
-        className="fixed bg-surface border-[1.5px] border-ink shadow-elevated"
-        style={cardStyle}
+        className="tour-glide fixed left-0 top-0 flex flex-col max-h-[60vh] sm:max-h-[calc(100vh-2rem)] bg-surface border-[1.5px] border-ink shadow-elevated"
+        style={{
+          transform: `translate(${c?.x ?? 0}px, ${c?.y ?? 0}px)`,
+          width: c?.w ?? CARD_WIDTH,
+          visibility: place ? 'visible' : 'hidden'
+        }}
       >
         <div className="flex items-center justify-between gap-2 pl-4 pr-2 py-1.5 border-b-[1.5px] border-ink bg-priority">
           <span className="term-label text-ink">{t('Step {n} of {total}', { n: index + 1, total: steps.length })}</span>
@@ -192,22 +317,62 @@ export const TourSpotlight: React.FC<{ steps: TourStep[]; onClose: (outcome: 'fi
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-4 space-y-2">
-          <h2 id="tour-step-title" className="font-display text-lg font-bold leading-tight text-text-primary">
-            {t(step.title)}
-          </h2>
-          <p id="tour-step-body" className="text-sm text-text-secondary leading-relaxed">
+
+        {/* Keyed by step, so the words fade in from the side the tour is moving towards. */}
+        <div
+          key={index}
+          aria-live="polite"
+          className={clsx('flex-1 min-h-0 overflow-y-auto p-4 space-y-3', direction === 'next' ? 'tour-text-next' : 'tour-text-back')}
+        >
+          <div className="space-y-1">
+            <h2 id="tour-step-title" className="font-display text-lg font-bold leading-tight text-text-primary">
+              {t(step.title)}
+            </h2>
+            {step.menu && (
+              <p className="term-label text-text-muted">
+                {t('In the menu')}: <span className="text-text-primary">{t(step.menu)}</span>
+              </p>
+            )}
+          </div>
+          <p id="tour-step-body" className="text-sm text-text-primary leading-relaxed">
             {t(step.body)}
           </p>
-          <div className="flex gap-1.5 pt-1" aria-hidden>
-            {steps.map((s, i) => (
-              <span key={s.target} className={clsx('h-1.5 flex-1 border border-ink', i <= index ? 'bg-brand' : 'bg-surface')} />
-            ))}
-          </div>
+          {step.sketch && <LeadSketch />}
+          {step.points.length > 0 && (
+            <ul className="space-y-1.5">
+              {step.points.map((point) => (
+                <li key={point} className="flex items-start gap-2 text-sm text-text-secondary leading-snug">
+                  <Check className="w-3.5 h-3.5 mt-0.5 shrink-0 text-success" aria-hidden />
+                  {t(point)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {step.why && (
+            <p className="flex items-start gap-2 text-sm font-semibold text-text-primary bg-brand-tint border border-ink/20 px-2.5 py-1.5">
+              <TrendingUp className="w-4 h-4 mt-0.5 shrink-0" aria-hidden />
+              {t(step.why)}
+            </p>
+          )}
+          {last && (
+            <div className="flex flex-col gap-2 pt-1">
+              <Button autoFocus onClick={() => onClose('finished', tour.primary.path)} rightIcon={<ArrowRight className="w-4 h-4" />}>
+                {t(tour.primary.label)}
+              </Button>
+              <Button variant="outline" onClick={() => onClose('finished', tour.secondary.path)}>
+                {t(tour.secondary.label)}
+              </Button>
+            </div>
+          )}
         </div>
+
+        <div className="px-4 pb-3">
+          <MiniStrip stages={tour.stages} current={step.stage} />
+        </div>
+
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-t-[1.5px] border-ink bg-surface-dim">
-          <Button variant="ghost" size="sm" onClick={() => onClose('skipped')}>
-            {t('Skip')}
+          <Button variant="ghost" size="sm" onClick={() => onClose(last ? 'finished' : 'skipped')}>
+            {last ? t('Close') : t('Skip')}
           </Button>
           <div className="flex gap-2">
             {index > 0 && (
@@ -216,9 +381,11 @@ export const TourSpotlight: React.FC<{ steps: TourStep[]; onClose: (outcome: 'fi
               </Button>
             )}
             {/* Keyed by step so focus moves to it each time, for keyboard and screen reader users. */}
-            <Button key={index} size="sm" autoFocus onClick={next}>
-              {last ? t('Finish') : t('Next')}
-            </Button>
+            {!last && (
+              <Button key={index} size="sm" autoFocus onClick={next} rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                {t('Next')}
+              </Button>
+            )}
           </div>
         </div>
       </div>

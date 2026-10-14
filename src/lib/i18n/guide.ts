@@ -1,87 +1,305 @@
 import type { Translation } from '../i18n-text';
 
-// The first-visit guided tour, and live transfers to a person (the top-bar switch,
+// The first-visit guided tour, and live transfers to a person (the transfer switch,
 // Settings → Calling and the transfer steps on the call page).
 export const TEXT_GUIDE: Record<string, Translation> = {
-  // ── Guided tour (GuidedTour) ──
-  'Guided tour': { hi: 'गाइडेड टूर', gu: 'માર્ગદર્શિત પ્રવાસ', es: 'Visita guiada' },
-  'New here? Take a quick tour': {
-    hi: 'पहली बार आए हैं? एक छोटा टूर लें',
-    gu: 'પહેલી વાર આવ્યા છો? એક નાનો પ્રવાસ કરો',
-    es: '¿Eres nuevo? Haz una visita rápida'
+  // ── Guided tour (GuidedTour, lib/tour.ts) ──
+  'Website walkthrough': { hi: 'वेबसाइट वॉकथ्रू', gu: 'વેબસાઇટ વોકથ્રૂ', es: 'Recorrido del sitio' },
+  'What is KHOJ.AI?': { hi: 'KHOJ.AI क्या है?', gu: 'KHOJ.AI શું છે?', es: '¿Qué es KHOJ.AI?' },
+  'KHOJ finds people who are already asking to buy what you sell, and helps you call them.': {
+    hi: 'KHOJ उन लोगों को खोजता है जो पहले से वही खरीदना चाहते हैं जो आप बेचते हैं, और उन्हें कॉल करने में आपकी मदद करता है।',
+    gu: 'KHOJ એવા લોકોને શોધે છે જે તમે વેચો છો તે ખરીદવા પહેલેથી પૂછી રહ્યા છે, અને તેમને કૉલ કરવામાં તમારી મદદ કરે છે.',
+    es: 'KHOJ encuentra a personas que ya piden comprar lo que vendes, y te ayuda a llamarlas.'
   },
-  'In four short steps we show you where to find buyers, how to check them, and how your AI agent talks to them. It takes about a minute.': {
-    hi: 'चार छोटे चरणों में हम दिखाएँगे कि खरीदार कहाँ मिलते हैं, उन्हें कैसे जाँचें, और आपका AI एजेंट उनसे कैसे बात करता है। इसमें लगभग एक मिनट लगता है।',
-    gu: 'ચાર નાના પગલાંમાં અમે બતાવીશું કે ખરીદદારો ક્યાં મળે છે, તેમને કેવી રીતે તપાસવા, અને તમારો AI એજન્ટ તેમની સાથે કેવી રીતે વાત કરે છે. તેમાં લગભગ એક મિનિટ લાગે છે.',
-    es: 'En cuatro pasos cortos te mostramos dónde encontrar compradores, cómo revisarlos y cómo les habla tu agente de IA. Tarda alrededor de un minuto.'
+  'KHOJ finds work that matches your skills, and a personal AI agent answers companies who want to hire you.': {
+    hi: 'KHOJ आपके कौशल से मेल खाता काम खोजता है, और एक निजी AI एजेंट उन कंपनियों को जवाब देता है जो आपको काम पर रखना चाहती हैं।',
+    gu: 'KHOJ તમારી કુશળતા સાથે મેળ ખાતું કામ શોધે છે, અને એક અંગત AI એજન્ટ તમને કામ આપવા માંગતી કંપનીઓને જવાબ આપે છે.',
+    es: 'KHOJ encuentra trabajo que encaja con tus habilidades, y un agente de IA personal responde a las empresas que quieren contratarte.'
   },
-  'You can replay it any time from the Website walkthrough button at the top.': {
-    hi: 'आप इसे कभी भी ऊपर दिए "वेबसाइट वॉकथ्रू" बटन से दोबारा देख सकते हैं।',
-    gu: 'તમે તેને ગમે ત્યારે ઉપરના "વેબસાઇટ વોકથ્રૂ" બટનથી ફરી જોઈ શકો છો.',
-    es: 'Puedes repetirla cuando quieras desde el botón «Recorrido del sitio» de arriba.'
+  'How it works': { hi: 'यह कैसे काम करता है', gu: 'તે કેવી રીતે કામ કરે છે', es: 'Cómo funciona' },
+  'Nothing is sent and nobody is called until you press the button.': {
+    hi: 'जब तक आप बटन नहीं दबाते, न कुछ भेजा जाता है और न किसी को कॉल किया जाता है।',
+    gu: 'તમે બટન ન દબાવો ત્યાં સુધી કંઈ મોકલાતું નથી અને કોઈને કૉલ થતો નથી.',
+    es: 'No se envía nada ni se llama a nadie hasta que pulses el botón.'
   },
-  'No thanks': { hi: 'नहीं, धन्यवाद', gu: 'ના, આભાર', es: 'No, gracias' },
-  'Show me around': { hi: 'मुझे दिखाइए', gu: 'મને બતાવો', es: 'Muéstrame' },
+  'The walkthrough takes about 2 minutes. You can skip it at any step, and replay it from the top bar.': {
+    hi: 'वॉकथ्रू में लगभग 2 मिनट लगते हैं। आप इसे किसी भी चरण पर छोड़ सकते हैं, और ऊपर की पट्टी से दोबारा देख सकते हैं।',
+    gu: 'વોકથ્રૂમાં લગભગ 2 મિનિટ લાગે છે. તમે તેને કોઈ પણ પગલે છોડી શકો છો, અને ઉપરની પટ્ટીમાંથી ફરી જોઈ શકો છો.',
+    es: 'El recorrido dura unos 2 minutos. Puedes saltarlo en cualquier paso y repetirlo desde la barra superior.'
+  },
+  Later: { hi: 'बाद में', gu: 'પછી', es: 'Más tarde' },
+  'Show me (2 min)': { hi: 'दिखाइए (2 मिनट)', gu: 'બતાવો (2 મિનિટ)', es: 'Muéstrame (2 min)' },
   'Step {n} of {total}': { hi: 'चरण {n} / {total}', gu: 'પગલું {n} / {total}', es: 'Paso {n} de {total}' },
   'Skip tour': { hi: 'टूर छोड़ें', gu: 'પ્રવાસ છોડો', es: 'Saltar la visita' },
   Skip: { hi: 'छोड़ें', gu: 'છોડો', es: 'Saltar' },
   Next: { hi: 'आगे', gu: 'આગળ', es: 'Siguiente' },
-  Finish: { hi: 'पूरा करें', gu: 'પૂર્ણ કરો', es: 'Terminar' },
-  'Website walkthrough': { hi: 'वेबसाइट वॉकथ्रू', gu: 'વેબસાઇટ વોકથ્રૂ', es: 'Recorrido del sitio' },
+  Close: { hi: 'बंद करें', gu: 'બંધ કરો', es: 'Cerrar' },
+  'In the menu': { hi: 'मेनू में', gu: 'મેનૂમાં', es: 'En el menú' },
+  'You are here: {stage} ({n} of {total})': {
+    hi: 'आप यहाँ हैं: {stage} ({n} / {total})',
+    gu: 'તમે અહીં છો: {stage} ({n} / {total})',
+    es: 'Estás aquí: {stage} ({n} de {total})'
+  },
+  'Journey complete': { hi: 'सफ़र पूरा', gu: 'સફર પૂર્ણ', es: 'Recorrido completo' },
+  'Match score': { hi: 'मैच स्कोर', gu: 'મેચ સ્કોર', es: 'Puntuación de encaje' },
+  'Their post': { hi: 'उनकी पोस्ट', gu: 'તેમની પોસ્ટ', es: 'Su publicación' },
+  'Contact details': { hi: 'संपर्क विवरण', gu: 'સંપર્ક વિગતો', es: 'Datos de contacto' },
+
+  // Stages of the journey
+  Find: { hi: 'खोजें', gu: 'શોધો', es: 'Buscar' },
+  Check: { hi: 'जाँचें', gu: 'તપાસો', es: 'Revisar' },
+  Practise: { hi: 'अभ्यास', gu: 'અભ્યાસ', es: 'Practicar' },
+  'Follow up': { hi: 'फ़ॉलो-अप', gu: 'ફોલો-અપ', es: 'Seguimiento' },
+  'Find work': { hi: 'काम खोजें', gu: 'કામ શોધો', es: 'Buscar trabajo' },
+  'Check fit': { hi: 'मेल जाँचें', gu: 'મેળ તપાસો', es: 'Ver encaje' },
+  'Get contacted': { hi: 'संपर्क पाएँ', gu: 'સંપર્ક મેળવો', es: 'Recibir contactos' },
+  Win: { hi: 'काम पाएँ', gu: 'કામ મેળવો', es: 'Ganar' },
 
   // Company steps
-  'Step 1 · Find buyers': { hi: 'चरण 1 · खरीदार खोजें', gu: 'પગલું 1 · ખરીદદારો શોધો', es: 'Paso 1 · Encuentra compradores' },
-  'Lead Discovery searches public tenders, job boards and online communities for people asking for what you sell. Every result links to the original post, so you can check it yourself.': {
-    hi: 'लीड डिस्कवरी सार्वजनिक टेंडर, जॉब बोर्ड और ऑनलाइन समुदायों में उन लोगों को खोजती है जो वही माँग रहे हैं जो आप बेचते हैं। हर परिणाम मूल पोस्ट से जुड़ा होता है, ताकि आप खुद जाँच सकें।',
-    gu: 'લીડ શોધ જાહેર ટેન્ડર, જોબ બોર્ડ અને ઓનલાઇન સમુદાયોમાં એવા લોકોને શોધે છે જે તમે વેચો છો તે માંગે છે. દરેક પરિણામ મૂળ પોસ્ટ સાથે જોડાયેલું છે, જેથી તમે જાતે તપાસી શકો.',
-    es: 'Descubrir leads busca en licitaciones públicas, bolsas de empleo y comunidades en línea a personas que piden lo que vendes. Cada resultado enlaza a la publicación original, para que puedas comprobarla tú mismo.'
+  'Find buyers': { hi: 'खरीदार खोजें', gu: 'ખરીદદારો શોધો', es: 'Encuentra compradores' },
+  'Tell KHOJ what you sell and where. It searches public posts, tenders and job boards for people asking for exactly that.': {
+    hi: 'KHOJ को बताएँ कि आप क्या और कहाँ बेचते हैं। यह सार्वजनिक पोस्ट, टेंडर और जॉब बोर्ड में ठीक वही माँगने वाले लोगों को खोजता है।',
+    gu: 'KHOJ ને કહો કે તમે શું અને ક્યાં વેચો છો. તે જાહેર પોસ્ટ, ટેન્ડર અને જોબ બોર્ડમાં બરાબર તે જ માંગતા લોકોને શોધે છે.',
+    es: 'Dile a KHOJ qué vendes y dónde. Busca en publicaciones públicas, licitaciones y bolsas de empleo a personas que piden justo eso.'
   },
-  'Step 2 · Check your leads': { hi: 'चरण 2 · अपनी लीड जाँचें', gu: 'પગલું 2 · તમારી લીડ તપાસો', es: 'Paso 2 · Revisa tus leads' },
-  'Each lead shows who is asking, what they need, and a score that explains why it fits you. Open one to see the original post and the contact details found for it.': {
-    hi: 'हर लीड बताती है कि कौन पूछ रहा है, उसे क्या चाहिए, और एक स्कोर जो समझाता है कि यह आपके लिए क्यों सही है। मूल पोस्ट और मिले संपर्क विवरण देखने के लिए कोई लीड खोलें।',
-    gu: 'દરેક લીડ બતાવે છે કે કોણ પૂછે છે, તેમને શું જોઈએ છે, અને એક સ્કોર જે સમજાવે છે કે તે તમારા માટે કેમ યોગ્ય છે. મૂળ પોસ્ટ અને મળેલી સંપર્ક વિગતો જોવા માટે લીડ ખોલો.',
-    es: 'Cada lead muestra quién pregunta, qué necesita y una puntuación que explica por qué encaja contigo. Abre uno para ver la publicación original y los datos de contacto encontrados.'
+  'Type your product and city, then press Search': {
+    hi: 'अपना उत्पाद और शहर लिखें, फिर खोजें दबाएँ',
+    gu: 'તમારું ઉત્પાદન અને શહેર લખો, પછી શોધો દબાવો',
+    es: 'Escribe tu producto y ciudad, y pulsa Buscar'
   },
-  'Step 3 · Hear your AI agent': { hi: 'चरण 3 · अपने AI एजेंट को सुनें', gu: 'પગલું 3 · તમારા AI એજન્ટને સાંભળો', es: 'Paso 3 · Escucha a tu agente de IA' },
-  'Talk to your AI sales agent in the browser before it calls anyone. Speak or type, in your own language. It only says what you have approved.': {
-    hi: 'किसी को कॉल करने से पहले अपने AI सेल्स एजेंट से ब्राउज़र में बात करें। अपनी भाषा में बोलें या लिखें। यह वही कहता है जो आपने मंज़ूर किया है।',
-    gu: 'કોઈને કૉલ કરે તે પહેલાં તમારા AI સેલ્સ એજન્ટ સાથે બ્રાઉઝરમાં વાત કરો. તમારી ભાષામાં બોલો અથવા લખો. તે ફક્ત તમે મંજૂર કરેલું જ કહે છે.',
-    es: 'Habla con tu agente de ventas de IA en el navegador antes de que llame a nadie. Habla o escribe, en tu idioma. Solo dice lo que tú has aprobado.'
+  'Every result links to the real post it came from': {
+    hi: 'हर परिणाम उस असली पोस्ट से जुड़ा है जहाँ से वह आया',
+    gu: 'દરેક પરિણામ જ્યાંથી આવ્યું તે અસલી પોસ્ટ સાથે જોડાયેલું છે',
+    es: 'Cada resultado enlaza a la publicación real de la que salió'
   },
-  'Step 4 · Meet interested buyers': { hi: 'चरण 4 · इच्छुक खरीदारों से मिलें', gu: 'પગલું 4 · રસ ધરાવતા ખરીદદારોને મળો', es: 'Paso 4 · Conoce a los compradores interesados' },
-  'When someone on a call says they are interested, they appear here with a short summary and the next step, ready for you to follow up.': {
-    hi: 'जब कॉल पर कोई कहता है कि उसे रुचि है, तो वह यहाँ एक छोटे सारांश और अगले कदम के साथ दिखता है, ताकि आप आगे बात कर सकें।',
-    gu: 'જ્યારે કૉલ પર કોઈ કહે કે તેમને રસ છે, ત્યારે તે ટૂંકા સારાંશ અને આગળના પગલા સાથે અહીં દેખાય છે, જેથી તમે આગળ વાત કરી શકો.',
-    es: 'Cuando alguien en una llamada dice que le interesa, aparece aquí con un breve resumen y el siguiente paso, listo para que hagas el seguimiento.'
+  'Nobody is contacted while it searches': {
+    hi: 'खोज के दौरान किसी से संपर्क नहीं किया जाता',
+    gu: 'શોધ દરમિયાન કોઈનો સંપર્ક થતો નથી',
+    es: 'No se contacta a nadie mientras busca'
   },
+  'You talk to people who already want to buy, not cold lists.': {
+    hi: 'आप उन लोगों से बात करते हैं जो पहले से खरीदना चाहते हैं, ठंडी सूचियों से नहीं।',
+    gu: 'તમે એવા લોકો સાથે વાત કરો છો જે પહેલેથી ખરીદવા માંગે છે, ઠંડી યાદીઓ સાથે નહીં.',
+    es: 'Hablas con gente que ya quiere comprar, no con listas en frío.'
+  },
+  'Check who fits': { hi: 'देखें कौन सही है', gu: 'જુઓ કોણ યોગ્ય છે', es: 'Mira quién encaja' },
+  'Every possible buyer it finds lands here, with a match score from 0 to 100 and the reasons behind it.': {
+    hi: 'मिला हर संभावित खरीदार यहाँ आता है, 0 से 100 तक के मैच स्कोर और उसके कारणों के साथ।',
+    gu: 'મળેલો દરેક સંભવિત ખરીદદાર અહીં આવે છે, 0 થી 100 સુધીના મેચ સ્કોર અને તેના કારણો સાથે.',
+    es: 'Cada posible comprador que encuentra llega aquí, con una puntuación de 0 a 100 y sus motivos.'
+  },
+  'Open one to read the post they wrote': {
+    hi: 'उनकी लिखी पोस्ट पढ़ने के लिए एक खोलें',
+    gu: 'તેમણે લખેલી પોસ્ટ વાંચવા એક ખોલો',
+    es: 'Abre uno para leer lo que escribió'
+  },
+  'Find contact details from their public website': {
+    hi: 'उनकी सार्वजनिक वेबसाइट से संपर्क विवरण खोजें',
+    gu: 'તેમની જાહેર વેબસાઇટ પરથી સંપર્ક વિગતો શોધો',
+    es: 'Busca sus datos de contacto en su web pública'
+  },
+  'Add the good ones to a campaign': {
+    hi: 'अच्छे खरीदारों को कैंपेन में जोड़ें',
+    gu: 'સારા ખરીદદારોને ઝુંબેશમાં ઉમેરો',
+    es: 'Añade los buenos a una campaña'
+  },
+  'You spend your time on the best matches first.': {
+    hi: 'आपका समय पहले सबसे अच्छे मैच पर लगता है।',
+    gu: 'તમારો સમય પહેલા શ્રેષ્ઠ મેચ પર જાય છે.',
+    es: 'Dedicas tu tiempo primero a los que mejor encajan.'
+  },
+  'Practise first': { hi: 'पहले अभ्यास करें', gu: 'પહેલા અભ્યાસ કરો', es: 'Practica primero' },
+  'Talk to your own AI sales agent in the browser, exactly as a buyer would hear it. Speak or type, in your language.': {
+    hi: 'अपने AI सेल्स एजेंट से ब्राउज़र में बात करें, ठीक वैसे जैसे खरीदार सुनेगा। अपनी भाषा में बोलें या लिखें।',
+    gu: 'તમારા AI સેલ્સ એજન્ટ સાથે બ્રાઉઝરમાં વાત કરો, બરાબર જેમ ખરીદદાર સાંભળશે. તમારી ભાષામાં બોલો અથવા લખો.',
+    es: 'Habla con tu propio agente de ventas de IA en el navegador, tal como lo oiría un comprador. Habla o escribe, en tu idioma.'
+  },
+  'Free, and nobody real is called': {
+    hi: 'मुफ़्त, और किसी असली व्यक्ति को कॉल नहीं होती',
+    gu: 'મફત, અને કોઈ અસલી વ્યક્તિને કૉલ થતો નથી',
+    es: 'Gratis, y no se llama a nadie de verdad'
+  },
+  'It only says what you approved about your business': {
+    hi: 'यह आपके व्यवसाय के बारे में वही कहता है जो आपने मंज़ूर किया',
+    gu: 'તે તમારા વ્યવસાય વિશે ફક્ત તમે મંજૂર કરેલું જ કહે છે',
+    es: 'Solo dice lo que aprobaste sobre tu negocio'
+  },
+  'Got something wrong? Fix your details in Settings': {
+    hi: 'कुछ गलत कहा? सेटिंग्स में अपनी जानकारी ठीक करें',
+    gu: 'કંઈ ખોટું કહ્યું? સેટિંગ્સમાં તમારી વિગતો સુધારો',
+    es: '¿Dijo algo mal? Corrige tus datos en Ajustes'
+  },
+  'You know what buyers will hear before any call goes out.': {
+    hi: 'कोई भी कॉल जाने से पहले आप जानते हैं कि खरीदार क्या सुनेंगे।',
+    gu: 'કોઈ પણ કૉલ જાય તે પહેલાં તમે જાણો છો કે ખરીદદારો શું સાંભળશે.',
+    es: 'Sabes lo que oirán los compradores antes de que salga ninguna llamada.'
+  },
+  'Let the AI call': { hi: 'AI को कॉल करने दें', gu: 'AI ને કૉલ કરવા દો', es: 'Deja que llame la IA' },
+  'A campaign is a list of buyers your AI agent calls for you. It says it is your assistant and that the call is recorded.': {
+    hi: 'कैंपेन खरीदारों की एक सूची है जिन्हें आपका AI एजेंट आपके लिए कॉल करता है। वह बताता है कि वह आपका सहायक है और कॉल रिकॉर्ड हो रही है।',
+    gu: 'ઝુંબેશ એ ખરીદદારોની યાદી છે જેમને તમારો AI એજન્ટ તમારા માટે કૉલ કરે છે. તે કહે છે કે તે તમારો સહાયક છે અને કૉલ રેકોર્ડ થાય છે.',
+    es: 'Una campaña es una lista de compradores a los que tu agente de IA llama por ti. Dice que es tu asistente y que la llamada se graba.'
+  },
+  'It calls only the people in the campaign': {
+    hi: 'यह केवल कैंपेन के लोगों को कॉल करता है',
+    gu: 'તે ફક્ત ઝુંબેશના લોકોને જ કૉલ કરે છે',
+    es: 'Solo llama a las personas de la campaña'
+  },
+  'Only at the hours you choose, skipping Do-Not-Call numbers': {
+    hi: 'केवल आपके चुने समय पर, डू-नॉट-कॉल नंबर छोड़कर',
+    gu: 'ફક્ત તમે પસંદ કરેલા સમયે, ડુ-નોટ-કૉલ નંબર છોડીને',
+    es: 'Solo en las horas que elijas, saltando los números de No llamar'
+  },
+  'Calling unlocks once your business details are approved': {
+    hi: 'आपके व्यवसाय की जानकारी मंज़ूर होने पर कॉलिंग चालू होती है',
+    gu: 'તમારા વ્યવસાયની વિગતો મંજૂર થયા પછી કૉલિંગ ચાલુ થાય છે',
+    es: 'Las llamadas se activan cuando se aprueban los datos de tu negocio'
+  },
+  'Many first conversations happen without you dialling once.': {
+    hi: 'आपके एक बार भी नंबर मिलाए बिना कई पहली बातचीत हो जाती हैं।',
+    gu: 'તમે એક વાર પણ નંબર લગાડ્યા વિના ઘણી પહેલી વાતચીત થઈ જાય છે.',
+    es: 'Muchas primeras conversaciones ocurren sin que marques ni una vez.'
+  },
+  'See how each call went': { hi: 'देखें हर कॉल कैसी रही', gu: 'જુઓ દરેક કૉલ કેવો રહ્યો', es: 'Mira cómo fue cada llamada' },
+  'After every call you get the whole conversation written out, a short summary, and what the buyer wants next.': {
+    hi: 'हर कॉल के बाद आपको पूरी बातचीत लिखी हुई, एक छोटा सारांश, और खरीदार आगे क्या चाहता है, मिलता है।',
+    gu: 'દરેક કૉલ પછી તમને આખી વાતચીત લખેલી, ટૂંકો સારાંશ, અને ખરીદદાર આગળ શું ઇચ્છે છે તે મળે છે.',
+    es: 'Tras cada llamada tienes la conversación entera por escrito, un breve resumen y lo que quiere el comprador después.'
+  },
+  'Read the transcript or play the recording': {
+    hi: 'बातचीत पढ़ें या रिकॉर्डिंग सुनें',
+    gu: 'વાતચીત વાંચો અથવા રેકોર્ડિંગ સાંભળો',
+    es: 'Lee la transcripción o escucha la grabación'
+  },
+  'See who asked to be called back, and when': {
+    hi: 'देखें किसने और कब वापस कॉल करने को कहा',
+    gu: 'જુઓ કોણે અને ક્યારે પાછો કૉલ કરવા કહ્યું',
+    es: 'Mira quién pidió que le llamen y cuándo'
+  },
+  'If a buyer asks for a person, the call can come to you': {
+    hi: 'अगर खरीदार किसी व्यक्ति से बात करना चाहे, तो कॉल आप तक आ सकती है',
+    gu: 'જો ખરીદદાર કોઈ વ્યક્તિ સાથે વાત કરવા માંગે, તો કૉલ તમારી પાસે આવી શકે છે',
+    es: 'Si un comprador pide hablar con una persona, la llamada puede pasarte a ti'
+  },
+  'Nothing a buyer says gets lost.': {
+    hi: 'खरीदार की कही कोई बात नहीं छूटती।',
+    gu: 'ખરીદદારે કહેલી કોઈ વાત ખોવાતી નથી.',
+    es: 'No se pierde nada de lo que dice un comprador.'
+  },
+  'People who said yes': { hi: 'जिन्होंने हाँ कहा', gu: 'જેમણે હા કહી', es: 'Quienes dijeron que sí' },
+  'Buyers who asked for a meeting, a price or a proposal on a call are collected here. The AI stops calling them, so you take over.': {
+    hi: 'जिन खरीदारों ने कॉल पर मीटिंग, कीमत या प्रस्ताव माँगा, वे यहाँ इकट्ठा होते हैं। AI उन्हें कॉल करना बंद कर देता है, ताकि आप आगे संभालें।',
+    gu: 'જે ખરીદદારોએ કૉલ પર મીટિંગ, કિંમત અથવા પ્રસ્તાવ માંગ્યો, તે અહીં ભેગા થાય છે. AI તેમને કૉલ કરવાનું બંધ કરે છે, જેથી તમે આગળ સંભાળો.',
+    es: 'Aquí se reúnen los compradores que pidieron una reunión, un precio o una propuesta en una llamada. La IA deja de llamarles para que tú tomes el relevo.'
+  },
+  'Call back the most interested first': {
+    hi: 'सबसे ज़्यादा रुचि वालों को पहले कॉल करें',
+    gu: 'સૌથી વધુ રસ ધરાવનારને પહેલા કૉલ કરો',
+    es: 'Llama primero a los más interesados'
+  },
+  'See what each one needs and the next step': {
+    hi: 'देखें हर किसी को क्या चाहिए और अगला कदम क्या है',
+    gu: 'જુઓ દરેકને શું જોઈએ છે અને આગળનું પગલું શું છે',
+    es: 'Mira qué necesita cada uno y el siguiente paso'
+  },
+  'This is where calls turn into customers.': {
+    hi: 'यहीं कॉल ग्राहकों में बदलती हैं।',
+    gu: 'અહીં જ કૉલ ગ્રાહકોમાં બદલાય છે.',
+    es: 'Aquí es donde las llamadas se convierten en clientes.'
+  },
+  'You are ready': { hi: 'आप तैयार हैं', gu: 'તમે તૈયાર છો', es: 'Ya estás listo' },
+  'That is the whole journey: find, check, practise, call, review and follow up. Start with the first step. It takes about a minute.': {
+    hi: 'यही पूरा सफ़र है: खोजें, जाँचें, अभ्यास करें, कॉल करें, समीक्षा करें और फ़ॉलो-अप करें। पहले चरण से शुरू करें। इसमें लगभग एक मिनट लगता है।',
+    gu: 'આ જ આખી સફર છે: શોધો, તપાસો, અભ્યાસ કરો, કૉલ કરો, સમીક્ષા કરો અને ફોલો-અપ કરો. પહેલા પગલાથી શરૂ કરો. તેમાં લગભગ એક મિનિટ લાગે છે.',
+    es: 'Ese es todo el recorrido: buscar, revisar, practicar, llamar, repasar y hacer seguimiento. Empieza por el primer paso. Lleva un minuto.'
+  },
+  'Replay this any time with Website walkthrough at the top': {
+    hi: 'ऊपर "वेबसाइट वॉकथ्रू" से इसे कभी भी दोबारा देखें',
+    gu: 'ઉપર "વેબસાઇટ વોકથ્રૂ" થી તેને ગમે ત્યારે ફરી જુઓ',
+    es: 'Repítelo cuando quieras con «Recorrido del sitio» arriba'
+  },
+  'Find my first buyers': { hi: 'मेरे पहले खरीदार खोजें', gu: 'મારા પહેલા ખરીદદારો શોધો', es: 'Encontrar mis primeros compradores' },
+  'Show my setup checklist': { hi: 'मेरी सेटअप सूची दिखाएँ', gu: 'મારી સેટઅપ યાદી બતાવો', es: 'Ver mi lista de configuración' },
 
-  // Individual steps
-  'Step 1 · Find work': { hi: 'चरण 1 · काम खोजें', gu: 'પગલું 1 · કામ શોધો', es: 'Paso 1 · Encuentra trabajo' },
-  'Find Opportunities searches freelance sites, job boards and tenders for work that matches your skills. Every result links to the original post.': {
-    hi: 'अवसर खोजें फ्रीलांस साइटों, जॉब बोर्ड और टेंडर में आपके कौशल से मेल खाता काम खोजता है। हर परिणाम मूल पोस्ट से जुड़ा होता है।',
-    gu: 'તકો શોધો ફ્રીલાન્સ સાઇટ્સ, જોબ બોર્ડ અને ટેન્ડરમાં તમારી કુશળતા સાથે મેળ ખાતું કામ શોધે છે. દરેક પરિણામ મૂળ પોસ્ટ સાથે જોડાયેલું છે.',
-    es: 'Buscar oportunidades busca en sitios freelance, bolsas de empleo y licitaciones trabajo que encaje con tus habilidades. Cada resultado enlaza a la publicación original.'
+  // Freelancer steps
+  'Tell KHOJ your skills. It searches freelance sites, job boards and tenders for clients asking for exactly that.': {
+    hi: 'KHOJ को अपने कौशल बताएँ। यह फ्रीलांस साइटों, जॉब बोर्ड और टेंडर में ठीक वही माँगने वाले क्लाइंट खोजता है।',
+    gu: 'KHOJ ને તમારી કુશળતા કહો. તે ફ્રીલાન્સ સાઇટ્સ, જોબ બોર્ડ અને ટેન્ડરમાં બરાબર તે જ માંગતા ક્લાયન્ટ શોધે છે.',
+    es: 'Dile a KHOJ tus habilidades. Busca en sitios freelance, bolsas de empleo y licitaciones clientes que piden justo eso.'
   },
-  'Step 2 · Pick your opportunities': { hi: 'चरण 2 · अपने अवसर चुनें', gu: 'પગલું 2 · તમારી તકો પસંદ કરો', es: 'Paso 2 · Elige tus oportunidades' },
-  'Each opportunity shows what the client needs and a score that explains why it suits you, with a short pitch you can use.': {
-    hi: 'हर अवसर बताता है कि क्लाइंट को क्या चाहिए और एक स्कोर जो समझाता है कि यह आपके लिए क्यों सही है, साथ में एक छोटा पिच जिसे आप इस्तेमाल कर सकते हैं।',
-    gu: 'દરેક તક બતાવે છે કે ક્લાયન્ટને શું જોઈએ છે અને એક સ્કોર જે સમજાવે છે કે તે તમારા માટે કેમ યોગ્ય છે, સાથે એક ટૂંકી પિચ જે તમે વાપરી શકો.',
-    es: 'Cada oportunidad muestra lo que necesita el cliente y una puntuación que explica por qué te conviene, con una breve propuesta que puedes usar.'
+  'Every result links to the real post': {
+    hi: 'हर परिणाम असली पोस्ट से जुड़ा है',
+    gu: 'દરેક પરિણામ અસલી પોસ્ટ સાથે જોડાયેલું છે',
+    es: 'Cada resultado enlaza a la publicación real'
   },
-  'Step 3 · Companies interested in you': { hi: 'चरण 3 · आप में रुचि रखने वाली कंपनियाँ', gu: 'પગલું 3 · તમારામાં રસ ધરાવતી કંપનીઓ', es: 'Paso 3 · Empresas interesadas en ti' },
-  'When a company wants to work with you, your personal AI agent answers its questions first. You can read every conversation here.': {
-    hi: 'जब कोई कंपनी आपके साथ काम करना चाहती है, तो पहले आपका निजी AI एजेंट उसके सवालों के जवाब देता है। आप हर बातचीत यहाँ पढ़ सकते हैं।',
-    gu: 'જ્યારે કોઈ કંપની તમારી સાથે કામ કરવા માંગે છે, ત્યારે પહેલા તમારો અંગત AI એજન્ટ તેના પ્રશ્નોના જવાબ આપે છે. તમે દરેક વાતચીત અહીં વાંચી શકો છો.',
-    es: 'Cuando una empresa quiere trabajar contigo, tu agente de IA personal responde primero a sus preguntas. Puedes leer cada conversación aquí.'
+  'You reach clients who already need what you do.': {
+    hi: 'आप उन क्लाइंट तक पहुँचते हैं जिन्हें पहले से आपके काम की ज़रूरत है।',
+    gu: 'તમે એવા ક્લાયન્ટ સુધી પહોંચો છો જેમને પહેલેથી તમારા કામની જરૂર છે.',
+    es: 'Llegas a clientes que ya necesitan lo que haces.'
   },
-  'Step 4 · Your profile': { hi: 'चरण 4 · आपकी प्रोफ़ाइल', gu: 'પગલું 4 · તમારી પ્રોફાઇલ', es: 'Paso 4 · Tu perfil' },
-  'This is everything your AI agent knows about you. Keep it up to date, and choose whether companies can find you.': {
-    hi: 'यह वह सब है जो आपका AI एजेंट आपके बारे में जानता है। इसे अपडेट रखें, और चुनें कि कंपनियाँ आपको ढूँढ सकें या नहीं।',
-    gu: 'આ તે બધું છે જે તમારો AI એજન્ટ તમારા વિશે જાણે છે. તેને અપડેટ રાખો, અને પસંદ કરો કે કંપનીઓ તમને શોધી શકે કે નહીં.',
-    es: 'Esto es todo lo que tu agente de IA sabe de ti. Mantenlo al día y elige si las empresas pueden encontrarte.'
+  'Check the fit': { hi: 'मेल जाँचें', gu: 'મેળ તપાસો', es: 'Mira si encaja' },
+  'Each opportunity shows what the client needs and a match score that explains why it suits you.': {
+    hi: 'हर अवसर बताता है कि क्लाइंट को क्या चाहिए और एक मैच स्कोर जो समझाता है कि यह आपके लिए क्यों सही है।',
+    gu: 'દરેક તક બતાવે છે કે ક્લાયન્ટને શું જોઈએ છે અને એક મેચ સ્કોર જે સમજાવે છે કે તે તમારા માટે કેમ યોગ્ય છે.',
+    es: 'Cada oportunidad muestra lo que necesita el cliente y una puntuación que explica por qué te conviene.'
   },
+  'Read the original post': { hi: 'मूल पोस्ट पढ़ें', gu: 'મૂળ પોસ્ટ વાંચો', es: 'Lee la publicación original' },
+  'Use the short pitch written for you': {
+    hi: 'आपके लिए लिखा छोटा पिच इस्तेमाल करें',
+    gu: 'તમારા માટે લખેલી ટૂંકી પિચ વાપરો',
+    es: 'Usa la breve propuesta escrita para ti'
+  },
+  'You apply where you are most likely to win.': {
+    hi: 'आप वहाँ आवेदन करते हैं जहाँ जीतने की सबसे ज़्यादा संभावना है।',
+    gu: 'તમે ત્યાં અરજી કરો છો જ્યાં જીતવાની સૌથી વધુ શક્યતા છે.',
+    es: 'Te presentas donde más probabilidades tienes de ganar.'
+  },
+  'Companies who want you': { hi: 'आपको चाहने वाली कंपनियाँ', gu: 'તમને ઇચ્છતી કંપનીઓ', es: 'Empresas que te quieren' },
+  'When a company wants to work with you, your personal AI agent answers its first questions for you.': {
+    hi: 'जब कोई कंपनी आपके साथ काम करना चाहती है, तो आपका निजी AI एजेंट आपके लिए उसके पहले सवालों के जवाब देता है।',
+    gu: 'જ્યારે કોઈ કંપની તમારી સાથે કામ કરવા માંગે છે, ત્યારે તમારો અંગત AI એજન્ટ તમારા માટે તેના પહેલા પ્રશ્નોના જવાબ આપે છે.',
+    es: 'Cuando una empresa quiere trabajar contigo, tu agente de IA personal responde por ti a sus primeras preguntas.'
+  },
+  'Read every conversation here': { hi: 'हर बातचीत यहाँ पढ़ें', gu: 'દરેક વાતચીત અહીં વાંચો', es: 'Lee cada conversación aquí' },
+  'See which companies are interested': {
+    hi: 'देखें कौन-सी कंपनियाँ रुचि रखती हैं',
+    gu: 'જુઓ કઈ કંપનીઓ રસ ધરાવે છે',
+    es: 'Mira qué empresas están interesadas'
+  },
+  'You never miss an interested client.': {
+    hi: 'आप कोई इच्छुक क्लाइंट नहीं चूकते।',
+    gu: 'તમે કોઈ રસ ધરાવતો ક્લાયન્ટ ચૂકતા નથી.',
+    es: 'Nunca pierdes a un cliente interesado.'
+  },
+  'This is everything your AI agent knows about you. The better it is, the better your matches.': {
+    hi: 'यह वह सब है जो आपका AI एजेंट आपके बारे में जानता है। यह जितना अच्छा, आपके मैच उतने अच्छे।',
+    gu: 'આ તે બધું છે જે તમારો AI એજન્ટ તમારા વિશે જાણે છે. તે જેટલું સારું, તમારા મેચ એટલા સારા.',
+    es: 'Esto es todo lo que tu agente de IA sabe de ti. Cuanto mejor sea, mejores serán tus coincidencias.'
+  },
+  'Keep your skills and experience up to date': {
+    hi: 'अपने कौशल और अनुभव अपडेट रखें',
+    gu: 'તમારી કુશળતા અને અનુભવ અપડેટ રાખો',
+    es: 'Mantén al día tus habilidades y experiencia'
+  },
+  'Choose whether companies can find you': {
+    hi: 'चुनें कि कंपनियाँ आपको ढूँढ सकें या नहीं',
+    gu: 'પસંદ કરો કે કંપનીઓ તમને શોધી શકે કે નહીં',
+    es: 'Elige si las empresas pueden encontrarte'
+  },
+  'A clear profile wins more work.': {
+    hi: 'साफ़ प्रोफ़ाइल से ज़्यादा काम मिलता है।',
+    gu: 'સ્પષ્ટ પ્રોફાઇલથી વધુ કામ મળે છે.',
+    es: 'Un perfil claro consigue más trabajo.'
+  },
+  'That is the whole journey: find work, check the fit, get contacted and win. Start with the first step.': {
+    hi: 'यही पूरा सफ़र है: काम खोजें, मेल जाँचें, संपर्क पाएँ और काम पाएँ। पहले चरण से शुरू करें।',
+    gu: 'આ જ આખી સફર છે: કામ શોધો, મેળ તપાસો, સંપર્ક મેળવો અને કામ મેળવો. પહેલા પગલાથી શરૂ કરો.',
+    es: 'Ese es todo el recorrido: buscar trabajo, ver si encaja, recibir contactos y ganar. Empieza por el primer paso.'
+  },
+  'Find my first gig': { hi: 'मेरा पहला काम खोजें', gu: 'મારું પહેલું કામ શોધો', es: 'Encontrar mi primer encargo' },
+  'Go to my profile': { hi: 'मेरी प्रोफ़ाइल पर जाएँ', gu: 'મારી પ્રોફાઇલ પર જાઓ', es: 'Ir a mi perfil' },
 
-  // ── Live transfer: the top-bar switch (AppLayout) ──
+  // ── Live transfer: the switch where AI calls are placed (TransferSwitch) ──
   'Transfers on': { hi: 'ट्रांसफ़र चालू', gu: 'ટ્રાન્સફર ચાલુ', es: 'Transferencias activas' },
   'Transfers off': { hi: 'ट्रांसफ़र बंद', gu: 'ટ્રાન્સફર બંધ', es: 'Transferencias desactivadas' },
   'You are taking live transfers. Tap to stop.': {
@@ -119,10 +337,10 @@ export const TEXT_GUIDE: Record<string, Translation> = {
   'Who answers': { hi: 'कौन जवाब देगा', gu: 'કોણ જવાબ આપશે', es: 'Quién atiende' },
   'e.g. Parva': { hi: 'जैसे Parva', gu: 'જેમ કે Parva', es: 'p. ej. Parva' },
   'I am taking live transfers': { hi: 'मैं लाइव ट्रांसफ़र ले रहा/रही हूँ', gu: 'હું લાઇવ ટ્રાન્સફર લઉં છું', es: 'Estoy recibiendo transferencias en directo' },
-  'Turn this off when you cannot pick up. You can also switch it from the top bar.': {
-    hi: 'जब आप फ़ोन न उठा सकें तब इसे बंद करें। आप इसे ऊपर की पट्टी से भी बदल सकते हैं।',
-    gu: 'જ્યારે તમે ફોન ઉપાડી ન શકો ત્યારે આ બંધ કરો. તમે તેને ઉપરની પટ્ટીમાંથી પણ બદલી શકો છો.',
-    es: 'Desactívalo cuando no puedas atender. También puedes cambiarlo desde la barra superior.'
+  'Turn this off when you cannot pick up. You can also switch it when you place an AI call.': {
+    hi: 'जब आप फ़ोन न उठा सकें तब इसे बंद करें। AI कॉल लगाते समय भी आप इसे बदल सकते हैं।',
+    gu: 'જ્યારે તમે ફોન ઉપાડી ન શકો ત્યારે આ બંધ કરો. AI કૉલ કરતી વખતે પણ તમે તેને બદલી શકો છો.',
+    es: 'Desactívalo cuando no puedas atender. También puedes cambiarlo al hacer una llamada con IA.'
   },
   'Only during set hours': { hi: 'केवल तय समय में', gu: 'ફક્ત નક્કી કરેલા સમયમાં', es: 'Solo en un horario' },
   'Outside these hours the AI promises a call back instead of putting the caller through.': {

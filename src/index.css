@@ -215,3 +215,43 @@
 @media (prefers-reduced-motion: reduce) {
   .khoj-agent { animation: none; }
 }
+
+/* ── Guided tour motion ──
+   The frame and the card glide between menu items together; the card's words fade
+   and slide in the direction of travel; the welcome strip lights up stage by stage. */
+.tour-glide {
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 200ms ease-out;
+}
+.tour-fade-in { animation: tour-fade 200ms ease-out both; }
+.tour-pop-in { animation: tour-pop 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tour-text-next { animation: tour-text-next 220ms ease-out both; }
+.tour-text-back { animation: tour-text-back 220ms ease-out both; }
+.tour-rise { animation: tour-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tour-stage { animation: tour-stage 260ms ease-out both; }
+.tour-dot { animation: tour-dot 1.6s cubic-bezier(0.45, 0, 0.55, 1) 200ms both; }
+.tour-fill { transition: background-color 300ms ease-out; }
+
+@keyframes tour-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tour-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@keyframes tour-text-next { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+@keyframes tour-text-back { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@keyframes tour-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes tour-stage {
+  from { opacity: 0.35; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes tour-dot {
+  from { left: 0%; opacity: 1; }
+  95% { opacity: 1; }
+  to { left: 100%; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-glide, .tour-fill { transition: none; }
+  .tour-fade-in, .tour-pop-in, .tour-text-next, .tour-text-back, .tour-rise, .tour-stage { animation: none; }
+  .tour-dot { display: none; }
+}
