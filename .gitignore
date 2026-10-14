@@ -36,3 +36,6 @@ __pycache__/
 
 # The organizers own the problem statement; it is not ours to publish.
 AI Sales Agent Platform.pdf
+.vercel
+.env*
+!.env.example
