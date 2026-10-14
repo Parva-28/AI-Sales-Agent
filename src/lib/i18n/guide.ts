@@ -15,10 +15,10 @@ export const TEXT_GUIDE: Record<string, Translation> = {
     gu: 'ચાર નાના પગલાંમાં અમે બતાવીશું કે ખરીદદારો ક્યાં મળે છે, તેમને કેવી રીતે તપાસવા, અને તમારો AI એજન્ટ તેમની સાથે કેવી રીતે વાત કરે છે. તેમાં લગભગ એક મિનિટ લાગે છે.',
     es: 'En cuatro pasos cortos te mostramos dónde encontrar compradores, cómo revisarlos y cómo les habla tu agente de IA. Tarda alrededor de un minuto.'
   },
-  'You can replay it any time from the ? button at the top.': {
-    hi: 'आप इसे कभी भी ऊपर दिए ? बटन से दोबारा देख सकते हैं।',
-    gu: 'તમે તેને ગમે ત્યારે ઉપરના ? બટનથી ફરી જોઈ શકો છો.',
-    es: 'Puedes repetirla cuando quieras desde el botón ? de arriba.'
+  'You can replay it any time from the Website walkthrough button at the top.': {
+    hi: 'आप इसे कभी भी ऊपर दिए "वेबसाइट वॉकथ्रू" बटन से दोबारा देख सकते हैं।',
+    gu: 'તમે તેને ગમે ત્યારે ઉપરના "વેબસાઇટ વોકથ્રૂ" બટનથી ફરી જોઈ શકો છો.',
+    es: 'Puedes repetirla cuando quieras desde el botón «Recorrido del sitio» de arriba.'
   },
   'No thanks': { hi: 'नहीं, धन्यवाद', gu: 'ના, આભાર', es: 'No, gracias' },
   'Show me around': { hi: 'मुझे दिखाइए', gu: 'મને બતાવો', es: 'Muéstrame' },
@@ -27,7 +27,7 @@ export const TEXT_GUIDE: Record<string, Translation> = {
   Skip: { hi: 'छोड़ें', gu: 'છોડો', es: 'Saltar' },
   Next: { hi: 'आगे', gu: 'આગળ', es: 'Siguiente' },
   Finish: { hi: 'पूरा करें', gu: 'પૂર્ણ કરો', es: 'Terminar' },
-  'Take the tour': { hi: 'टूर लें', gu: 'પ્રવાસ કરો', es: 'Hacer la visita' },
+  'Website walkthrough': { hi: 'वेबसाइट वॉकथ्रू', gu: 'વેબસાઇટ વોકથ્રૂ', es: 'Recorrido del sitio' },
 
   // Company steps
   'Step 1 · Find buyers': { hi: 'चरण 1 · खरीदार खोजें', gu: 'પગલું 1 · ખરીદદારો શોધો', es: 'Paso 1 · Encuentra compradores' },

@@ -3,15 +3,15 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { clsx } from 'clsx';
 import { AgentAvatar } from '../ui/AgentAvatar';
 import {
-  BarChart3, Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Compass, CreditCard, Flame, Headphones, HelpCircle,
-  IdCard, LayoutDashboard, LogOut, MailCheck, Menu, MessagesSquare, PhoneCall, PhoneForwarded, PhoneOff, Plug, ScrollText,
+  BarChart3, Bell, Briefcase, Building2, CalendarClock, ClipboardCheck, Compass, CreditCard, Flame, Headphones,
+  IdCard, LayoutDashboard, LogOut, MailCheck, Menu, MessagesSquare, PhoneCall, PhoneForwarded, Plug, ScrollText,
   Search, Settings, ShieldCheck, UserSearch, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { usePersona } from '../../lib/persona';
 import { hasTranslation, useI18n, UI_LANGUAGES, type UiLanguage } from '../../lib/i18n';
-import { api, errorText } from '../../lib/api';
-import type { AppNotification, Tenant } from '../../lib/types';
+import { api } from '../../lib/api';
+import type { AppNotification } from '../../lib/types';
 import { daysLeft, timeAgo } from '../../lib/format';
 import { COMPANY_TOUR, INDIVIDUAL_TOUR, markTourSeen, tourSeen } from '../../lib/tour';
 import { TourSpotlight, TourWelcome } from './GuidedTour';
@@ -154,21 +154,6 @@ const SECTION_TITLES: { match: string; label: string }[] = [
   { match: '/admin', label: 'ADMIN_CONSOLE' }
 ];
 
-const SysClock: React.FC = () => {
-  const { t } = useI18n();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return (
-    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-ink bg-surface term-label text-text-secondary">
-      {t('SYS.TIME')}
-      <span className="num-mono text-text-primary">{now.toLocaleTimeString('en-GB')}</span>
-    </span>
-  );
-};
-
 const NotificationBell: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<{ items: AppNotification[]; unread: number }>({ items: [], unread: 0 });
@@ -242,49 +227,6 @@ const NotificationBell: React.FC = () => {
         </div>
       )}
     </div>
-  );
-};
-
-/**
- * "I'm taking live transfers" in one tap. When it is off, a caller who asks the AI
- * for a person is promised a call back instead of being put through.
- */
-const TransferSwitch: React.FC = () => {
-  const { user, tenant, setTenant } = useAuth();
-  const { t } = useI18n();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!tenant?.handoffConfigured || user?.role !== 'owner') return null;
-  const on = !!tenant.handoffAvailable;
-  const toggle = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setTenant(await api.put<Tenant>('/workspace/handoff/availability', { available: !on }));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const Icon = on ? PhoneForwarded : PhoneOff;
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      disabled={busy}
-      onClick={toggle}
-      title={error || (on ? t('You are taking live transfers. Tap to stop.') : t('Live transfers are off. Tap to take them.'))}
-      className={clsx(
-        'flex items-center gap-1.5 h-9 px-2 border border-ink term-label focus-ring disabled:opacity-60',
-        on ? 'bg-brand text-ink' : 'bg-surface text-text-secondary hover:bg-surface-dim',
-        error && 'border-danger'
-      )}
-    >
-      <Icon className="w-3.5 h-3.5" />
-      <span className="hidden md:inline">{on ? t('Transfers on') : t('Transfers off')}</span>
-    </button>
   );
 };
 
@@ -499,38 +441,40 @@ export const AppLayout: React.FC<{ variant?: 'app' | 'admin' }> = ({ variant = '
             ))}
           </div>
 
-          {!admin && <TransferSwitch />}
-          <SysClock />
-          {tourAllowed && (
-            <button
-              type="button"
-              onClick={startTour}
-              className="w-9 h-9 flex items-center justify-center border border-ink bg-surface hover:bg-surface-dim focus-ring"
-              aria-label={t('Take the tour')}
-              title={t('Take the tour')}
-            >
-              <HelpCircle className="w-4 h-4 text-text-secondary" />
-            </button>
-          )}
-          <NotificationBell />
+          {/* Everything from here sits at the right-hand end of the bar. */}
+          <div className="ml-auto flex items-center gap-2">
+            {tourAllowed && (
+              <button
+                type="button"
+                onClick={startTour}
+                className="h-9 px-2.5 flex items-center gap-1.5 border border-ink bg-priority text-ink term-label hover:bg-priority-hover focus-ring"
+                aria-label={t('Website walkthrough')}
+                title={t('Website walkthrough')}
+              >
+                <Compass className="w-4 h-4" />
+                <span className="hidden md:inline">{t('Website walkthrough')}</span>
+              </button>
+            )}
+            <NotificationBell />
 
-          <div className="flex items-center border border-ink bg-surface">
-            <span className="w-8 h-8 flex items-center justify-center bg-accent text-white font-mono text-[10px] font-bold">
-              {user?.name
-                .split(' ')
-                .map((p) => p[0])
-                .join('')
-                .slice(0, 2)
-                .toUpperCase()}
-            </span>
-            <button
-              onClick={logout}
-              className="px-2 py-2 border-l border-ink term-label text-text-secondary hover:bg-surface-dim hover:text-ink flex items-center gap-1.5"
-              title={t('common.signOut')}
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t('common.signOut')}</span>
-            </button>
+            <div className="flex items-center border border-ink bg-surface">
+              <span className="w-8 h-8 flex items-center justify-center bg-accent text-white font-mono text-[10px] font-bold">
+                {user?.name
+                  .split(' ')
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </span>
+              <button
+                onClick={logout}
+                className="px-2 py-2 border-l border-ink term-label text-text-secondary hover:bg-surface-dim hover:text-ink flex items-center gap-1.5"
+                title={t('common.signOut')}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t('common.signOut')}</span>
+              </button>
+            </div>
           </div>
         </header>
 

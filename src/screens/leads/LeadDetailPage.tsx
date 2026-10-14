@@ -17,6 +17,7 @@ import { AddToCampaignModal } from '../../components/shared/AddToCampaignModal';
 import { RecoveryPanel } from '../../components/shared/RecoveryPanel';
 import { BookingPanel } from '../../components/shared/BookingPanel';
 import { FollowupPanel } from '../../components/shared/FollowupPanel';
+import { TransferSwitch } from '../../components/shared/TransferSwitch';
 import { LanguageSelect, SwitchingNote } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -562,6 +563,8 @@ export const LeadDetailPage: React.FC = () => {
           <p className="text-xs text-text-secondary">
             {t('The AI will introduce itself as an assistant for your company, disclose recording, and hand the prospect to your team if they\'re interested.')}
           </p>
+          {/* Whether a prospect who asks for a person is put through now or called back later. */}
+          <TransferSwitch />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDialOpen(false)}>
               {t('Cancel')}

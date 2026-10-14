@@ -51,7 +51,7 @@ export const TourWelcome: React.FC<{ onStart: () => void; onDecline: () => void 
           <p className="text-sm text-text-secondary leading-relaxed">
             {t('In four short steps we show you where to find buyers, how to check them, and how your AI agent talks to them. It takes about a minute.')}
           </p>
-          <p className="text-xs text-text-muted">{t('You can replay it any time from the ? button at the top.')}</p>
+          <p className="text-xs text-text-muted">{t('You can replay it any time from the Website walkthrough button at the top.')}</p>
         </div>
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-5 py-3 border-t-[1.5px] border-ink bg-surface-dim">
           <Button variant="ghost" onClick={onDecline}>

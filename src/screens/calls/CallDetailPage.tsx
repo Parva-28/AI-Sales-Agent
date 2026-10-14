@@ -11,6 +11,7 @@ import { BookingPanel } from '../../components/shared/BookingPanel';
 import { FollowupPanel, OUTCOME_LABEL } from '../../components/shared/FollowupPanel';
 import { Badge } from '../../components/ui/Badge';
 import { BlockedClaims } from '../../components/shared/BlockedClaims';
+import { TransferSwitch } from '../../components/shared/TransferSwitch';
 import { SwitchingNote, useLanguageName } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
 import type { Call, LanguageEvent, TranscriptLine } from '../../lib/types';
@@ -189,6 +190,7 @@ export const CallDetailPage: React.FC = () => {
             {t('Speaking')} <strong className="text-text-primary">{languageName(call.language)}</strong>
           </p>
           {call.channel === 'phone' && <SwitchingNote code={call.language} />}
+          {call.channel === 'phone' && !call.transferStatus && <TransferSwitch className="mt-3" />}
         </Card>
       )}
       {waiting && (
