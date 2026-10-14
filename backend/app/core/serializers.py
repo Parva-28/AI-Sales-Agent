@@ -35,6 +35,9 @@ def tenant_out(t: Tenant) -> dict[str, Any]:
         "telephonyMode": t.telephony_mode,
         "twilioFromNumber": t.twilio_from_number,
         "ownTelephonyConfigured": bool(t.twilio_account_sid_enc and t.twilio_auth_token_enc and t.twilio_from_number),
+        # For the "taking live transfers" switch in the app header.
+        "handoffConfigured": bool(t.handoff_number),
+        "handoffAvailable": bool(t.handoff_available),
         "createdAt": iso(t.created_at),
     }
 
@@ -332,6 +335,8 @@ def call_out(c: Call, lead: Optional[Lead] = None, include_transcript: bool = Tr
         "nextRetryAt": iso(c.next_retry_at),
         "retryCancelled": c.retry_cancelled,
         "voicemailLeft": c.voicemail_left,
+        "transferStatus": c.transfer_status,
+        "transferredAt": iso(c.transferred_at),
         "error": c.error,
         "createdAt": iso(c.created_at),
         "lead": {"id": lead.id, "prospectName": lead.prospect_name, "companyName": lead.company_name, "phone": lead.phone}

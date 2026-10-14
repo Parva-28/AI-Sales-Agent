@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { CheckCircle2, Copy, Sparkles, Trash2 } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { Input, Label } from '../components/ui/Field';
+import { Input, Label, Toggle } from '../components/ui/Field';
 import { ErrorBanner, FullPageSpinner, InfoBanner, PageHeader, Tabs } from '../components/ui/Common';
 import { ActiveSessions } from '../components/shared/ActiveSessions';
 import { CrmConnections } from '../components/shared/CrmConnections';
@@ -16,7 +16,7 @@ import { LanguageSelect } from '../components/shared/LanguageSelect';
 import { API_BASE_URL, api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePersona } from '../lib/persona';
-import type { BusinessProfile, IntegrationStatus, TelephonyStatus, Tenant, User } from '../lib/types';
+import type { BusinessProfile, HandoffHours, IntegrationStatus, TelephonyStatus, Tenant, User } from '../lib/types';
 import { fmtDate } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 
@@ -96,6 +96,8 @@ const BusinessTab: React.FC = () => {
   );
 };
 
+const DEFAULT_HANDOFF_HOURS: HandoffHours = { start: '09:00', end: '18:00', timezone: 'Asia/Kolkata', weekdaysOnly: false };
+
 const CallingTab: React.FC = () => {
   const { tenant, setTenant } = useAuth();
   const { t } = useI18n();
@@ -103,6 +105,10 @@ const CallingTab: React.FC = () => {
   const [mode, setMode] = useState<'platform' | 'own'>('platform');
   const [creds, setCreds] = useState({ accountSid: '', authToken: '', fromNumber: '' });
   const [handoffNumber, setHandoffNumber] = useState('');
+  const [handoffName, setHandoffName] = useState('');
+  const [handoffAvailable, setHandoffAvailable] = useState(true);
+  const [hoursOn, setHoursOn] = useState(false);
+  const [hours, setHours] = useState<HandoffHours>(DEFAULT_HANDOFF_HOURS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -110,6 +116,10 @@ const CallingTab: React.FC = () => {
     setStatus(s);
     setMode(s.mode);
     setHandoffNumber(s.handoffNumber || '');
+    setHandoffName(s.handoff?.name || '');
+    setHandoffAvailable(s.handoff?.available ?? true);
+    setHoursOn(!!s.handoff?.hours);
+    setHours(s.handoff?.hours || DEFAULT_HANDOFF_HOURS);
   });
   useEffect(() => {
     load().catch((e) => setError(errorText(e)));
@@ -118,7 +128,14 @@ const CallingTab: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.put<Tenant & { telephony: TelephonyStatus }>('/workspace/telephony', { mode, handoffNumber, ...(mode === 'own' ? creds : {}) });
+      const res = await api.put<Tenant & { telephony: TelephonyStatus }>('/workspace/telephony', {
+        mode,
+        handoffNumber,
+        handoffName,
+        handoffAvailable,
+        ...(hoursOn ? { handoffHours: hours } : { handoffAnyTime: true }),
+        ...(mode === 'own' ? creds : {})
+      });
       setTenant(res);
       await load();
       setSaved(true);
@@ -197,17 +214,72 @@ const CallingTab: React.FC = () => {
           )}
         </Card>
       )}
-      <Card className="space-y-3">
+      <Card className="space-y-4">
         <h3 className="text-sm font-semibold">{t('Transfer to a person')}</h3>
         <p className="text-xs text-text-secondary">
           {t(
             'When a prospect asks to speak to someone, the AI puts the call through to this number while they are still on the line. Leave it empty and the agent says a colleague will call them back instead — it only offers a transfer when there is somewhere to transfer to.'
           )}
         </p>
-        <div className="sm:w-64">
-          <Label htmlFor="handoff" hint={t('optional')}>{t('Handoff number')}</Label>
-          <Input id="handoff" value={handoffNumber} onChange={(e) => setHandoffNumber(e.target.value)} placeholder="+919876543210" />
+        <p className="text-xs text-text-secondary">
+          {t(
+            'Your phone rings first and you hear who is waiting and why. Press 1 to take the call and the AI steps out. If you do not press 1, the AI comes back on the line and arranges a call back, so the caller is never dropped.'
+          )}
+        </p>
+        {status.handoff?.number && (
+          <InfoBanner tone={status.handoff.availableNow ? 'success' : 'warning'}>
+            {status.handoff.availableNow
+              ? t('Live transfers are on. A caller who asks for a person is put through to you now.')
+              : status.handoff.reason === 'outside_hours'
+                ? t('Outside your transfer hours. Callers who ask for a person are promised a call back.')
+                : t('Live transfers are off. Callers who ask for a person are promised a call back.')}
+          </InfoBanner>
+        )}
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor="handoff" hint={t('optional')}>{t('Handoff number')}</Label>
+            <Input id="handoff" value={handoffNumber} onChange={(e) => setHandoffNumber(e.target.value)} placeholder="+919876543210" />
+          </div>
+          <div>
+            <Label htmlFor="handoff-name" hint={t('optional')}>{t('Who answers')}</Label>
+            <Input id="handoff-name" value={handoffName} maxLength={80} onChange={(e) => setHandoffName(e.target.value)}
+                   placeholder={t('e.g. Parva')} />
+          </div>
         </div>
+        <Toggle
+          checked={handoffAvailable}
+          onChange={setHandoffAvailable}
+          label={t('I am taking live transfers')}
+          description={t('Turn this off when you cannot pick up. You can also switch it from the top bar.')}
+        />
+        <Toggle
+          checked={hoursOn}
+          onChange={setHoursOn}
+          label={t('Only during set hours')}
+          description={t('Outside these hours the AI promises a call back instead of putting the caller through.')}
+        />
+        {hoursOn && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <Label htmlFor="handoff-start">{t('From')}</Label>
+              <Input id="handoff-start" type="time" value={hours.start} onChange={(e) => setHours({ ...hours, start: e.target.value })} />
+            </div>
+            <div>
+              <Label htmlFor="handoff-end">{t('Until')}</Label>
+              <Input id="handoff-end" type="time" value={hours.end} onChange={(e) => setHours({ ...hours, end: e.target.value })} />
+            </div>
+            <div className="col-span-2">
+              <Label htmlFor="handoff-tz">{t('Time zone')}</Label>
+              <Input id="handoff-tz" value={hours.timezone} onChange={(e) => setHours({ ...hours, timezone: e.target.value })}
+                     placeholder="Asia/Kolkata" />
+            </div>
+            <label className="col-span-2 sm:col-span-4 flex items-center gap-2 text-xs text-text-secondary">
+              <input type="checkbox" className="accent-accent" checked={hours.weekdaysOnly}
+                     onChange={(e) => setHours({ ...hours, weekdaysOnly: e.target.checked })} />
+              {t('Weekdays only')}
+            </label>
+          </div>
+        )}
       </Card>
       <div className="flex justify-end items-center gap-3">
         <Saved show={saved} />

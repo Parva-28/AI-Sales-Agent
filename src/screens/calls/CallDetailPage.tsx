@@ -13,7 +13,7 @@ import { Badge } from '../../components/ui/Badge';
 import { BlockedClaims } from '../../components/shared/BlockedClaims';
 import { SwitchingNote, useLanguageName } from '../../components/shared/LanguageSelect';
 import { api, errorText } from '../../lib/api';
-import type { Call, LanguageEvent } from '../../lib/types';
+import type { Call, LanguageEvent, TranscriptLine } from '../../lib/types';
 import { fmtDateTime, fmtDuration, titleCase } from '../../lib/format';
 import { useI18n } from '../../lib/i18n';
 
@@ -24,6 +24,20 @@ const BOOKING_EVENTS: Record<string, string> = {
   booking_consent: 'text-success',
   booking_declined: 'text-text-secondary',
   booking_unavailable: 'text-warning'
+};
+
+/** The steps of a live transfer to a person, also shown as dividers. */
+const TRANSFER_EVENTS: Record<string, string> = {
+  transfer: 'text-accent',
+  transfer_connected: 'text-success',
+  transfer_failed: 'text-warning'
+};
+
+const TRANSFER_REASON: Record<string, string> = {
+  declined: '1 was not pressed',
+  not_answered: 'no answer',
+  busy: 'line busy',
+  failed: 'number could not be reached'
 };
 
 export const CallDetailPage: React.FC = () => {
@@ -44,6 +58,19 @@ export const CallDetailPage: React.FC = () => {
 
   const live = !!call && LIVE.includes(call.status);
   const waiting = live || (!!call && call.status === 'completed' && !call.analyzed);
+
+  const transferText = (turn: TranscriptLine) => {
+    const who = turn.to || t('A person');
+    if (turn.kind === 'transfer') {
+      // Calls from before transfers were screened carry only "Transferred to <number>".
+      if (!turn.to) return `${t('Call transferred to a person')} · ${turn.text.replace(/^Transferred to /, '')}`;
+      const ended = !live && call?.transferStatus === 'ringing';
+      return `${t('Putting the call through to {who}…', { who })}${ended ? ` · ${t('the call ended during the transfer')}` : ''}`;
+    }
+    if (turn.kind === 'transfer_connected') return t('{who} took the call. The AI stepped out.', { who });
+    const reason = turn.reason && TRANSFER_REASON[turn.reason];
+    return `${t('{who} could not take the call. The AI came back on the line.', { who })}${reason ? ` (${t(reason)})` : ''}`;
+  };
   useEffect(() => {
     if (!waiting) return;
     // During a live call a new turn lands every few seconds and how fast it shows up is
@@ -260,11 +287,11 @@ export const CallDetailPage: React.FC = () => {
               <div className="space-y-3">
                 {call.transcript.map((turn, i) => (
                   <React.Fragment key={i}>
-                  {turn.kind === 'transfer' ? (
+                  {turn.speaker === 'system' && TRANSFER_EVENTS[turn.kind || ''] ? (
                   <div key={i} ref={i === turnCount - 1 ? lastTurn : undefined}
-                       className="flex items-center gap-3 text-xs font-semibold text-success">
+                       className={clsx('flex items-center gap-3 text-xs font-semibold text-center', TRANSFER_EVENTS[turn.kind || ''])}>
                     <span className="h-px flex-1 bg-border-soft" />
-                    {t('Call transferred to a person')} · {turn.text.replace(/^Transferred to /, '')}
+                    {transferText(turn)}
                     <span className="h-px flex-1 bg-border-soft" />
                   </div>
                 ) : turn.speaker === 'system' && BOOKING_EVENTS[turn.kind || ''] ? (

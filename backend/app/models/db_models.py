@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -77,6 +77,14 @@ class Tenant(Base):
     # Where a prospect who asks for a person is transferred to, live, mid-call.
     # Empty means the agent promises a follow-up instead of putting them through.
     handoff_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Who answers that number, as the agent says it ("putting you through to Parva").
+    handoff_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    # Whether that person is taking transfers right now. Off means the agent promises
+    # a call back instead, so nobody is put through to a phone nobody will answer.
+    handoff_available: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # When transfers are taken: {"start": "09:00", "end": "18:00", "timezone": "Asia/Kolkata",
+    # "weekdaysOnly": false}. NULL means at any hour while available is on.
+    handoff_hours: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     # Booking link texted to a prospect who asks for a person. NULL means the
     # platform default from settings, so changing the default moves everyone who
     # never set their own value.
@@ -464,6 +472,11 @@ class Call(Base):
     # Set on the follow-up call placed because a texted booking link was not used,
     # so the agent opens with that context rather than as a cold call.
     booking_invite_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    # A live transfer to a person (services/handoff.py). One attempt per call:
+    # ringing | connected | declined | not_answered | busy | failed. Still "ringing"
+    # on an ended call means the call ended during the transfer.
+    transfer_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    transferred_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     # Normalised outcome across providers, decided once the call ends. `status`
     # stays exactly as the provider reported it; this is what the product reasons
     # about. no_answer | busy | voicemail | immediate_disconnect | conversation

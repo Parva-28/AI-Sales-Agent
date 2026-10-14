@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import BusinessProfile, Call, Campaign, Lead, Tenant
-from app.services import claim_guard, language_switch
+from app.services import claim_guard, handoff, language_switch
 from app.services.gemini_service import gemini_service
 from app.services.languages import get_language, language_note
 from app.services.persona import default_objective, handoff_party, signoff
@@ -78,7 +78,9 @@ def call_is_recorded(call: Call) -> bool:
 # phone rings, when the opening is prepared) and reused for each of its turns. What
 # can change mid-call is worked out again every turn from the call itself: whether a
 # booking link may still be offered (not once it was offered, declined or sent),
-# whether the call is recorded, and the language, which the prospect can change.
+# whether the call is recorded, the language, which the prospect can change, and
+# whether a live transfer is possible (the person may have switched it off, their
+# hours may have ended, or a transfer was already tried).
 _CONTEXT_TTL_SECONDS = 1800
 _CONTEXT_MAX_ENTRIES = 200
 _contexts: dict[str, tuple[float, "AgentContext"]] = {}
@@ -93,8 +95,12 @@ async def call_context(db: AsyncSession, call: Call) -> AgentContext:
     if entry and entry[0] > now:
         ctx = entry[1]
         link_handled = any(t.get("kind") in booking.MARKERS for t in call.transcript or [])
+        # A phone webhook has already loaded the workspace with the call, so this is
+        # read from the session rather than the database. A browser call never transfers.
+        tenant = await db.get(Tenant, call.tenant_id) if call.channel == "phone" else None
         return replace(ctx, can_text_link=ctx.can_text_link and not link_handled,
-                       recorded=call_is_recorded(call), language=call.language or ctx.language)
+                       recorded=call_is_recorded(call), language=call.language or ctx.language,
+                       can_transfer=handoff.can_transfer(call, tenant))
     ctx = await build_context(db, call)
     for key in [k for k, (expires, _) in _contexts.items() if expires <= now]:
         _contexts.pop(key, None)
@@ -133,8 +139,8 @@ async def build_context(db: AsyncSession, call: Call) -> AgentContext:
         voicemail_message=(campaign.voicemail_message if campaign else "") or "",
         prior_context=await _recovery_context(db, call) or await booking.followup_context(db, call),
         recorded=call_is_recorded(call),
-        handoff_party=handoff_party(account_type, company),
-        can_transfer=bool(call.channel == "phone" and tenant and tenant.handoff_number),
+        handoff_party=handoff_party(account_type, company, tenant.handoff_name if tenant else None),
+        can_transfer=handoff.can_transfer(call, tenant),
         can_text_link=booking.may_offer(call, tenant, lead),
         signoff=signoff(account_type, company),
     )
@@ -219,6 +225,12 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
                          "and close the call politely. Never say the meeting is already booked."),
         # The question itself arrives as extra_instruction; the platform decided it.
         "language_question": "Keep \"intent\": \"continue\".",
+        # The live transfer was not taken and the prospect is back with the agent.
+        "transfer_failed": ("You tried to put the prospect through to {handoff_party}, but they could not take "
+                            "the call just now, and the prospect is back on the line with you. Apologise "
+                            "briefly, say {handoff_party} will call them back, and ask what time suits them. "
+                            "If they name a time, confirm it back and set \"intent\": \"callback\" with "
+                            "\"callback_at_local\". Do not offer to put them through again."),
     }
     disclosure = "mention the call may be recorded for quality, " if ctx.recorded else ""
     instructions["opening"] = instructions["opening"].format(recording_disclosure=disclosure)
@@ -227,6 +239,7 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
               else f"say {ctx.handoff_party} will contact them shortly")
     for key in ("booking_declined", "booking_unavailable"):
         instructions[key] = instructions[key].format(handoff=person)
+    instructions["transfer_failed"] = instructions["transfer_failed"].format(handoff_party=ctx.handoff_party)
     handoff_instruction = person
     if ctx.can_text_link:
         # The platform replaces this reply with the exact offer question; asking it is

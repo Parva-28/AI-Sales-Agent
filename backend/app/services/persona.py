@@ -114,9 +114,12 @@ def approach_context(account_type: Optional[str]) -> str:
 
 # ── Voice agent ──
 
-def handoff_party(account_type: Optional[str], seller_name: str) -> str:
-    """Who follows up once the AI hands a prospect over."""
-    return seller_name if is_individual(account_type) else f"a team member from {seller_name}"
+def handoff_party(account_type: Optional[str], seller_name: str, person: Optional[str] = None) -> str:
+    """Who follows up once the AI hands a prospect over: the named person when the
+    workspace gave one ("Parva from Futurrizon"), otherwise the team."""
+    if is_individual(account_type):
+        return person or seller_name
+    return f"{person} from {seller_name}" if person else f"a team member from {seller_name}"
 
 
 def signoff(account_type: Optional[str], seller_name: str) -> str:

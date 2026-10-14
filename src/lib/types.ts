@@ -19,8 +19,32 @@ export interface Tenant {
   telephonyMode: 'platform' | 'own';
   twilioFromNumber: string | null;
   ownTelephonyConfigured: boolean;
+  /** A number to put callers through to is set (Settings → Calling). */
+  handoffConfigured?: boolean;
+  /** The person is taking live transfers. */
+  handoffAvailable?: boolean;
   createdAt: string;
 }
+
+export interface HandoffHours {
+  start: string;
+  end: string;
+  timezone: string;
+  weekdaysOnly: boolean;
+}
+
+export interface HandoffSettings {
+  number: string | null;
+  name: string | null;
+  available: boolean;
+  hours: HandoffHours | null;
+  /** Whether a caller asking for a person would be put through right now. */
+  availableNow: boolean;
+  reason: 'no_number' | 'switched_off' | 'outside_hours' | null;
+}
+
+/** ringing | connected | declined | not_answered | busy | failed. Still ringing on an ended call: it ended during the transfer. */
+export type TransferStatus = 'ringing' | 'connected' | 'declined' | 'not_answered' | 'busy' | 'failed';
 
 export interface User {
   id: string;
@@ -390,6 +414,7 @@ export interface TelephonyStatus {
   platformAvailable?: boolean;
   fromNumber?: string | null;
   handoffNumber?: string | null;
+  handoff?: HandoffSettings;
   inboundWebhook?: string;
   statusWebhook?: string;
 }
@@ -412,6 +437,10 @@ export interface TranscriptLine {
   lang?: string;
   /** Sentences the claim guard dropped from this agent line before it was spoken. */
   blocked?: string[];
+  /** Live transfer lines (kind transfer | transfer_connected | transfer_failed): who it went to. */
+  to?: string;
+  /** transfer_failed: why nobody took it. */
+  reason?: Exclude<TransferStatus, 'ringing' | 'connected'>;
 }
 
 /** The prospect changed the call's language; `turn` is the transcript index of what they said. */
@@ -465,6 +494,8 @@ export interface Call {
   nextRetryAt: string | null;
   retryCancelled: boolean;
   voicemailLeft: boolean;
+  transferStatus?: TransferStatus | null;
+  transferredAt?: string | null;
   error: string | null;
   createdAt: string;
   lead: { id: string; prospectName: string | null; companyName: string | null; phone: string | null } | null;

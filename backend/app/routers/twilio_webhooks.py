@@ -17,12 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from twilio.twiml.voice_response import Gather, VoiceResponse
 
 from app.config import settings
-from app.core.activity import audit
+from app.core.activity import audit, notify
 from app.core.locks import claim_call_turn
 from app.core.security import decrypt_secret
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache, booking, call_opening, followup, jobs, language_switch, sms_outbox
+from app.services import audio_cache, booking, call_opening, followup, handoff, jobs, language_switch, sms_outbox
 from app.services.call_analysis import apply_agent_intent, prospect_spoke
 from app.services.campaign_engine import handle_status
 from app.services.languages import get_language
@@ -93,9 +93,13 @@ async def _verified_form(request: Request, tenant: Optional[Tenant], call: Optio
     # only to Twilio and us) and our account SID, and — when it is unsigned — only while
     # the call is live, so nothing can be replayed against a finished call.
     account_sid = _expected_account_sid(tenant)
+    # A live transfer's requests come from the leg ringing the person, whose own
+    # CallSid is new; that leg names this call as its parent.
     call_sid = str(form.get("CallSid") or "")
+    parent_sid = str(form.get("ParentCallSid") or "")
     proves_call = bool(call is not None and call.provider_call_sid and account_sid
-                       and hmac.compare_digest(call_sid, call.provider_call_sid)
+                       and (hmac.compare_digest(call_sid, call.provider_call_sid)
+                            or hmac.compare_digest(parent_sid, call.provider_call_sid))
                        and hmac.compare_digest(str(form.get("AccountSid") or ""), account_sid))
     if proves_call and (signature or call.status in ("queued", "ringing", "in_progress")):
         logger.warning("Twilio request to %s %s; accepted on this call's CallSid. Signed URL tried: %s; "
@@ -170,15 +174,22 @@ def _append(call: Call, speaker: str, text: str, **extra) -> None:
     call.turn_count = len(call.transcript)
 
 
-async def _handoff_number(db: AsyncSession, call: Call) -> Optional[str]:
-    """The number a prospect asking for a person is put through to, if there is one.
+def _dial_person(vr: VoiceResponse, call: Call, number: str) -> None:
+    """Ring the person; they hear who is waiting and press 1 to take the call.
 
-    Only on a real phone call: a browser test call has nowhere to transfer to.
+    The `action` is what keeps the prospect safe: whatever happens on the person's
+    side, Twilio comes back to /voice/transfer/result rather than ending the call.
     """
-    if call.channel != "phone":
-        return None
-    tenant = await db.get(Tenant, call.tenant_id)
-    return (tenant.handoff_number or None) if tenant else None
+    dial = vr.dial(caller_id=call.from_number or None, timeout=handoff.RING_SECONDS,
+                   action=webhook_url("/voice/transfer/result", call_id=call.id), method="POST")
+    dial.number(number, url=webhook_url("/voice/transfer/whisper", call_id=call.id), method="POST")
+
+
+def _start_transfer(vr: VoiceResponse, call: Call, tenant: Tenant) -> None:
+    call.transfer_status, call.transferred_at = handoff.RINGING, utcnow()
+    who = handoff.person(tenant)
+    _append(call, "system", f"Putting the call through to {who}", kind="transfer", to=who)
+    _dial_person(vr, call, tenant.handoff_number or "")
 
 
 async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
@@ -200,15 +211,16 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     if ends:
         await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
         await _speak(vr, turn["reply"], spoken, audio_id, started, synthesize)
+        # Already in the session with the call, so this costs no round trip.
+        tenant = await db.get(Tenant, call.tenant_id)
         # Someone who has just agreed to a booking text is not also put through.
-        transfer_to = (await _handoff_number(db, call)
-                       if turn["intent"] == "handoff" and not turn.get("booking_sent") else None)
-        if transfer_to:
-            # Someone asked for a person and the workspace gave a number to reach one on,
-            # so put them through rather than promising a call back.
-            _append(call, "system", f"Transferred to {transfer_to}", kind="transfer")
-            vr.dial(transfer_to, caller_id=call.from_number or None, timeout=25)
-        vr.hangup()
+        if turn["intent"] == "handoff" and not turn.get("booking_sent") and handoff.can_transfer(call, tenant):
+            # They asked for a person, and that person is taking transfers right now.
+            # The same check decided what the agent just said, so it never promises a
+            # transfer that does not happen.
+            _start_transfer(vr, call, tenant)
+        else:
+            vr.hangup()
     else:
         gather = _gather(call)
         await _speak(gather, turn["reply"], spoken, audio_id, started, synthesize)
@@ -268,11 +280,12 @@ async def _repeat(db: AsyncSession, call: Call, index: int, started: float) -> R
     if entry.get("end") or entry.get("kind") == "voicemail":
         await _speak(vr, entry.get("text") or "", spoken, started=started)
         after = call.transcript[index + 1:index + 2]
-        if after and after[0].get("kind") == "transfer":
-            transfer_to = await _handoff_number(db, call)
-            if transfer_to:
-                vr.dial(transfer_to, caller_id=call.from_number or None, timeout=25)
-        vr.hangup()
+        tenant = await db.get(Tenant, call.tenant_id)
+        if after and after[0].get("kind") == "transfer" and tenant and tenant.handoff_number:
+            # The first answer to this request started a transfer that never reached Twilio.
+            _dial_person(vr, call, tenant.handoff_number)
+        else:
+            vr.hangup()
     else:
         gather = _gather(call)
         await _speak(gather, entry.get("text") or "", spoken, started=started)
@@ -455,6 +468,107 @@ async def recording(request: Request, call_id: str, db: AsyncSession = Depends(g
         call.recording_url = form["RecordingUrl"]
         await db.commit()
     return Response(status_code=204)
+
+
+# ───────────────────────────── Live transfer to a person ─────────────────────────────
+
+
+def _briefing_voice() -> dict:
+    # The person taking transfers works for the workspace; they hear an Indian English voice.
+    return get_language("en-IN")
+
+
+@router.post("/voice/transfer/whisper")
+async def transfer_whisper(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
+    """Played to the person being transferred to, before the prospect is connected.
+
+    They hear who is waiting and why, and only pressing 1 puts the prospect through.
+    A voicemail box presses nothing, so it can never take the prospect.
+    """
+    call, tenant = await _load_call(db, call_id)
+    await _verified_form(request, tenant, call)
+    lead = await db.get(Lead, call.lead_id) if call.lead_id else None
+    voice = _briefing_voice()
+    vr = VoiceResponse()
+    gather = Gather(input="dtmf", num_digits=1, timeout=handoff.ACCEPT_SECONDS,
+                    action=webhook_url("/voice/transfer/accept", call_id=call.id), method="POST")
+    gather.say(handoff.briefing(lead), voice=voice["say_voice"], language=voice["bcp47"])
+    vr.append(gather)
+    vr.say("No key was pressed, so your AI agent will keep the caller. Goodbye.",
+           voice=voice["say_voice"], language=voice["bcp47"])
+    vr.hangup()
+    return twiml(vr)
+
+
+@router.post("/voice/transfer/accept")
+async def transfer_accept(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
+    """The person's answer to the briefing. 1 connects them; anything else hands the prospect back."""
+    call, tenant = await _load_call(db, call_id)
+    form = await _verified_form(request, tenant, call)
+    vr = VoiceResponse()
+    if str(form.get("Digits") or "").strip() == "1":
+        voice = _briefing_voice()
+        # An empty finish to this document is what tells Twilio to connect the two.
+        vr.say("Connecting you now.", voice=voice["say_voice"], language=voice["bcp47"])
+    else:
+        vr.hangup()
+    return twiml(vr)
+
+
+@router.post("/voice/transfer/result")
+async def transfer_result(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
+    """Where Twilio returns once the transfer is over, taken or not.
+
+    Connected: the person and the prospect have finished talking, so the call ends.
+    Not connected: the agent comes back on the line and arranges a call back. The
+    prospect is never hung up on because nobody picked up.
+    """
+    started = time.monotonic()
+    call, tenant = await _load_call(db, call_id)
+    form = await _verified_form(request, tenant, call)
+    request_id = (request.headers.get(IDEMPOTENCY_HEADER) or "")[:120]
+    answered = _answered(call, request_id)
+    if answered is not None:
+        return await _repeat(db, call, answered, started)
+
+    outcome = handoff.result_status(str(form.get("DialCallStatus") or ""), form.get("DialBridged"))
+    who = handoff.person(tenant)
+    vr = VoiceResponse()
+    if call.transfer_status == handoff.CONNECTED or (
+            call.transfer_status in handoff.NOT_CONNECTED and outcome != handoff.CONNECTED):
+        # A repeat of a result already recorded: change nothing, keep listening.
+        if call.transfer_status == handoff.CONNECTED or call.ended_at:
+            vr.hangup()
+            return twiml(vr)
+        return _listen_again(call)
+
+    if not await claim_call_turn(db, call):
+        await db.rollback()
+        await db.refresh(call)
+        answered = _answered(call, request_id)
+        return await _repeat(db, call, answered, started) if answered is not None else _listen_again(call)
+
+    if outcome == handoff.CONNECTED:
+        call.transfer_status = outcome
+        _append(call, "system", f"{who} took the call. The AI left the conversation.", kind="transfer_connected",
+                to=who)
+        await db.commit()
+        vr.hangup()
+        return twiml(vr)
+
+    call.transfer_status = outcome
+    _append(call, "system", f"{who} could not take the call ({handoff.REASONS.get(outcome, outcome)}). "
+                            "The AI is back on the line.", kind="transfer_failed", to=who, reason=outcome)
+    lead = await db.get(Lead, call.lead_id) if call.lead_id else None
+    caller = (lead.prospect_name or lead.company_name) if lead else None
+    notify(db, call.tenant_id, "call.transfer_missed", f"Missed live transfer from {caller or 'a prospect'}",
+           "They asked to speak to you. Your AI agent is arranging a call back.", f"/calls/{call.id}")
+    if call.ended_at or call.status != "in_progress":
+        # The prospect is no longer there to come back to.
+        await db.commit()
+        vr.hangup()
+        return twiml(vr)
+    return await _respond_with_turn(db, call, "transfer_failed", started, request_id=request_id)
 
 
 @router.post("/voice/inbound")
