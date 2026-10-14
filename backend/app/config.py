@@ -13,6 +13,11 @@ DEFAULT_JWT_SECRET = "dev-only-insecure-secret-change-before-deploying"
 NATIVE_APP_ORIGINS = ("https://localhost", "capacitor://localhost")
 
 
+def split_keys(*values: str) -> List[str]:
+    """Every key in comma-separated settings, in order, each once."""
+    return list(dict.fromkeys(k.strip() for v in values for k in (v or "").split(",") if k.strip()))
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or .env file."""
 
@@ -53,11 +58,26 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     groq_api_key: str = ""
     openai_api_key: str = ""
+    # Key chaining: several keys per provider, comma-separated, used in turn; a key that is
+    # rate-limited or rejected rests while the next answers (services/key_pool.py). Any key
+    # in the single-key variable above is used too.
+    gemini_api_keys: str = ""
+    openrouter_api_keys: str = ""
+    groq_api_keys: str = ""
+    openai_api_keys: str = ""
     ai_provider: str = "auto"  # auto | gemini | openrouter | groq | openai
     ai_model: str = ""
+    # Providers to try in turn, best first, e.g. "groq,openrouter,gemini". Empty keeps the
+    # built-in order. The fast order is for work a person is waiting on as it happens (the
+    # agent's reply on a live call, Ask KHOJ); it falls back to the first order when empty.
+    ai_provider_order: str = ""
+    ai_fast_provider_order: str = ""
+    # OpenRouter models to try in turn, comma-separated (default openai/gpt-4o-mini).
+    openrouter_models: str = ""
 
     # ── Sarvam AI (Voice: STT + TTS) ──
     sarvam_api_key: str = ""
+    sarvam_api_keys: str = ""  # several, comma-separated, used in turn like the AI keys
     sarvam_stt_model: str = "saaras:v3"
     sarvam_tts_model: str = "bulbul:v3"
     sarvam_tts_speaker: str = "priya"
@@ -310,6 +330,10 @@ class Settings(BaseSettings):
     @property
     def calendly_configured(self) -> bool:
         return bool(self.calendly_token)
+
+    @property
+    def sarvam_keys(self) -> List[str]:
+        return split_keys(self.sarvam_api_keys, self.sarvam_api_key)
 
     class Config:
         env_file = ".env"

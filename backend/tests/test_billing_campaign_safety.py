@@ -34,7 +34,18 @@ os.environ.update(DATABASE_URL=f"sqlite+aiosqlite:///{Path(_scratch.name).as_pos
                   SMSGATE_ENABLED="false", CALENDLY_TOKEN="", BOOKING_FOLLOWUP_ENABLED="false",
                   SMSGATE_WEBHOOK_SIGNING_KEY="",
                   # Production ships with automatic calls paused; the tests exercise the diallers.
-                  AUTOMATIC_CALLS_PAUSED="false")
+                  AUTOMATIC_CALLS_PAUSED="false",
+                  # Migrations run against DIRECT_DATABASE_URL when it is set, whatever
+                  # DATABASE_URL says, so a .env carrying the production one must not reach here.
+                  DIRECT_DATABASE_URL="",
+                  # No test may reach a real AI, voice, email, calling or search service with a
+                  # developer's own keys: each test that needs one replaces it.
+                  **{f"{name}_API_{suffix}": "" for name in ("GEMINI", "GROQ", "OPENROUTER", "OPENAI", "SARVAM")
+                     for suffix in ("KEY", "KEYS")},
+                  AI_PROVIDER="auto", AI_MODEL="", AI_PROVIDER_ORDER="", AI_FAST_PROVIDER_ORDER="",
+                  OPENROUTER_MODELS="", RESEND_API_KEY="", TWILIO_ACCOUNT_SID="", TWILIO_PHONE_NUMBER="",
+                  PLATFORM_CALL_ALLOWLIST="", TAVILY_API_KEY="", HUNTER_API_KEY="", X_BEARER_TOKEN="",
+                  SAM_GOV_API_KEY="", REDDIT_CLIENT_ID="", REDDIT_CLIENT_SECRET="")
 
 import httpx
 from sqlalchemy import select

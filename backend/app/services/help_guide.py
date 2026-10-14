@@ -204,6 +204,25 @@ def match_topic(question: str, topics: list[Topic]) -> Optional[Topic]:
     return best
 
 
+# Unicode blocks of the languages written in their own script.
+SCRIPTS = {"hi": (0x0900, 0x097F), "mr": (0x0900, 0x097F), "gu": (0x0A80, 0x0AFF), "bn": (0x0980, 0x09FF),
+           "pa": (0x0A00, 0x0A7F), "ta": (0x0B80, 0x0BFF), "te": (0x0C00, 0x0C7F), "kn": (0x0C80, 0x0CFF),
+           "ml": (0x0D00, 0x0D7F)}
+
+
+def in_language(text: str, language: str) -> bool:
+    """Whether `text` is written in the script of `language`, where that can be told by script.
+
+    Menu and button names stay in English, so most of the letters, not all, must be in the script.
+    """
+    block = SCRIPTS.get(language.split("-")[0])
+    if not block:
+        return True
+    letters = [ch for ch in text if ch.isalpha()]
+    native = sum(1 for ch in letters if block[0] <= ord(ch) <= block[1])
+    return bool(letters) and native / len(letters) >= 0.4
+
+
 def _language_name(code: str) -> str:
     return (LANGUAGES.get(code) or {}).get("name") or {"gu": "Gujarati", "es": "Spanish"}.get(code, "English")
 
@@ -236,15 +255,22 @@ async def answer(question: str, language: str, account_type: Optional[str], bloc
             language=_language_name(language),
             question=question[:500],
         )
-        try:
-            raw = await gemini_service.generate_object(prompt)
+        # Asked first of the quickest model; asked again of the strongest when the answer
+        # came back in the wrong language (a fast model sometimes copies the English guide).
+        for fast in (True, False):
+            try:
+                raw = await gemini_service.generate_object(prompt, fast=fast)
+            except Exception:
+                logger.exception("Ask KHOJ: AI answer failed; matching the question by its words instead")
+                break
             topic_id = str(raw.get("topic_id") or "none").strip()
             text = str(raw.get("answer") or "").strip()[:MAX_ANSWER]
+            # The AI only chooses the topic; anything it names that is not in the guide points nowhere.
             topic = next((t for t in topics if t.id == topic_id), None)
-            if text:
-                # The AI only chooses the topic; anything it names that is not in the guide points nowhere.
+            if text and in_language(text, language):
                 return _out(topic, text, "ai")
-        except Exception:
-            logger.exception("Ask KHOJ: AI answer failed; matching the question by its words instead")
+            if text and not fast and topic:
+                # Still not in their language: the written answer, honestly labelled as the English guide.
+                return _out(topic, topic.answer, "guide")
     topic = match_topic(question, topics)
     return _out(topic, topic.answer if topic else None, "guide")

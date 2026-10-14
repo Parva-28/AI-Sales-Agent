@@ -55,6 +55,25 @@ class AskKhojTests(unittest.IsolatedAsyncioTestCase):
         usage = (await self.db.execute(select(UsageRecord).where(UsageRecord.kind == "ai_request"))).scalars().all()
         self.assertEqual(len(usage), 1, "an AI answer is counted as AI usage")
 
+    async def test_an_answer_in_the_wrong_language_is_asked_again_of_the_stronger_model(self):
+        english = {"topic_id": "import_leads", "answer": "Press Import leads on your Overview."}
+        gujarati = {"topic_id": "import_leads", "answer": "તમારા Overview પર Import leads દબાવો અને ફાઇલ અપલોડ કરો."}
+        reply = AsyncMock(side_effect=[english, gujarati])
+        with patch.object(gemini_service, "is_configured", return_value=True), \
+                patch.object(gemini_service, "generate_object", new=reply):
+            body = (await self.client.post("/help/ask", json={"question": "યાદી કેવી રીતે ઉમેરું?", "language": "gu"})).json()
+        self.assertEqual(body["answer"], gujarati["answer"])
+        self.assertEqual([c.kwargs["fast"] for c in reply.call_args_list], [True, False],
+                         "the quickest model first, then the strongest")
+
+    async def test_when_no_model_answers_in_their_language_the_guide_is_shown_as_the_guide(self):
+        english = {"topic_id": "import_leads", "answer": "Press Import leads on your Overview."}
+        with patch.object(gemini_service, "is_configured", return_value=True), \
+                patch.object(gemini_service, "generate_object", new=AsyncMock(return_value=english)):
+            body = (await self.client.post("/help/ask", json={"question": "યાદી કેવી રીતે ઉમેરું?", "language": "gu"})).json()
+        self.assertEqual(body["source"], "guide", "the app then says it is the English help guide")
+        self.assertIn("5,000 rows", body["answer"])
+
     async def test_a_topic_the_ai_invents_points_nowhere(self):
         body = (await self.ask("Delete all my data", ai={"topic_id": "delete_everything", "answer": "Sure."})).json()
         self.assertIsNone(body["target"])

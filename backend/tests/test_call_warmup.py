@@ -242,7 +242,7 @@ class AnswerWebhookTests(CallFixture):
         """A rate-limited provider retries with growing waits. The call cannot wait with it."""
         call = await self.a_call(language="en")
 
-        async def never_answers(_prompt):
+        async def never_answers(_prompt, fast=False):
             await asyncio.sleep(30)
 
         with patch.object(settings, "voice_reply_budget_seconds", 1.5), \

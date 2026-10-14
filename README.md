@@ -369,10 +369,26 @@ All variables are read by `backend/app/config.py` and listed in `backend/.env.ex
 | `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | empty | At least one is required |
 | `AI_PROVIDER` | `auto` | `auto`, `openrouter`, `groq`, `gemini` or `openai` |
 | `AI_MODEL` | provider default | Model override, e.g. `openai/gpt-4o-mini` |
+| `OPENROUTER_API_KEYS` / `GROQ_API_KEYS` / `GEMINI_API_KEYS` / `OPENAI_API_KEYS` | empty | Key chaining: several keys per provider, comma-separated (see below) |
+| `AI_PROVIDER_ORDER` | built-in order | Providers to try in turn for work where quality matters, e.g. `groq,openrouter,gemini` |
+| `AI_FAST_PROVIDER_ORDER` | `AI_PROVIDER_ORDER` | The same for work someone is waiting on as it happens: the agent's reply on a live call, Ask KHOJ |
+| `OPENROUTER_MODELS` | `openai/gpt-4o-mini` | OpenRouter models to try in turn |
 | `SARVAM_API_KEY` | empty | Natural Indian-language TTS and speech recognition |
+| `SARVAM_API_KEYS` | empty | Several Sarvam keys, used in turn like the AI keys |
 | `SARVAM_STT_MODEL` / `SARVAM_TTS_MODEL` / `SARVAM_TTS_SPEAKER` | `saaras:v3` / `bulbul:v3` / `priya` | Sarvam model and voice |
 | `MULTILINGUAL_STT` | `true` | Speech recognition that can hear a prospect change language mid-call. `false` keeps it to the call's current language |
 | `MULTILINGUAL_SPEECH_TIMEOUT_SECONDS` | `1` | Pause that ends an utterance when the multilingual recognizer is used |
+
+**Key chaining.** Free tiers limit each key — and each model on a key — separately. Give a
+provider several keys (`GROQ_API_KEYS=k1,k2,k3`) and requests take turns across them. A key
+that is rate-limited rests for about a minute and one that is refused (revoked, out of credit)
+for half an hour, while the next key answers. A model the provider reports as busy for everyone
+("high demand", 503) or retired (404) is skipped on every key. When all of a provider's keys are
+out, the next provider in the order answers. Work someone is waiting on as it happens is marked
+`fast` in code and goes to `AI_FAST_PROVIDER_ORDER` with each provider's quickest models first;
+everything else goes to `AI_PROVIDER_ORDER` with the strongest models first
+(`services/key_pool.py`, `services/gemini_service.py`). Gemini is called with each request's
+own key over REST, so several Gemini keys work at once.
 
 **Telephony, discovery, billing, engine**
 

@@ -308,7 +308,7 @@ class LiveSwitchingTests(unittest.IsolatedAsyncioTestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    async def model(self, prompt: str):
+    async def model(self, prompt: str, fast: bool = False):
         self.prompts.append(prompt)
         if self.model_fails:
             raise RuntimeError("provider down")
@@ -764,7 +764,7 @@ class BrowserTestCallTests(unittest.IsolatedAsyncioTestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    async def model(self, prompt: str):
+    async def model(self, prompt: str, fast: bool = False):
         if self.slow_hindi and "has just asked to continue in Hindi" in prompt:
             await asyncio.sleep(0.4)
         return {"reply": f"({LANGUAGE_LINE.search(prompt).group(1)}) Tell me more.", "intent": "continue"}

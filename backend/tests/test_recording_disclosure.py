@@ -46,7 +46,7 @@ class RecordingDisclosureTests(unittest.IsolatedAsyncioTestCase):
         """The prompt the model receives for the first line of a call."""
         captured = {}
 
-        async def fake_generate(prompt):
+        async def fake_generate(prompt, fast=False):
             captured["prompt"] = prompt
             return {"reply": "Hello.", "intent": "continue", "is_objection": False, "callback_at_local": None}
 

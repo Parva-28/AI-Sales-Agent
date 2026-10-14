@@ -274,7 +274,8 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         transcript=_transcript_text(transcript, ctx),
         turn_instruction=extra_instruction + instructions.get(mode, instructions["reply"]),
     )
-    generate = gemini_service.generate_object(prompt)
+    # A live caller is waiting: the quickest providers and models answer first.
+    generate = gemini_service.generate_object(prompt, fast=True)
     try:
         raw = await (asyncio.wait_for(generate, deadline) if deadline else generate)
     except (TimeoutError, asyncio.TimeoutError):
@@ -468,7 +469,7 @@ Rules:
 - Output the message text only: no quotes, no labels, no translation, no explanation."""
 
     try:
-        message = (await gemini_service.generate_text(prompt)).strip().strip('"')
+        message = (await gemini_service.generate_text(prompt, fast=True)).strip().strip('"')
     except Exception:
         logger.exception("Voicemail composition failed; using the fallback message")
         return voicemail_text(ctx, retry_at)
