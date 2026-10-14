@@ -241,7 +241,7 @@ class GroqRotationTests(unittest.IsolatedAsyncioTestCase):
         from app.services.gemini_service import GROQ_MODELS, TransientAIError, gemini_service
         tried = []
 
-        async def fake_call(api_url, api_key, model, prompt, extra_headers=None, extra_payload=None):
+        async def fake_call(api_url, api_key, model, prompt, extra_headers=None, extra_payload=None, timeout=None):
             tried.append(model)
             if len(tried) < 3:
                 raise TransientAIError("429 rate limit")
