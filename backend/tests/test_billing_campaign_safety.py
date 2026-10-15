@@ -58,6 +58,11 @@ from app.models.db_models import AuditLog, BusinessProfile, Call, Campaign, Camp
 from app.services import campaign_engine as ce
 from app.services.timezones import next_monthly_run
 
+# A developer's .env may run work in-process (IN_PROCESS_WORK=true on a local server).
+# Tests start that work themselves where they mean to; anywhere else it races them for
+# the SQLite file ("database is locked"). Follow RUN_SCHEDULER, as an unset server does.
+settings.in_process_work = None
+
 UTC = timezone.utc
 
 
