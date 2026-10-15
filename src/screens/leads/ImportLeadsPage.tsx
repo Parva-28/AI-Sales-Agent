@@ -113,19 +113,22 @@ export const ImportLeadsPage: React.FC = () => {
     : [];
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    // Full width like the other pages: the title on the left, its buttons at the right edge,
+    // and the drop zone across the page with its prompt in the middle.
+    <div className="space-y-6">
       <PageHeader
         title={t('Import your leads')}
         subtitle={t('Upload a CSV or Excel file from your CRM or spreadsheet. Map the columns, and we\'ll deduplicate and validate phone numbers.')}
         actions={
-          <>
+          // One row beside the title; on a phone, under it and free to wrap.
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
             <Link to="/settings?tab=integrations">
               <Button variant="outline">{t('Import from HubSpot')}</Button>
             </Link>
             <Button variant="outline" onClick={downloadTemplate} leftIcon={<FileSpreadsheet className="w-4 h-4" />}>
               {t('Download template')}
             </Button>
-          </>
+          </div>
         }
       />
       <ErrorBanner message={error} />
@@ -134,11 +137,11 @@ export const ImportLeadsPage: React.FC = () => {
         <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && choose(e.target.files[0])} />
         <button
           onClick={() => fileRef.current?.click()}
-          className="w-full flex flex-col items-center gap-2 p-8 border-2 border-dashed border-border-hairline rounded-2xl hover:bg-canvas"
+          className="w-full flex flex-col items-center justify-center text-center gap-2 px-6 py-10 sm:py-14 border-2 border-dashed border-border-hairline rounded-2xl hover:bg-canvas"
         >
-          <Upload className="w-6 h-6 text-accent" />
-          <span className="text-sm font-semibold">{file ? file.name : t('Choose a .csv or .xlsx file')}</span>
-          <span className="text-xs text-text-muted">{t('Up to 5,000 rows. Phone or email is required per row.')}</span>
+          <Upload className="w-8 h-8 text-accent" />
+          <span className="text-base font-semibold break-words">{file ? file.name : t('Choose a .csv or .xlsx file')}</span>
+          <span className="text-sm text-text-muted">{t('Up to 5,000 rows. Phone or email is required per row.')}</span>
         </button>
       </Card>
 
