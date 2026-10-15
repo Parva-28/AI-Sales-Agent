@@ -3,6 +3,7 @@ Resolve a lead's IANA time zone so campaigns call inside the prospect's local
 business hours.
 """
 
+import re
 from calendar import monthrange
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
@@ -36,6 +37,125 @@ DIAL_CODE_TZ = {
 }
 
 
+# Countries that span several zones: the state, province or city decides, and the
+# country's own entry above is only the fallback. Each state's zone is where most
+# of its people live (Florida's panhandle is Central, the rest Eastern).
+_EAST, _CENTRAL, _MOUNTAIN, _PACIFIC = "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"
+US_STATES = {
+    "al": ("alabama", _CENTRAL), "ak": ("alaska", "America/Anchorage"), "az": ("arizona", "America/Phoenix"),
+    "ar": ("arkansas", _CENTRAL), "ca": ("california", _PACIFIC), "co": ("colorado", _MOUNTAIN),
+    "ct": ("connecticut", _EAST), "de": ("delaware", _EAST), "dc": ("district of columbia", _EAST),
+    "fl": ("florida", _EAST), "ga": ("georgia", _EAST), "hi": ("hawaii", "Pacific/Honolulu"),
+    "id": ("idaho", "America/Boise"), "il": ("illinois", _CENTRAL), "in": ("indiana", "America/Indiana/Indianapolis"),
+    "ia": ("iowa", _CENTRAL), "ks": ("kansas", _CENTRAL), "ky": ("kentucky", _EAST), "la": ("louisiana", _CENTRAL),
+    "me": ("maine", _EAST), "md": ("maryland", _EAST), "ma": ("massachusetts", _EAST), "mi": ("michigan", "America/Detroit"),
+    "mn": ("minnesota", _CENTRAL), "ms": ("mississippi", _CENTRAL), "mo": ("missouri", _CENTRAL),
+    "mt": ("montana", _MOUNTAIN), "ne": ("nebraska", _CENTRAL), "nv": ("nevada", _PACIFIC),
+    "nh": ("new hampshire", _EAST), "nj": ("new jersey", _EAST), "nm": ("new mexico", _MOUNTAIN),
+    "ny": ("new york", _EAST), "nc": ("north carolina", _EAST), "nd": ("north dakota", _CENTRAL),
+    "oh": ("ohio", _EAST), "ok": ("oklahoma", _CENTRAL), "or": ("oregon", _PACIFIC), "pa": ("pennsylvania", _EAST),
+    "ri": ("rhode island", _EAST), "sc": ("south carolina", _EAST), "sd": ("south dakota", _CENTRAL),
+    "tn": ("tennessee", _CENTRAL), "tx": ("texas", _CENTRAL), "ut": ("utah", _MOUNTAIN), "vt": ("vermont", _EAST),
+    "va": ("virginia", _EAST), "wa": ("washington", _PACIFIC), "wv": ("west virginia", _EAST),
+    "wi": ("wisconsin", _CENTRAL), "wy": ("wyoming", _MOUNTAIN),
+}
+# Big cities, with their state so a city of the same name elsewhere ("Portland, ME")
+# is decided by its state instead. A few sit in a different zone from most of their state.
+US_CITIES = {
+    "new york": "ny", "nyc": "ny", "manhattan": "ny", "brooklyn": "ny", "buffalo": "ny", "boston": "ma",
+    "philadelphia": "pa", "pittsburgh": "pa", "baltimore": "md", "washington dc": "dc", "washington d.c.": "dc",
+    "atlanta": "ga", "savannah": "ga", "miami": "fl", "orlando": "fl", "tampa": "fl", "jacksonville": "fl",
+    "charlotte": "nc", "raleigh": "nc", "charleston": "sc", "richmond": "va", "virginia beach": "va", "newark": "nj",
+    "jersey city": "nj", "providence": "ri", "hartford": "ct", "detroit": "mi", "cleveland": "oh", "columbus": "oh",
+    "cincinnati": "oh", "indianapolis": "in", "louisville": "ky", "knoxville": "tn", "chattanooga": "tn",
+    "chicago": "il", "houston": "tx", "dallas": "tx", "austin": "tx", "san antonio": "tx", "fort worth": "tx", "el paso": "tx",
+    "memphis": "tn", "nashville": "tn", "new orleans": "la", "kansas city": "mo", "st. louis": "mo",
+    "saint louis": "mo", "minneapolis": "mn", "st. paul": "mn", "milwaukee": "wi", "oklahoma city": "ok",
+    "tulsa": "ok", "omaha": "ne", "des moines": "ia", "little rock": "ar", "denver": "co", "boulder": "co",
+    "colorado springs": "co", "salt lake city": "ut", "albuquerque": "nm", "boise": "id", "phoenix": "az",
+    "tucson": "az", "scottsdale": "az", "tempe": "az", "los angeles": "ca", "san francisco": "ca", "bay area": "ca",
+    "silicon valley": "ca", "san jose": "ca", "oakland": "ca", "palo alto": "ca", "san diego": "ca", "irvine": "ca",
+    "sacramento": "ca", "fresno": "ca", "seattle": "wa", "tacoma": "wa", "spokane": "wa", "portland": "or",
+    "las vegas": "nv", "reno": "nv", "anchorage": "ak", "honolulu": "hi",
+}
+US_CITY_ZONE = {"el paso": ("tx", _MOUNTAIN), "knoxville": ("tn", _EAST), "chattanooga": ("tn", _EAST)}
+CA_PROVINCES = {
+    "bc": ("british columbia", "America/Vancouver"), "ab": ("alberta", "America/Edmonton"),
+    "sk": ("saskatchewan", "America/Regina"), "mb": ("manitoba", "America/Winnipeg"), "on": ("ontario", "America/Toronto"),
+    "qc": ("quebec", "America/Toronto"), "nb": ("new brunswick", "America/Halifax"), "ns": ("nova scotia", "America/Halifax"),
+    "pe": ("prince edward island", "America/Halifax"), "nl": ("newfoundland", "America/St_Johns"),
+    "yt": ("yukon", "America/Whitehorse"), "nt": ("northwest territories", "America/Yellowknife"),
+}
+CA_CITIES = {
+    "vancouver": "bc", "victoria": "bc", "calgary": "ab", "edmonton": "ab", "regina": "sk", "saskatoon": "sk",
+    "winnipeg": "mb", "toronto": "on", "ottawa": "on", "mississauga": "on", "montreal": "qc", "quebec city": "qc",
+    "halifax": "ns", "st. john's": "nl",
+}
+AU_STATES = {
+    "nsw": ("new south wales", "Australia/Sydney"), "act": ("australian capital territory", "Australia/Sydney"),
+    "vic": ("victoria", "Australia/Melbourne"), "qld": ("queensland", "Australia/Brisbane"),
+    "sa": ("south australia", "Australia/Adelaide"), "wa": ("western australia", "Australia/Perth"),
+    "tas": ("tasmania", "Australia/Hobart"), "nt": ("northern territory", "Australia/Darwin"),
+}
+AU_CITIES = {
+    "sydney": "nsw", "canberra": "act", "melbourne": "vic", "brisbane": "qld", "gold coast": "qld",
+    "adelaide": "sa", "perth": "wa", "hobart": "tas", "darwin": "nt",
+}
+# Which tables apply, by country. +1 numbers without a country could be either side of the border.
+_REGIONS = {"us": [(US_STATES, US_CITIES)], "canada": [(CA_PROVINCES, CA_CITIES)],
+            "australia": [(AU_STATES, AU_CITIES)], "nanp": [(US_STATES, US_CITIES), (CA_PROVINCES, CA_CITIES)]}
+# Not "america": "Latin America" is not the United States.
+_COUNTRY_REGION = {"united states": "us", "usa": "us", "us": "us", "u.s.": "us", "u.s.a.": "us",
+                   "canada": "canada", "australia": "australia"}
+# "Austin, TX" / "Austin, TX 78701" / "Toronto, ON, Canada": the code after a comma.
+_REGION_CODE = re.compile(r",\s*([a-z]{2,3})(?:\s+[\d\- ]{4,10})?\s*(?:,|$)")
+
+
+def _has(text: str, name: str) -> bool:
+    return re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", text) is not None
+
+
+def _region_family(country: Optional[str], location: Optional[str], phone: Optional[str]) -> Optional[str]:
+    """Which set of state/city tables can place this lead, if its country spans several zones."""
+    for text in (country, location):
+        lowered = (text or "").lower().strip()
+        if not lowered:
+            continue
+        for key in sorted(_COUNTRY_REGION, key=len, reverse=True):
+            if lowered == key or (len(key) > 2 and _has(lowered, key)):
+                return _COUNTRY_REGION[key]
+        if text is country and any(len(k) > 2 and k in lowered or lowered == k for k in COUNTRY_TZ):
+            return None  # another country, in one zone: no state or city to look for
+    digits = "".join(ch for ch in phone or "" if ch.isdigit()) if (phone or "").strip().startswith("+") else ""
+    if digits.startswith("1"):
+        return "nanp"
+    if digits.startswith("61"):
+        return "australia"
+    return None
+
+
+def _zone_from_place(family: str, location: Optional[str]) -> Optional[str]:
+    """The zone the location's state, province or city is in, when it names one."""
+    text = (location or "").lower()
+    if not text:
+        return None
+    for regions, cities in _REGIONS[family]:
+        city = next((c for c in sorted(cities, key=len, reverse=True) if _has(text, c)), None)
+        code = next((m for m in _REGION_CODE.findall(text) if m in regions), None)
+        if code is None:
+            # No "City, ST": a full state or province name, longest first ("west virginia"),
+            # looked for outside the city's own name ("Washington DC" is not Washington state).
+            rest = text.replace(city, " ") if city else text
+            code = next((c for c, (name, _) in sorted(regions.items(), key=lambda kv: -len(kv[1][0]))
+                         if _has(rest, name)), None)
+        if city and (code is None or cities[city] == code):
+            zone_of_city = US_CITY_ZONE.get(city) if cities is US_CITIES else None
+            return zone_of_city[1] if zone_of_city else regions[cities[city]][1]
+        if code:
+            return regions[code][1]
+    return None
+
+
 def valid_tz(name: Optional[str]) -> Optional[str]:
     if not name:
         return None
@@ -50,6 +170,13 @@ def resolve_timezone(tz: Optional[str] = None, country: Optional[str] = None,
                      location: Optional[str] = None, phone: Optional[str] = None) -> Optional[str]:
     if valid_tz(tz):
         return tz
+    # In a country with several zones the state or city decides; a bare "United States"
+    # would put a Chicago or Seattle lead on New York time and call it an hour or three off.
+    family = _region_family(country, location, phone)
+    if family:
+        zone = _zone_from_place(family, location)
+        if zone:
+            return zone
     for text in (country, location):
         if text:
             lowered = text.lower()
