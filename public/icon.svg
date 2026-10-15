@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- KHOJ.AI home-screen icon: the agent face from public/agent on the brand yellow.
+       Full-bleed square so iOS and Android can round or mask it; the face stays inside the
+       maskable safe zone. Source for icon-192.png, icon-512.png and apple-touch-icon.png. -->
+  <rect width="512" height="512" fill="#FFD600"/>
+  <path d="M256 86 A170 170 0 0 0 256 426 Z" fill="#FFF8E7"/>
+  <path d="M256 86 A170 170 0 0 1 256 426 Z" fill="#171717"/>
+  <circle cx="256" cy="256" r="170" fill="none" stroke="#171717" stroke-width="14"/>
+  <rect x="197" y="226" width="20" height="62" rx="10" fill="#171717"/>
+  <rect x="295" y="226" width="20" height="62" rx="10" fill="#FFF8E7"/>
+</svg>
