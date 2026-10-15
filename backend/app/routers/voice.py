@@ -22,7 +22,7 @@ from app.services import language_switch
 from app.services.call_analysis import analyze_call, apply_agent_intent
 from app.services.gemini_service import gemini_service
 from app.services.languages import LANGUAGES, get_language
-from app.services.voice_agent import MAX_TURNS, agent_turn, call_context, language_question
+from app.services.voice_agent import MAX_TURNS, agent_turn, call_context, language_question, record_question_turn
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -125,6 +125,7 @@ async def session_turn(
         turn = await agent_turn(ctx, call.transcript, "wrap_up" if call.turn_count >= MAX_TURNS else "reply",
                                 extra_instruction=language_switch.instruction(decision))
         turn = language_switch.guard_turn(turn, decision)
+        record_question_turn(call, turn, ctx.questions)
     _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=turn["language"],
             **({"kind": turn["kind"]} if turn.get("kind") else {}),
             **({"blocked": turn["blocked"]} if turn.get("blocked") else {}),

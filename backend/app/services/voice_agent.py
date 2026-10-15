@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 INTENTS = {"continue", "interested", "callback", "not_interested", "do_not_call", "handoff", "end"}
 MAX_TURNS = 16
+# How many times a qualifying question is put, while the prospect's answers do not satisfy the
+# agent, before it is given up on. Given up on is recorded, never silently dropped.
+QUESTION_TRIES = 3
 DEFAULT_QUESTIONS = [
     "What is driving this requirement right now?",
     "What timeline are you working towards?",
@@ -57,6 +60,8 @@ class AgentContext:
     # false statement to the prospect, and in many places a legal disclosure.
     recorded: bool = False
     handoff_party: str = "a member of our team"  # who follows up after the AI hands over
+    # The call's place in the qualifying questions (see question_state_of). Read fresh each turn.
+    question_state: dict = field(default_factory=dict)
     # Whether asking for a person can actually transfer the call.
     can_transfer: bool = False
     # Whether asking for a person gets the offer of a booking link by text.
@@ -105,8 +110,8 @@ async def call_context(db: AsyncSession, call: Call, tenant: Optional[Tenant] = 
                         else ctx.can_transfer and not call.transfer_status)
         return replace(ctx, can_text_link=ctx.can_text_link and not link_handled,
                        recorded=call_is_recorded(call), language=call.language or ctx.language,
-                       can_transfer=can_transfer)
-    ctx = await build_context(db, call)
+                       can_transfer=can_transfer, question_state=dict(call.question_state or {}))
+    ctx = replace(await build_context(db, call), question_state=dict(call.question_state or {}))
     for key in [k for k, (expires, _) in _contexts.items() if expires <= now]:
         _contexts.pop(key, None)
     while len(_contexts) >= _CONTEXT_MAX_ENTRIES:
@@ -194,6 +199,86 @@ def _transcript_text(transcript: list[dict[str, Any]], ctx: AgentContext) -> str
     return "\n".join(lines) or "(the call has just connected — nothing said yet)"
 
 
+def question_state_of(state: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """The call's place in its qualifying questions.
+
+    next     index of the question that follows the last one answered or given up on
+    asked    index of the question the agent put last, or None before any was put
+    tries    how many times `asked` has been put without a satisfactory answer
+    skipped  the questions given up on after QUESTION_TRIES, in the order they were
+    """
+    state = state or {}
+    asked = state.get("asked")
+    return {"next": int(state.get("next") or 0),
+            "asked": int(asked) if asked is not None else None,
+            "tries": int(state.get("tries") or 0),
+            "skipped": [str(q) for q in state.get("skipped") or []]}
+
+
+def question_plan(questions: list[str], state: dict[str, Any]) -> str:
+    """What this turn must do about the qualifying questions, as the model is told it.
+
+    The model judges whether the prospect's last reply answered the question put last
+    (`answered`) and writes the reply for that outcome; code then moves the call on
+    from the same judgement (record_question_turn), so the reply and the record agree.
+    """
+    if not questions:
+        return "No qualifying questions for this call. Move to the next step."
+    asked = state.get("asked")
+    if asked is None:
+        nxt = state.get("next", 0)
+        if nxt >= len(questions):
+            return "Every qualifying question is covered. Move to the next step."
+        return ("You have not put a qualifying question yet. Set \"answered\": true only if the prospect has agreed "
+                "to talk now. Then ask: \"%s\". If they have not agreed, set \"answered\": false and respond to "
+                "what they said without a qualifying question." % questions[nxt])
+    success = questions[asked + 1] if asked + 1 < len(questions) else None
+    then = (f"ask: \"{success}\"" if success else "all questions are covered, so propose the next step")
+    text = (f"You put this question: \"{questions[asked]}\". The prospect has had {state.get('tries', 0)} "
+            "earlier attempt(s) at it without a satisfactory answer.\n"
+            f"- If their last reply genuinely answers it, set \"answered\": true and {then}.\n"
+            "- If it does not answer it (silence, filler such as \"hmm\" or \"okay\" on its own, background "
+            "noise, a question back to you, another topic, or words you cannot make sense of), set "
+            "\"answered\": false and ")
+    if state.get("tries", 0) + 1 >= QUESTION_TRIES:
+        text += ("say you will come back to that, then " + then + ". Do not ask the same question again.")
+    else:
+        text += ("say you did not quite catch or follow that, then ask the same question again in a simpler, "
+                 f"different way: \"{questions[asked]}\".")
+    return text
+
+
+def record_question_turn(call: Call, turn: dict[str, Any], questions: list[str]) -> None:
+    """Move the call's question progress on from this turn's `answered` judgement.
+
+    Only the model judges an answer; what happens next is decided here, the same way every time.
+    Lines that are not a question turn (a language clarification, a booking line) leave it alone.
+    """
+    if turn.get("kind") or not questions:
+        return
+    state = question_state_of(call.question_state)
+    asked, answered = state["asked"], turn.get("answered")
+    if asked is None:
+        if answered is not True:
+            return
+        following = state["next"]
+    elif answered is True:
+        state["tries"] = 0
+        state["next"] = asked + 1
+        following = state["next"]
+    elif state["tries"] + 1 >= QUESTION_TRIES:
+        state["skipped"] = [*state["skipped"], questions[asked]]
+        state["tries"] = 0
+        state["next"] = asked + 1
+        following = state["next"]
+    else:
+        state["tries"] += 1
+        following = asked  # put the same question again
+    # Only a line that goes on asks a question; a closing line asks nothing.
+    state["asked"] = following if turn.get("intent") == "continue" and following < len(questions) else None
+    call.question_state = state
+
+
 async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply",
                      deadline: Optional[float] = None, extra_instruction: str = "") -> dict[str, Any]:
     """mode: opening | reply | silence | wrap_up | language_question | booking_*
@@ -264,6 +349,8 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         objective=ctx.objective,
         prior_context=ctx.prior_context,
         questions="; ".join(ctx.questions),
+        question_plan=(question_plan(ctx.questions, question_state_of(ctx.question_state))
+                       if mode == "reply" or mode == "silence" else "Not applicable on this turn."),
         prospect=ctx.prospect_name or "the prospect",
         prospect_title=f", {ctx.prospect_title}" if ctx.prospect_title else "",
         prospect_company=ctx.prospect_company,
@@ -285,6 +372,8 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         logger.exception("Agent turn generation failed")
         raw = {}
     reply = (raw.get("reply") or "").strip()
+    answered = raw.get("answered")
+    answered = answered if isinstance(answered, bool) else None
     intent = (raw.get("intent") or "continue").strip().lower()
     if intent not in INTENTS:
         intent = "continue"
@@ -315,6 +404,7 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         "blocked": blocked,
         "intent": intent,
         "is_objection": bool(raw.get("is_objection")),
+        "answered": answered,
         "callback_at": parse_callback(raw.get("callback_at_local"), ctx.timezone),
         "meeting_at": parse_callback(raw.get("meeting_at_local"), ctx.timezone) if intent in ("interested", "handoff") else None,
     }

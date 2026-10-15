@@ -30,6 +30,7 @@ from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
 from app.services.call_analysis import planned_retry_at
 from app.services.voice_agent import (MAX_TURNS, agent_turn, call_context, compose_voicemail, language_question,
+                                      record_question_turn,
                                       sounds_like_voicemail)
 from app.services.voice_service import voice_service
 
@@ -236,6 +237,18 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     return twiml(vr)
 
 
+def _unclear(speech: str, confidence: Optional[str], call: Call) -> bool:
+    """A word or two the recognizer was not sure of, which the agent has not just asked to hear again."""
+    try:
+        score = float(confidence)
+    except (TypeError, ValueError):
+        return False
+    if score >= settings.speech_min_confidence or len(speech.split()) > 2:
+        return False
+    last_agent = next((line for line in reversed(call.transcript or []) if line.get("speaker") == "agent"), None)
+    return not (last_agent and last_agent.get("kind") == "unclear")
+
+
 async def _respond_with_turn(db: AsyncSession, call: Call, mode: str, started: Optional[float] = None,
                              decision: Optional[language_switch.Decision] = None, request_id: str = "",
                              tenant: Optional[Tenant] = None) -> Response:
@@ -249,6 +262,7 @@ async def _respond_with_turn(db: AsyncSession, call: Call, mode: str, started: O
     turn = language_switch.guard_turn(turn, decision)
     # A request for a person becomes the booking-link offer when one can be sent.
     turn = await booking.intercept_turn(db, call, turn)
+    record_question_turn(call, turn, ctx.questions)
     return await _reply(db, call, turn, started=started, request_id=request_id)
 
 
@@ -398,6 +412,12 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
             return await _leave_voicemail(db, call, started, heard=speech, request_id=request_id)
         call.silence_count = 0
         _append(call, "prospect", speech, confidence=form.get("Confidence"))
+        if _unclear(speech, form.get("Confidence"), call):
+            # Not taken as an answer, and not as a language: the question stays where it was.
+            text, spoken = language_switch.line("didnt_catch", call.language)
+            turn = {"reply": text, "language": spoken, "intent": "continue", "is_objection": False,
+                    "callback_at": None, "meeting_at": None, "kind": "unclear", "blocked": []}
+            return await _reply(db, call, turn, started=started, request_id=request_id)
         # Twilio reports no language, and its Confidence is about the words, so the
         # words alone decide. The reply below is written and spoken in the result.
         decision = language_switch.decide(call, speech)

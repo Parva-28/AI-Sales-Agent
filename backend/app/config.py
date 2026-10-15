@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     # Twilio refuses speechTimeout="auto" once a speech model is named, so the pause
     # that ends an utterance is set in whole seconds.
     multilingual_speech_timeout_seconds: int = 1
+    # Speech the phone recognizer is less sure of than this, and that is only a word or two, is
+    # not taken as an answer: the agent asks the prospect to say it again. Twilio's Confidence is
+    # about the words, not the language, so this never switches the call's language.
+    speech_min_confidence: float = 0.5
 
     # ── Twilio (platform-provided calling) ──
     twilio_account_sid: str = ""

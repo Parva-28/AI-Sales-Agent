@@ -477,6 +477,10 @@ class Call(Base):
     # on an ended call means the call ended during the transfer.
     transfer_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     transferred_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # Where the call is in the campaign's qualifying questions: {"next", "asked", "tries", "skipped"}.
+    # `asked` is the index of the question the agent put last, `tries` how often it has been put
+    # without a satisfactory answer, and `skipped` the questions given up on after QUESTION_TRIES.
+    question_state: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True, default=dict)
     # Normalised outcome across providers, decided once the call ends. `status`
     # stays exactly as the provider reported it; this is what the product reasons
     # about. no_answer | busy | voicemail | immediate_disconnect | conversation
