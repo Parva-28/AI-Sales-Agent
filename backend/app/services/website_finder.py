@@ -28,8 +28,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.config import settings
-from app.services import enrichment_cache, safe_fetch
+from app.services import enrichment_cache, safe_fetch, tavily
 from app.services.contact_extract import FREEMAIL, read_page
 
 logger = logging.getLogger(__name__)
@@ -234,9 +233,8 @@ async def _tavily(identity: Identity, log: Log) -> list[Candidate]:
     if data is None:
         try:
             async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
-                resp = await client.post("https://api.tavily.com/search", json={
-                    "api_key": settings.tavily_api_key, "query": query, "search_depth": "basic",
-                    "topic": "general", "max_results": 8})
+                resp = await tavily.search(client, {
+                    "query": query, "search_depth": "basic", "topic": "general", "max_results": 8})
             if resp.status_code != 200:
                 note = "quota exhausted" if resp.status_code in (429, 432, 433) else f"HTTP {resp.status_code}"
                 log(TAVILY, "quota" if resp.status_code in (429, 432, 433) else "error",
@@ -313,7 +311,7 @@ async def find(identity: Identity, log: Log) -> WebsiteChoice:
 
     proposals: list[Candidate] = []
     lookups = [_clearbit(identity.company_name, log)]
-    if settings.tavily_api_key:
+    if tavily.configured():
         lookups.append(_tavily(identity, log))
     else:
         log(TAVILY, "skipped", "Web search is not configured (TAVILY_API_KEY), so only the company directory was asked.",
@@ -326,7 +324,7 @@ async def find(identity: Identity, log: Log) -> WebsiteChoice:
             else:
                 proposals.append(candidate)
     if not proposals:
-        status = "not_found" if settings.tavily_api_key else "unconfigured"
+        status = "not_found" if tavily.configured() else "unconfigured"
         return WebsiteChoice(status, note="No candidate website was found for this company name.")
 
     async with safe_fetch.new_client() as client:
@@ -354,5 +352,5 @@ async def find(identity: Identity, log: Log) -> WebsiteChoice:
     if not readable and any(c.error for c in checked):
         return WebsiteChoice("not_found", candidates=[c for c in checked][:4],
                              note="Candidate websites could not be read.")
-    status = "not_found" if settings.tavily_api_key else "unconfigured"
+    status = "not_found" if tavily.configured() else "unconfigured"
     return WebsiteChoice(status, candidates=readable[:4], note="No candidate website matched this company.")

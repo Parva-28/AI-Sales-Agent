@@ -388,7 +388,8 @@ out, the next provider in the order answers. Work someone is waiting on as it ha
 `fast` in code and goes to `AI_FAST_PROVIDER_ORDER` with each provider's quickest models first;
 everything else goes to `AI_PROVIDER_ORDER` with the strongest models first
 (`services/key_pool.py`, `services/gemini_service.py`). Gemini is called with each request's
-own key over REST, so several Gemini keys work at once.
+own key over REST, so several Gemini keys work at once. Sarvam (`SARVAM_API_KEYS`) and Tavily
+(`TAVILY_API_KEY=k1,k2`, `services/tavily.py`) take turns across their keys the same way.
 
 **Telephony, discovery, billing, engine**
 
@@ -396,7 +397,7 @@ own key over REST, so several Gemini keys work at once.
 |---|---|---|
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | empty | Platform calling. All three are needed |
 | `PLATFORM_CALL_ALLOWLIST` | empty | Comma-separated E.164 numbers the platform's Twilio number may call. **Set it on any public deployment**, since anyone can register. Empty means no restriction. Workspaces using their own Twilio account are not limited |
-| `TAVILY_API_KEY` | empty | LinkedIn/X posts and web search sources |
+| `TAVILY_API_KEY` | empty | LinkedIn/X posts and web search sources. Several keys, comma-separated, are used in turn; one whose monthly searches are used up rests while the next answers |
 | `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | empty | Reddit source (OAuth) |
 | `X_BEARER_TOKEN` | empty | X official recent-search API |
 | `SAM_GOV_API_KEY` | empty | US government tenders |

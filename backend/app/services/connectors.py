@@ -16,9 +16,10 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.config import settings
+from app.services import tavily
 
 logger = logging.getLogger(__name__)
-UA = "AISalesAgent/1.0 (lead discovery; contact: support@example.com)"
+UA ="AISalesAgent/1.0 (lead discovery; contact: support@example.com)"
 
 
 @dataclass
@@ -289,8 +290,7 @@ async def tavily_web(client: httpx.AsyncClient, query: str, limit: int, domains:
     # time_range, not days: Tavily applies "days" only to its news topic, so on general
     # search it was silently ignored and threads from 2021 came back as current
     # (measured 24 Sep 2026). time_range=month does restrict general results.
-    payload = {"api_key": settings.tavily_api_key, "query": query, "search_depth": "basic",
-               "topic": "general", "time_range": "month"}
+    payload = {"query": query, "search_depth": "basic", "topic": "general", "time_range": "month"}
     if domains:
         payload["include_domains"] = domains
         # Tavily ranks these domains first but still returns others, so ask for
@@ -299,7 +299,7 @@ async def tavily_web(client: httpx.AsyncClient, query: str, limit: int, domains:
         payload["max_results"] = min(20, limit * 4)
     else:
         payload["max_results"] = limit
-    resp = await client.post("https://api.tavily.com/search", json=payload)
+    resp = await tavily.search(client, payload)
     resp.raise_for_status()
     results = resp.json().get("results", [])
     if domains:

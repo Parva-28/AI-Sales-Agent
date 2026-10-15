@@ -1,4 +1,4 @@
-"""Key chaining: several keys per AI provider (and for Sarvam), used in turn.
+"""Key chaining: several keys per AI provider (and for Sarvam and Tavily), used in turn.
 
 A rate-limited key rests while the next one answers; a refused key rests for
 longer; a model that is busy for everyone is skipped on every key; when all of a
@@ -8,12 +8,14 @@ goes to the fast order.
 Run from backend: .venv/Scripts/python -m unittest discover -s tests -p test_key_chaining.py -v
 No request leaves the machine: every provider call is replaced.
 """
+import json
 import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from app.services import tavily
 from app.services import voice_service as voice
 from app.services.gemini_service import GROQ_FAST_MODELS, GROQ_MODELS, TransientAIError, UnifiedLLMService
 from app.services.key_pool import KeyPool
@@ -150,6 +152,46 @@ class SarvamKeyTests(unittest.IsolatedAsyncioTestCase):
             again = await voice.voice_service.text_to_speech("नमस्ते", "hi-IN")
         self.assertEqual((audio, again), ("UklGRg==", "UklGRg=="))
         self.assertEqual(seen.count("sk_old"), 1, "a refused key rests instead of being asked every time")
+
+
+class TavilyKeyTests(unittest.IsolatedAsyncioTestCase):
+    def client(self, statuses: dict[str, int], seen: list[str]) -> httpx.AsyncClient:
+        """Tavily's search, answering each key with its status (200 if not listed)."""
+        def answer(request: httpx.Request) -> httpx.Response:
+            key = json.loads(request.content)["api_key"]
+            seen.append(key)
+            status = statuses.get(key, 200)
+            return httpx.Response(status, json={"results": [{"url": "https://acme.example/"}]} if status == 200 else
+                                  {"detail": {"error": "This request exceeds your plan's set usage limit."}})
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+    async def test_a_used_up_key_rests_and_the_next_one_searches(self):
+        seen: list[str] = []
+        with patch.object(tavily, "_keys", KeyPool("tavily")), \
+                patch.object(tavily.settings, "tavily_api_key", "tvly-old, tvly-new"):
+            async with self.client({"tvly-old": 432}, seen) as client:
+                first = await tavily.search(client, {"query": "need a web developer"})
+                second = await tavily.search(client, {"query": "need a web developer"})
+        self.assertEqual((first.status_code, second.status_code), (200, 200))
+        self.assertEqual(seen.count("tvly-old"), 1, "a key whose plan is used up is not asked again straight away")
+        self.assertEqual(seen.count("tvly-new"), 2)
+
+    async def test_when_every_key_is_used_up_the_last_answer_is_returned(self):
+        seen: list[str] = []
+        with patch.object(tavily, "_keys", KeyPool("tavily")), \
+                patch.object(tavily.settings, "tavily_api_key", "tvly-a,tvly-b"):
+            async with self.client({"tvly-a": 432, "tvly-b": 432}, seen) as client:
+                response = await tavily.search(client, {"query": "x"})
+        self.assertEqual(response.status_code, 432, "the caller still sees why the search failed")
+        self.assertEqual(sorted(seen), ["tvly-a", "tvly-b"])
+
+    async def test_a_failed_search_is_not_retried_on_another_key(self):
+        seen: list[str] = []
+        with patch.object(tavily, "_keys", KeyPool("tavily")), \
+                patch.object(tavily.settings, "tavily_api_key", "tvly-a,tvly-b"):
+            async with self.client({"tvly-a": 400, "tvly-b": 400}, seen) as client:
+                response = await tavily.search(client, {"query": ""})
+        self.assertEqual((response.status_code, len(seen)), (400, 1), "a bad request is the request's fault, not the key's")
 
 
 if __name__ == "__main__":

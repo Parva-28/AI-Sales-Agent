@@ -33,7 +33,8 @@ def search_response(*urls: str) -> httpx.Response:
 
 class TavilyConnectorTests(unittest.IsolatedAsyncioTestCase):
     async def fetch(self, connector, *urls, limit=10):
-        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=search_response(*urls))):
+        with patch.object(settings, "tavily_api_key", "test-key"), \
+                patch("httpx.AsyncClient.post", new=AsyncMock(return_value=search_response(*urls))):
             async with httpx.AsyncClient() as client:
                 return await connector(client, "sharepoint migration help", limit)
 
@@ -88,7 +89,8 @@ class TavilyConnectorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_social_source_asks_for_extra_results_to_filter_from(self):
         """Filtering locally is only useful if enough candidates were requested."""
-        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=search_response())) as post:
+        with patch.object(settings, "tavily_api_key", "test-key"), \
+                patch("httpx.AsyncClient.post", new=AsyncMock(return_value=search_response())) as post:
             async with httpx.AsyncClient() as client:
                 await tavily_social(client, "query", 5)
         payload = post.await_args.kwargs["json"]

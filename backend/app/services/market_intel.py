@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from app.config import settings
+from app.services import tavily
 from app.services.web_fetch import FetchError, fetch_html
 
 logger = logging.getLogger(__name__)
@@ -212,12 +212,11 @@ async def observe_hiring_from_job_boards(company_name: str) -> Optional[dict[str
 
 async def observe_funding(company_name: str) -> Optional[dict[str, Any]]:
     """Recent funding coverage, via web search. Needs a Tavily key; silent without one."""
-    if not company_name or not settings.tavily_api_key:
+    if not company_name or not tavily.configured():
         return None
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post("https://api.tavily.com/search", json={
-                "api_key": settings.tavily_api_key,
+            resp = await tavily.search(client, {
                 "query": f'"{company_name}" funding round investment raised',
                 "search_depth": "basic", "topic": "news", "days": 540, "max_results": 4,
             })
