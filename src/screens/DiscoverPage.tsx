@@ -189,7 +189,7 @@ export const DiscoverPage: React.FC = () => {
       </InfoBanner>
       <ErrorBanner message={error} />
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 space-y-5">
           <div>
             <Label hint={t("leave empty to use your profile's search phrases")}>{t('Keywords')}</Label>
@@ -204,7 +204,7 @@ export const DiscoverPage: React.FC = () => {
               </div>
             ) : null}
           </div>
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <Label>{t('Target industries')}</Label>
               <ChipsInput value={industries} onChange={setIndustries} placeholder={t('Any industry')} />
@@ -294,7 +294,7 @@ export const DiscoverPage: React.FC = () => {
               {t('Chosen by the AI from your business profile. The ticked sources and these sites are searched on every run and every automatic re-scan.')}
             </p>
             {profile.buyerChannels.sites.length > 0 ? (
-              <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
                 {profile.buyerChannels.sites.map((site) => (
                   <li key={site.domain} className="text-sm">
                     <span className="font-semibold inline-flex items-center gap-1">

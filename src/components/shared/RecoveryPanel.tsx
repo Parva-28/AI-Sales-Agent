@@ -173,7 +173,7 @@ export const RecoveryPanel: React.FC<{ leadId: string }> = ({ leadId }) => {
             <strong className="num-mono text-ink">{workflow.disconnectSeconds}s</strong> {t('without speaking, so the conversation moved to email.')}
           </p>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <Field label={t('First email')}>
               {workflow.initialEmailSentAt ? fmtDateTime(workflow.initialEmailSentAt) : t('Not sent yet')}
             </Field>

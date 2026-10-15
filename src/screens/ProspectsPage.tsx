@@ -132,7 +132,7 @@ export const ProspectsPage: React.FC = () => {
           <EmptyState icon={<Flame className="w-5 h-5" />} title={t('No interested prospects yet')} description={t('When a prospect asks for a meeting, proposal or pricing on an AI call, they show up here instantly.')} />
         </Card>
       ) : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {interested.map((l) => (
             <ProspectCard key={l.id} lead={l} />
           ))}
@@ -141,7 +141,7 @@ export const ProspectsPage: React.FC = () => {
       {callbacks.length > 0 && (
         <>
           <h2 className="text-base font-semibold pt-2">{t('Callbacks scheduled by the AI')}</h2>
-          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {callbacks.map((l) => (
               <ProspectCard key={l.id} lead={l} />
             ))}

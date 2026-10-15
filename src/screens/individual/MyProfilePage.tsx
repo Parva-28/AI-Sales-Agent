@@ -123,7 +123,7 @@ export const MyProfilePage: React.FC = () => {
           <Label hint={t('what you do, who you do it for')}>{t('Summary')}</Label>
           <Textarea rows={4} value={draft.summary} onChange={(e) => set('summary', e.target.value)} />
         </div>
-        <div className="grid sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <Label>{t('Years of experience')}</Label>
             <Input type="number" min={0} max={70} value={draft.yearsExperience} onChange={(e) => set('yearsExperience', Number(e.target.value))} />
@@ -155,7 +155,7 @@ export const MyProfilePage: React.FC = () => {
 
       <Card className="space-y-4">
         <h2 className="text-sm font-semibold">{t('Availability')}</h2>
-        <div className="grid sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <Label>{t('Status')}</Label>
             <Select value={draft.availability} onChange={(e) => set('availability', e.target.value as Availability)}>
@@ -194,7 +194,7 @@ export const MyProfilePage: React.FC = () => {
             ))}
           </div>
         </div>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <Label hint={t('what you tell companies up front')}>{t('Rate or salary expectation')}</Label>
             <Input value={draft.rateExpectation} placeholder={t('e.g. $45/hour, or ₹18L per year')} onChange={(e) => set('rateExpectation', e.target.value)} />
@@ -223,7 +223,7 @@ export const MyProfilePage: React.FC = () => {
             {t('It speaks for you when a company wants to talk, using only the facts on this page and your CV. It never agrees to a rate or a start date — it books a meeting so you decide.')}
           </p>
         </div>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <Label>{t('Agent name')}</Label>
             <Input value={draft.agentName} onChange={(e) => set('agentName', e.target.value)} />

@@ -232,7 +232,7 @@ export const ContactDiscovery: React.FC<{ leadId: string; onLeadChanged?: () => 
       )}
 
       {onLead.length > 0 && (
-        <div className="grid md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {onLead.map((c) => (
             <ContactCard key={c.id} contact={c} original={original} suppressed={view.suppressed} />
           ))}
@@ -531,7 +531,7 @@ const ContactCard: React.FC<{ contact: DiscoveredContact; original: Field[]; sup
             : t('{kind} discovered using Website Contact Scraper.', { kind: kindLabel })}
         </strong>
       </p>
-      <dl className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
         <div className="sm:col-span-2"><FoundBy contact={c} /></div>
         <div><dt className="inline text-text-muted">{t('Contact type:')} </dt><dd className="inline">{scopeLabel}</dd></div>
         <div><dt className="inline text-text-muted">{t('Discovered:')} </dt><dd className="inline">{fmtDateTime(c.foundAt)}</dd></div>

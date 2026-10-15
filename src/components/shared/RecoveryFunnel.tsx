@@ -90,7 +90,7 @@ export const RecoveryFunnel: React.FC<{
         />
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <h2 className="text-sm font-semibold mb-1">{title}</h2>
           <p className="text-[11px] text-text-muted mb-4">

@@ -366,7 +366,7 @@ export const LeadDetailPage: React.FC = () => {
             {lead.recommendedApproach ? (
               <div className="space-y-3 text-sm">
                 <p className="p-3 bg-canvas rounded-xl">{lead.recommendedApproach.openingMessage}</p>
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <div className="text-xs font-semibold text-text-muted mb-1">{t('Questions to ask')}</div>
                     <ul className="list-disc pl-5 space-y-1">{lead.recommendedApproach.suggestedQuestions.map((q) => <li key={q}>{q}</li>)}</ul>
@@ -413,7 +413,7 @@ export const LeadDetailPage: React.FC = () => {
                     </div>
                   </div>
                 )}
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <SignalHeading label={t('Hiring signal')} evidence={lead.marketIntelligence.evidence?.hiringSignal} />
                     <p>{lead.marketIntelligence.hiringSignal || t('No signals detected')}</p>

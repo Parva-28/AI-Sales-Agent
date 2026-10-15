@@ -81,7 +81,7 @@ export const DashboardPage: React.FC = () => {
         />
       </div>
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
           <h2 className="text-sm font-semibold mb-4">{t('Activity — last 30 days')}</h2>
           <div className="h-64">
@@ -120,7 +120,7 @@ export const DashboardPage: React.FC = () => {
         </Card>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold">{t('Recent discovery runs')}</h2>
@@ -157,7 +157,7 @@ export const DashboardPage: React.FC = () => {
             <ul className="divide-y divide-border-hairline">
               {overview.sources.slice(0, 5).map((s) => (
                 <li key={s.source} className="flex items-center justify-between py-2.5 text-sm gap-3">
-                  <span className="truncate">{s.source}</span>
+                  <span className="truncate min-w-0" title={s.source}>{s.source}</span>
                   <span className="flex items-center gap-3 shrink-0">
                     <span className="text-xs text-text-muted">{t('{n} leads', { n: s.leads })}</span>
                     <FitPill score={s.avgFit} />

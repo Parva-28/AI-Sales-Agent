@@ -195,7 +195,7 @@ export const IndividualDashboard: React.FC = () => {
           <ul className="divide-y divide-ink/15">
             {leads.items.map((l, i) => (
               <li key={l.id}>
-                <Link to={`/leads/${l.id}`} className="grid md:grid-cols-[1fr_auto] gap-3 px-4 py-3.5 hover:bg-surface-dim">
+                <Link to={`/leads/${l.id}`} className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 px-4 py-3.5 hover:bg-surface-dim">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="term-label text-text-muted">OPP-{String(i + 1).padStart(3, '0')}</span>
@@ -228,7 +228,7 @@ export const IndividualDashboard: React.FC = () => {
         )}
       </Card>
 
-      <div className="grid lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* ── companies ── */}
         <Card padding="none">
           <div className="flex items-center justify-between px-4 py-3 border-b-[1.5px] border-ink">
@@ -337,7 +337,7 @@ export const IndividualDashboard: React.FC = () => {
           <h2 className="font-display text-base font-bold uppercase">▪ {t('Opportunity taxonomy // how to play each one')}</h2>
           <span className="term-label text-text-muted">{t('4 SIGNAL CLASSES')}</span>
         </div>
-        <div className="grid sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-ink/15">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-ink/15">
           {TAXONOMY.map((tx) => (
             <div key={tx.code} className="p-4 space-y-2">
               <div className="flex items-center justify-between">

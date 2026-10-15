@@ -124,7 +124,7 @@ export const NewCampaignPage: React.FC = () => {
 
       <Card className="space-y-4">
         <h2 className="text-sm font-semibold">{t('1 · Campaign')}</h2>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <Label>{t('Name')}</Label>
             <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('e.g. SharePoint migration — India Q4')} />
@@ -254,7 +254,7 @@ export const NewCampaignPage: React.FC = () => {
             </button>
           ))}
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {form.scheduleType === 'later' && (
             <div>
               <Label>{t('Start at')}</Label>
@@ -291,7 +291,7 @@ export const NewCampaignPage: React.FC = () => {
       <Card className="space-y-4">
         <h2 className="text-sm font-semibold">{t('4 · Retries, voicemail & repeat')}</h2>
         <p className="text-sm text-text-secondary">{t('Routine retries stop after a prospect responds. Your team handles follow-up; only an explicit callback requested by the prospect can run automatically.')}</p>
-        <div className="grid sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <Label hint={t('including the first call')}>{t('Max attempts per lead')}</Label>
             <Select value={form.maxAttempts} onChange={(e) => set('maxAttempts', Number(e.target.value))}>
@@ -355,7 +355,7 @@ export const NewCampaignPage: React.FC = () => {
         />
         {form.recoveryEnabled && (
           <>
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label hint={t('answered, then gone without speaking')}>{t('Treat a hangup within')}</Label>
                 <div className="flex items-center gap-2">

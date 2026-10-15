@@ -111,7 +111,7 @@ export const PlansPage: React.FC = () => {
         <InfoBanner>{t('Paid plan changes are unavailable because payment processing is not configured. Contact the platform administrator. Your current plan and usage limits have not changed.')}</InfoBanner>
       )}
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="space-y-4">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">{t('Current plan')}</div>
@@ -138,7 +138,7 @@ export const PlansPage: React.FC = () => {
         </Card>
       </div>
 
-      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {plans.map((p) => {
           const current = p.id === ten.plan;
           return (

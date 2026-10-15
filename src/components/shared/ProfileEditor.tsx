@@ -59,7 +59,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
     <div className="space-y-5">
       <Card className="space-y-4">
         <h3 className="text-sm font-semibold">{individual ? t('Your profile') : t('Company')}</h3>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <Label>{individual ? t('Name or brand') : t('Company name')}</Label>
             <Input value={value.companyName} onChange={(e) => set('companyName', e.target.value)} />
@@ -121,7 +121,7 @@ export const ProfileEditor: React.FC<{ value: ProfileDraft; onChange: (v: Profil
 
       <Card className="space-y-4">
         <h3 className="text-sm font-semibold">{individual ? t('Ideal client') : t('Ideal customer profile')}</h3>
-        <div className="grid md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {(individual ? INDIVIDUAL_ICP_FIELDS : ICP_FIELDS).map((f) => (
             <div key={f.key}>
               <Label hint={t(f.hint)}>{t(f.label)}</Label>

@@ -48,7 +48,7 @@ const AddLeadModal: React.FC<{ open: boolean; onClose: () => void; onCreated: (l
     <Modal isOpen={open} onClose={onClose} title={t('Add a lead')} maxWidth="max-w-lg">
       <form onSubmit={submit} className="space-y-3">
         <ErrorBanner message={error} />
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Label>{t('Name')}</Label>
             <Input value={form.prospectName} onChange={set('prospectName')} />

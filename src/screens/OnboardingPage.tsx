@@ -382,7 +382,7 @@ export const OnboardingPage: React.FC = () => {
               <h1 className="text-2xl font-bold tracking-tight">{t('What do you want the AI to do?')}</h1>
               <p className="text-sm text-text-secondary mt-1">{t('You can change this any time in Plans.')}</p>
             </div>
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
                 {
                   key: 'leadGen' as const,
@@ -456,7 +456,7 @@ export const OnboardingPage: React.FC = () => {
             {plans.length > 0 && (
               <div className="space-y-2">
                 <h2 className="text-sm font-semibold">{t('Plan')}</h2>
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {plans.map((p) => {
                     const blocked = p.id !== 'trial' && !payment;
                     return (

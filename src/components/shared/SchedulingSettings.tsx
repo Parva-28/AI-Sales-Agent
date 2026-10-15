@@ -103,7 +103,7 @@ export const SchedulingSettings: React.FC = () => {
       </div>
       <ErrorBanner message={error} />
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="sm:col-span-2">
           <Label htmlFor="calendly-url" hint={s.defaultEventUrl ? t('empty uses {url}', { url: s.defaultEventUrl }) : undefined}>
             {t('Calendly event URL')}

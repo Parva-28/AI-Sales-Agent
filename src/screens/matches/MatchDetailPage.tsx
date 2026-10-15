@@ -200,7 +200,7 @@ const ProposeMeeting: React.FC<{ match: Match; onDone: () => void }> = ({ match,
     <Card className="space-y-3">
       <h2 className="text-sm font-semibold">{t('Propose a meeting')}</h2>
       <ErrorBanner message={error} />
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <Label hint={t('your local time')}>{t('When')}</Label>
           <Input type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
@@ -297,7 +297,7 @@ export const MatchDetailPage: React.FC = () => {
       />
       <ErrorBanner message={error} />
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           {!individual && <AgentChat match={match} onFinished={load} />}
 

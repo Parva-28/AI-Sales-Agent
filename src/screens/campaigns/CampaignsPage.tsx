@@ -72,7 +72,7 @@ export const CampaignsPage: React.FC = () => {
           />
         </Card>
       ) : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {campaigns.map((c) => (
             <Link key={c.id} to={`/campaigns/${c.id}`}>
               <Card className="h-full hover:shadow-elevated space-y-3">

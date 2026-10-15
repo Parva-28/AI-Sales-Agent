@@ -160,7 +160,7 @@ const CallingTab: React.FC = () => {
         <InfoBanner tone="warning">{status.reason}</InfoBanner>
       )}
       <ErrorBanner message={error} />
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {[
           { id: 'platform' as const, title: t('Built-in calling'), body: t("Use the platform's phone numbers. Minutes come from your plan.") },
           {
@@ -184,7 +184,7 @@ const CallingTab: React.FC = () => {
       {mode === 'own' && (
         <Card className="space-y-3">
           <p className="text-xs text-text-secondary">{t('Credentials are verified with Twilio and stored encrypted. Tenant-owned numbers must belong to the account.')}</p>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Label>{t('Account SID')}</Label>
               <Input value={creds.accountSid} onChange={(e) => setCreds({ ...creds, accountSid: e.target.value })} placeholder={t('AC…')} />
@@ -235,7 +235,7 @@ const CallingTab: React.FC = () => {
                 : t('Live transfers are off. Callers who ask for a person are promised a call back.')}
           </InfoBanner>
         )}
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Label htmlFor="handoff" hint={t('optional')}>{t('Handoff number')}</Label>
             <Input id="handoff" value={handoffNumber} onChange={(e) => setHandoffNumber(e.target.value)} placeholder="+919876543210" />
@@ -344,7 +344,7 @@ const TeamTab: React.FC = () => {
       </Card>
       {isOwner && (
         <Card>
-          <form onSubmit={add} className="grid sm:grid-cols-4 gap-3 items-end">
+          <form onSubmit={add} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
             <div>
               <Label>{t('Name')}</Label>
               <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -457,7 +457,7 @@ const AccountTab: React.FC = () => {
           <Label>{t('Preferred language')}</Label>
           <LanguageSelect value={lang} onChange={setLang} />
         </div>
-        <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-border-hairline">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border-hairline">
           <div>
             <Label>{t('Current password')}</Label>
             <Input type="password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />

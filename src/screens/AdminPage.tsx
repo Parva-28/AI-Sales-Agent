@@ -131,7 +131,7 @@ const OverviewTab: React.FC = () => {
         </div>
       </Panel>
 
-      <div className="grid lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Panel title={t('WORKLOAD // THIS MONTH')}>
           <div className="grid grid-cols-2 divide-x divide-ink/15">
             <Readout label={t('AI CALLS')} value={o.callsThisMonth} hint={t('{n} voice minutes', { n: o.voiceMinutesThisMonth })} />

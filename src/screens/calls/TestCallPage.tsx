@@ -249,7 +249,7 @@ export const TestCallPage: React.FC = () => {
 
       {!callId && !result && (
         <Card className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>{t('Lead (the AI will reference their requirement)')}</Label>
               <Select value={leadId} onChange={(e) => setLeadId(e.target.value)}>

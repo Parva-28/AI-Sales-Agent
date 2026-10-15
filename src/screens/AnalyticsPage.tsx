@@ -94,7 +94,7 @@ export const AnalyticsPage: React.FC = () => {
             <Stat label={t('Avg talk')} value={`${k.avgCallSeconds}s`} />
           </div>
 
-          <div className="grid lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card>
               <h2 className="text-sm font-semibold mb-4">{t('Conversion funnel')}</h2>
               <div className="h-72">
@@ -127,7 +127,7 @@ export const AnalyticsPage: React.FC = () => {
             </Card>
           </div>
 
-          <div className="grid lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <Card className="lg:col-span-2" padding="none">
               <div className="px-5 py-4 border-b border-border-hairline">
                 <h2 className="text-sm font-semibold">{t('Source performance')}</h2>
@@ -178,7 +178,7 @@ export const AnalyticsPage: React.FC = () => {
             </Card>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <Breakdown title={t('Call outcomes')} data={data.callOutcomes} />
             <Breakdown title={t('Prospect interest')} data={data.interestLevels} />
             <Breakdown title={t('Sentiment')} data={data.sentiment} />

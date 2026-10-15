@@ -92,7 +92,7 @@ export const TalentSearchPage: React.FC = () => {
       <Card padding="none">
         <div className="px-4 py-2.5 border-b-[1.5px] border-ink bg-surface-dim term-label">{t('▪ SCAN PARAMETERS // ROLE SPEC')}</div>
         <div className="p-4 space-y-4">
-          <div className="grid lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div>
               <Label hint={t('what you are hiring for')}>{t('Role title')}</Label>
               <Input value={roleTitle} placeholder={t('e.g. Senior React developer (contract)')} onChange={(e) => setRoleTitle(e.target.value)} />
@@ -111,7 +111,7 @@ export const TalentSearchPage: React.FC = () => {
               onChange={(e) => setRoleDescription(e.target.value)}
             />
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
             <div>
               <Label>{t('Availability')}</Label>
               <Select value={availability} onChange={(e) => setAvailability(e.target.value as Availability | '')}>
@@ -287,7 +287,7 @@ export const TalentSearchPage: React.FC = () => {
           <h2 className="font-display text-base font-bold uppercase">{t('▪ Match scoring model // how a fit is calculated')}</h2>
           <span className="term-label text-text-muted">{t('WEIGHTED · EXPLAINABLE')}</span>
         </div>
-        <div className="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-ink/15">
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-ink/15">
           {MODEL.map((m) => (
             <div key={m.code} className="p-4 space-y-2">
               <div className="flex items-center justify-between">
