@@ -1,6 +1,75 @@
 # KHOJ.AI खोज.AI
 
-**AI that finds real work for companies and people, calls to qualify it, and books the meeting.**
+**A sales team in your pocket.** AI that finds real work for companies and people, calls to qualify it, and books the meeting, from your phone.
+
+**📱 Android · iOS · installable phone app · Web: one React codebase (Capacitor).**
+
+| | | |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/mobile-01-welcome.png" width="240" alt="Welcome screen explaining KHOJ.AI in six steps"> | <img src="docs/screenshots/mobile-02-journey.png" width="240" alt="Journey tracker showing what is done and what to do next"> | <img src="docs/screenshots/mobile-03-lead.png" width="240" alt="A hot lead with Test call and Call now with AI buttons"> |
+| **What KHOJ does**, in one screen | **Your journey**: done, and what to do next | **A lead**: one tap to practise or call with AI |
+| <img src="docs/screenshots/mobile-04-call-result.png" width="240" alt="Finished call with interest score 82, AI summary and next best action"> | <img src="docs/screenshots/mobile-05-qualification.png" width="240" alt="Need, budget, authority and timeline the AI learned on the call"> | <img src="docs/screenshots/mobile-06-hindi-menu.png" width="240" alt="The app menu in Hindi"> |
+| **After the call**: interest score, summary, next step | **Qualification** the AI learned on the call | **हिन्दी** (also ગુજરાતી and Español) |
+
+<sub>Screenshots of the real app at phone width (390 px), using the repository's fictional sample data in [samples/](samples/). Taken 15 Dec 2026.</sub>
+
+## The phone at the core
+
+A small business owner runs the business from a phone, and buyers answer phone calls. So KHOJ.AI puts the whole
+sales loop on the phone: the AI finds buyers, the AI makes the call, and the owner's phone rings only when a buyer
+wants to talk.
+
+```mermaid
+flowchart LR
+    O["Owner's phone<br/>KHOJ.AI app"] -- "Call now" --> A["AI voice agent<br/>17 languages"]
+    A -- "phone call in<br/>the buyer's language" --> B["Buyer's mobile<br/>(no app needed)"]
+    B -- "wants a person:<br/>owner's phone rings" --> O
+    B -- "agrees to a text" --> S["Booking link by SMS<br/>from the owner's own SIM"]
+```
+
+| What the phone does | Status |
+|---|---|
+| **Microphone and speaker:** practise with your AI agent by voice and hear it answer in a natural Indian voice | ✅ Built |
+| **Phone calls:** the AI agent calls the buyer's mobile in 17 languages, including 9 Indian languages | ✅ Built. One live call completed (19 Sep 2026) |
+| **The owner's phone is the handover:** it rings when a buyer asks for a person; only pressing 1 connects them | ✅ Built, covered by tests; not yet tried on a live call |
+| **The owner's own SIM sends the texts:** booking links go out from the owner's Android phone; a reply like "call me at 4" becomes a callback | ✅ Built, covered by tests (SMSGate) |
+| **Installs from a link:** home-screen icon, full screen, every screen fits a phone, interface in English, Hindi, Gujarati and Spanish | ✅ Built |
+| **Camera:** scan a visiting card, brochure, CV or newspaper tender and turn it into a lead or profile, read on the phone with Google ML Kit | 🔜 Next |
+| **On-device AI:** on-device speech recognition for practice calls, and a small Gemma model on the phone's NPU (Google AI Edge) that sorts scanned cards and shared posts without uploading them | 🔜 Next |
+| **Share to KHOJ:** share a post, link or forwarded tender from any app and get it scored as a lead | 🔜 Next |
+| **Push alerts:** "a buyer said yes", with a Call back now button that opens the dialler | 🔜 Next |
+| **Location (with permission):** "near me" leads in your state or city, and calling hours set from where you are | 🔜 Next |
+| **Fingerprint or face unlock**, because the app holds leads and call recordings | 🔜 Next |
+
+## Mobile tech stack
+
+| Layer | Today | Next |
+|---|---|---|
+| App | React 19, TypeScript, Vite, Tailwind CSS, React Router, Recharts. Phone-first layout, slide-out menu, Noto Sans for Hindi and Gujarati script | — |
+| Native shell | **Capacitor 7**: Android project (Gradle, Android Studio) and iOS project (Xcode), app ID `com.aisalesagent.app` | Capacitor Camera, Push Notifications (FCM / APNs), Geolocation and biometric plugins; Android share target and iOS share extension |
+| Install without a store | Web app manifest (standalone, KHOJ.AI icon): **Add to Home Screen** on Android and iPhone | — |
+| Phone permissions | Microphone (Android `RECORD_AUDIO`; iOS microphone and speech recognition) | Camera, location, notifications |
+| Voice | Microphone → Sarvam speech-to-text (`saaras:v3`, automatic language detection); Sarvam `bulbul:v3` natural Indian voices, the phone's built-in speech engine as fallback; Twilio Programmable Voice for real calls | On-device speech recognition (Android and iOS) |
+| On-device AI | — | Google ML Kit text recognition; Gemma through Google AI Edge (MediaPipe LLM Inference) |
+| Backend the app talks to | FastAPI, PostgreSQL, Groq / Gemini / OpenRouter with key rotation (a live call reply in about 1 s), SMSGate, Calendly, Resend | — |
+
+## Try it on your phone
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/phone.ps1
+```
+
+Open the link it prints on your phone, then **Add to Home Screen** (iPhone: Safari → Share; Android: Chrome → menu).
+KHOJ.AI then opens full screen with its own icon. For the native projects: `npm run mobile:sync`, then
+`npm run mobile:android` (Android Studio) or `npm run mobile:ios` (Xcode on a Mac). Details in
+[Mobile apps](#28-mobile-apps-android--ios).
+
+The same code runs as a **web app** for desk work: bulk imports, analytics, CRM connections and the admin console.
+The rest of this README is the full reference.
+
+---
+
+## What KHOJ.AI does
 
 *Khoj* (खोज) means "search" in Hindi. KHOJ.AI works for both sides of the work market:
 
