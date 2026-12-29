@@ -219,6 +219,7 @@ flowchart LR
 | Indian-language natural voices (Sarvam) | ✅ Verified live: the key returns real synthesised audio |
 | Campaign engine (windows, retries, voicemail, recurrence) | ✅ Built. Refuses to launch without telephony, as intended. Automatic dialling ships paused (`AUTOMATIC_CALLS_PAUSED=true`) |
 | Changing language during a call | ⚠️ Built and covered by tests with mocked providers. Not yet tried on a real phone call. See [Changing language during a call](#changing-language-during-a-call) |
+| Calls the prospect can interrupt (Twilio Conversation Relay, English and Hindi) | ⚠️ Built and covered by tests that play Twilio's side. Off by default, not yet tried on a real phone call. See [How a phone call works](#how-a-phone-call-works) |
 | Live transfer to a person, booking link by SMS (SMSGate + Calendly), missed-call follow-up | ⚠️ Built and covered by automated tests. Not yet confirmed on a live phone call |
 | Call-drop recovery emails, email approval queue | ⚠️ Built. Emails to prospects need a verified sending domain in Resend |
 | HubSpot, Zoho CRM, Pipedrive, signed webhooks, public API | ✅ Built, with a durable delivery queue (stored, retried with backoff, outcome shown in Settings). The CRMs still need checking against real portals |
@@ -502,7 +503,7 @@ Resend, SMSGate ──── signed webhooks (email replies and bounces, SMS rep
 │   │   │                        jobs, scheduler, market_intel, timezones, phones, languages, documents
 │   │   ├── routers/             auth, business, discovery, leads, lead_segments, enrichment, campaigns, calls,
 │   │   │                        voice, talent, booking, recovery, ask, analytics, workspace, notifications,
-│   │   │                        billing, admin, integrations, cron, twilio_webhooks, email_webhooks, sms_webhooks
+│   │   │                        billing, admin, integrations, cron, twilio_webhooks, voice_relay, email_webhooks, sms_webhooks
 │   │   └── prompts/             one .txt per AI task (analysis, qualification, call agent, call analysis,
 │   │                            recovery email, reply classification, smart search, Ask KHOJ, talent agent…)
 │   ├── migrations/              Alembic revisions, applied on startup
@@ -668,6 +669,7 @@ own key over REST, so several Gemini keys work at once. Sarvam (`SARVAM_API_KEYS
 |---|---|---|
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | empty | Platform calling. All three are needed |
 | `PLATFORM_CALL_ALLOWLIST` | empty | Comma-separated E.164 numbers the platform's Twilio number may call. **Set it on any public deployment**, since anyone can register. Empty means no restriction. Workspaces using their own Twilio account are not limited |
+| `CONVERSATION_RELAY_ENABLED` | `false` | `true` holds English and Hindi calls over Twilio Conversation Relay, so the prospect can interrupt. Every other language, and a session that fails, uses `<Gather>`. See [How a phone call works](#how-a-phone-call-works) |
 | `TAVILY_API_KEY` | empty | LinkedIn/X posts and web search sources. Several keys, comma-separated, are used in turn; one whose monthly searches are used up rests while the next answers |
 | `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | empty | Reddit source (OAuth) |
 | `X_BEARER_TOKEN` | empty | X official recent-search API |
@@ -918,6 +920,41 @@ switch, and, on phone calls, what switching is possible from there.
 4. `POST /twilio/voice/status` and `/recording` — final status, duration and recording are stored; retries or callbacks are scheduled.
 5. Post-call AI analysis produces the qualification (need, budget, decision-maker, timeline), interest level (`hot`, `warm`, `cold`, `not_interested`) and score, sentiment, summary, next step and a follow-up email.
 6. An interested prospect is marked `handed_off`: the AI stops calling them, the team is notified, HubSpot and webhooks are updated.
+
+**Calls the prospect can interrupt (Twilio Conversation Relay)** — off by default. With
+`CONVERSATION_RELAY_ENABLED=true`, `/voice/answer` and `/voice/inbound` hand an English or Hindi call to one
+WebSocket, `/twilio/voice/relay/{call_id}`, instead of asking for one webhook per utterance:
+
+- The prospect can talk over the agent. Only the words they heard stay in the transcript, so the agent does not
+  believe it said the rest, and a "yes" to a booking offer that was cut off is not consent. The greeting (it says this
+  is an AI and that the call may be recorded) and closing lines cannot be interrupted.
+- A reply is sent sentence by sentence, each checked by the claim guard first. The model still writes the whole reply
+  before the first sentence is sent.
+- Twilio sends nothing while the caller is quiet, so the backend counts: 8 seconds after the agent should have
+  finished speaking it asks once, then says goodbye. Twilio does not say when the caller starts talking either, so an
+  answer that runs longer than that without a pause can be talked over once.
+- Every other rule is the same code as the `<Gather>` path (`services/call_turns.py`): voicemail, language changes,
+  booking consent, the turn limit. One check has nothing to go on here: Twilio sends no confidence score on this path,
+  so `SPEECH_MIN_CONFIDENCE` does not apply.
+- `<Gather>` remains the fallback. A call in any other language uses it, and so does the rest of a call that changes to
+  one, whose session fails, or whose live transfer nobody took. The voice is then Sarvam's or Polly's; on Conversation
+  Relay it is Twilio's own default for the language.
+
+Covered by tests that play Twilio's side of the WebSocket (`tests/test_voice_relay.py`). **Not yet tried on a real
+call.** For the first one:
+
+1. In the Twilio Console, open Voice → Settings → Privacy & Security and accept the Predictive and Generative AI/ML
+   Features Addendum. Conversation Relay does not work without it. Check Twilio's price for it too.
+2. Run the backend at a public `https://` address (Railway, or `scripts/phone.ps1` for a tunnel) and set
+   `PUBLIC_BASE_URL` to exactly that address: the WebSocket signature is checked against it.
+3. Put your own phone in `PLATFORM_CALL_ALLOWLIST`, set `CONVERSATION_RELAY_ENABLED=true` and restart the backend.
+4. Add yourself as a lead with English as the language, and press **Call now**.
+5. Try four things: talk over the agent, stay quiet for ten seconds, say "Hindi mein baat karein", ask for a discount.
+   Then read the transcript on the call page.
+6. If the agent carries on but cannot be interrupted, the session failed and the call fell back to `<Gather>`. The
+   backend log says why: `Refused a relay socket` (our side) or `Conversation Relay stopped (… error 64xxx …)` (Twilio's).
+
+Set `CONVERSATION_RELAY_ENABLED=false` and restart to go back.
 
 **Asking for a person** — set a handoff number under Settings -> Calling and a prospect who asks to speak to
 someone is transferred there with TwiML `<Dial>` while still on the line, but only while that person is taking
@@ -1262,7 +1299,7 @@ public API (`X-API-Key`).
 | Public API | `POST /public/leads` · `GET /public/leads` · `GET /public/booking/{token}` · `POST /public/booking/{token}/opened` · `POST /public/booking/{token}/scheduled` |
 | Admin | `GET /admin/overview` · `GET /admin/tenants` · `PATCH /admin/tenants/{id}` · `GET /admin/users` · `PATCH /admin/users/{id}` · `GET /admin/approvals` · `POST /admin/approvals/{tenant_id}` · `GET /admin/campaigns` · `POST /admin/campaigns/{id}/pause` · `GET /admin/lead-quality` · `GET /admin/voice-agents` · `GET /admin/recovery` · `GET /admin/settings` · `GET /admin/audit` · `GET /admin/fraud` · `POST /admin/fraud/{id}/resolve` |
 | Scheduled jobs | `GET /cron` · `GET/POST /cron/{job}` (need `CRON_SECRET`; switched off when it is empty) |
-| Twilio webhooks | `GET /twilio/audio/{id}` · `POST /twilio/voice/answer` · `/turn` · `/status` · `/recording` · `/transfer/whisper` · `/transfer/accept` · `/transfer/result` · `/inbound` |
+| Twilio webhooks | `GET /twilio/audio/{id}` · `POST /twilio/voice/answer` · `/turn` · `/status` · `/recording` · `/transfer/whisper` · `/transfer/accept` · `/transfer/result` · `/inbound` · `/relay/ended` · WebSocket `/twilio/voice/relay/{call_id}` |
 | Other webhooks | `POST /webhooks/email/inbound` (Resend replies and bounces, Svix-signed) · `POST /webhooks/sms/received` (SMS replies from the gateway phone, signed) |
 
 ---
@@ -1522,7 +1559,7 @@ Also verified in a real browser: registration, business analysis, live discovery
 ## 32. Known limits and roadmap
 
 - **Live calling.** A real phone call was placed and completed on a Twilio trial (19 Sep 2026). Live transfer, booking links by text, missed-call follow-up and mid-call language switching are covered by automated tests but not yet confirmed on a live call. A trial account calls only verified numbers and plays a trial notice before each call.
-- **Speech recognition on the phone** uses Twilio `<Gather>`, which drops digits and units in Indian-accented English. Streaming audio with barge-in (Twilio Media Streams) and Sarvam recognition on the phone path are the next steps.
+- **Speech recognition on the phone** uses Twilio `<Gather>`, which drops digits and units in Indian-accented English. Interruptions work on [Conversation Relay](#how-a-phone-call-works) (English and Hindi, off by default, not yet tried on a real call). Sarvam recognition on the phone path is the next step.
 - **Emails.** Recovery and missed-call emails are sent through Resend once a sending domain is verified. The follow-up email written after an ordinary call is a draft for the team.
 - **Contact enrichment.** Contact discovery reads the company's own site (plain HTML, no JavaScript rendering) and optionally asks Hunter for an email; direct personal contacts are found only where a site or Hunter ties them to the person. Next: extract buyer emails from tenders.
 - **LinkedIn** has no public post-search API, and scraping violates its terms. LinkedIn and X posts are found through Tavily web search and X's official API only, and buyer-intent posts there are rare.

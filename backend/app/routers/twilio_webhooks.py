@@ -3,6 +3,10 @@ Twilio webhooks — the live phone conversation loop. Each prospect utterance is
 transcribed by Twilio <Gather>, answered by the AI agent, and spoken back with
 Sarvam (natural Indian-language voices) or Twilio <Say>. All requests are
 verified with Twilio's signature.
+
+With CONVERSATION_RELAY_ENABLED, an English or Hindi call is handed to the
+WebSocket in voice_relay.py instead, and comes back here if that cannot go on.
+What the agent does with a turn is decided in services/call_turns.py either way.
 """
 
 import hmac
@@ -22,16 +26,15 @@ from app.core.locks import claim_call_turn
 from app.core.security import decrypt_secret
 from app.db import get_db
 from app.models.db_models import Call, Lead, Tenant, utcnow
-from app.services import audio_cache, booking, call_opening, followup, handoff, jobs, language_switch, sms_outbox
-from app.services.call_analysis import apply_agent_intent, prospect_spoke
+from app.services import (audio_cache, call_opening, call_turns, followup, handoff, jobs, language_switch, relay,
+                          sms_outbox)
+from app.services.call_analysis import planned_retry_at
+from app.services.call_turns import append_line as _append, unclear as _unclear  # noqa: F401 (tests use _unclear here)
 from app.services.campaign_engine import handle_status
 from app.services.languages import get_language
 from app.services.phones import phone_digits
 from app.services.telephony import valid_signature, webhook_url
-from app.services.call_analysis import planned_retry_at
-from app.services.voice_agent import (MAX_TURNS, agent_turn, call_context, compose_voicemail, language_question,
-                                      record_question_turn,
-                                      sounds_like_voicemail)
+from app.services.voice_agent import agent_turn, call_context, compose_voicemail
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -115,14 +118,10 @@ async def _verified_form(request: Request, tenant: Optional[Tenant], call: Optio
 
 
 async def _load_call(db: AsyncSession, call_id: Optional[str], call_sid: Optional[str] = None) -> tuple[Call, Tenant]:
-    """The call and its workspace in one round trip: every one costs time Twilio is counting."""
-    query = select(Call, Tenant).join(Tenant, Tenant.id == Call.tenant_id)
-    row = (await db.execute(query.where(Call.id == call_id))).first() if call_id else None
-    if not row and call_sid:
-        row = (await db.execute(query.where(Call.provider_call_sid == call_sid))).first()
-    if not row:
+    found = await call_turns.find_call(db, call_id, call_sid)
+    if not found:
         raise HTTPException(404, "Unknown call")
-    return row[0], row[1]
+    return found
 
 
 def _remaining(started: Optional[float]) -> float:
@@ -169,12 +168,6 @@ def _gather(call: Call) -> Gather:
                   timeout=6, action_on_empty_result=True, **language_switch.gather_speech(call.language))
 
 
-def _append(call: Call, speaker: str, text: str, **extra) -> None:
-    # Reassign (not append in place) so SQLAlchemy detects the JSON change.
-    call.transcript = [*(call.transcript or []), {"speaker": speaker, "text": text, "at": utcnow().isoformat(), **extra}]
-    call.turn_count = len(call.transcript)
-
-
 def _dial_person(vr: VoiceResponse, call: Call, number: str) -> None:
     """Ring the person; they hear who is waiting and press 1 to take the call.
 
@@ -184,13 +177,6 @@ def _dial_person(vr: VoiceResponse, call: Call, number: str) -> None:
     dial = vr.dial(caller_id=call.from_number or None, timeout=handoff.RING_SECONDS,
                    action=webhook_url("/voice/transfer/result", call_id=call.id), method="POST")
     dial.number(number, url=webhook_url("/voice/transfer/whisper", call_id=call.id), method="POST")
-
-
-def _start_transfer(vr: VoiceResponse, call: Call, tenant: Tenant) -> None:
-    call.transfer_status, call.transferred_at = handoff.RINGING, utcnow()
-    who = handoff.person(tenant)
-    _append(call, "system", f"Putting the call through to {who}", kind="transfer", to=who)
-    _dial_person(vr, call, tenant.handoff_number or "")
 
 
 async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[str] = None,
@@ -203,32 +189,20 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     the same request is answered with it again instead of being run twice.
     """
     spoken = turn.get("language") or call.language
-    ends = turn["intent"] != "continue"
-    _append(call, "agent", turn["reply"], objection=turn["is_objection"] or None, lang=spoken,
-            **({"kind": turn["kind"]} if turn.get("kind") else {}),
-            **({"blocked": turn["blocked"]} if turn.get("blocked") else {}),
-            **({"request": request_id} if request_id else {}),
-            # The outcome the agent decided on this line, so the call page can mark the moment.
-            **({"end": True, "intent": turn["intent"]} if ends else {}))
+    then = await call_turns.record_reply(db, call, turn, request_id)
     vr = VoiceResponse()
-    if ends:
-        await apply_agent_intent(db, call, turn["intent"], turn["callback_at"], turn.get("meeting_at"))
-        await _speak(vr, turn["reply"], spoken, audio_id, started, synthesize)
-        # Already in the session with the call, so this costs no round trip.
-        tenant = await db.get(Tenant, call.tenant_id)
-        # Someone who has just agreed to a booking text is not also put through.
-        if turn["intent"] == "handoff" and not turn.get("booking_sent") and handoff.can_transfer(call, tenant):
-            # They asked for a person, and that person is taking transfers right now.
-            # The same check decided what the agent just said, so it never promises a
-            # transfer that does not happen.
-            _start_transfer(vr, call, tenant)
-        else:
-            vr.hangup()
-    else:
+    if then == call_turns.LISTEN:
         gather = _gather(call)
         await _speak(gather, turn["reply"], spoken, audio_id, started, synthesize)
         vr.append(gather)
         vr.redirect(webhook_url("/voice/turn", call_id=call.id), method="POST")
+    else:
+        await _speak(vr, turn["reply"], spoken, audio_id, started, synthesize)
+        if then == call_turns.TRANSFER:
+            tenant = await db.get(Tenant, call.tenant_id)  # already loaded, so no round trip
+            _dial_person(vr, call, tenant.handoff_number or "")
+        else:
+            vr.hangup()
     await db.commit()
     # Only once the invite and its message are committed: a send can never run
     # ahead of the record of the consent it rests on.
@@ -237,32 +211,13 @@ async def _reply(db: AsyncSession, call: Call, turn: dict, audio_id: Optional[st
     return twiml(vr)
 
 
-def _unclear(speech: str, confidence: Optional[str], call: Call) -> bool:
-    """A word or two the recognizer was not sure of, which the agent has not just asked to hear again."""
-    try:
-        score = float(confidence)
-    except (TypeError, ValueError):
-        return False
-    if score >= settings.speech_min_confidence or len(speech.split()) > 2:
-        return False
-    last_agent = next((line for line in reversed(call.transcript or []) if line.get("speaker") == "agent"), None)
-    return not (last_agent and last_agent.get("kind") == "unclear")
-
-
-async def _respond_with_turn(db: AsyncSession, call: Call, mode: str, started: Optional[float] = None,
-                             decision: Optional[language_switch.Decision] = None, request_id: str = "",
+async def _respond_with_turn(db: AsyncSession, call: Call, mode: str, started: float, request_id: str = "",
                              tenant: Optional[Tenant] = None) -> Response:
-    """Ask the model for the next line. `started` is when the webhook began, so the time
-    already spent loading the call counts against the model's deadline. `decision` is
-    this turn's language decision, already applied to the call."""
-    started = started if started is not None else time.monotonic()
-    ctx = await call_context(db, call, tenant)
-    turn = await agent_turn(ctx, call.transcript or [], mode, deadline=_model_deadline(started),
-                            extra_instruction=language_switch.instruction(decision))
-    turn = language_switch.guard_turn(turn, decision)
-    # A request for a person becomes the booking-link offer when one can be sent.
-    turn = await booking.intercept_turn(db, call, turn)
-    record_question_turn(call, turn, ctx.questions)
+    """Ask the model for a line that answers no speech: a greeting, or the return from a failed
+    transfer. `started` is when the webhook began, so the time already spent loading the call
+    counts against the model's deadline."""
+    turn = await call_turns.model_turn(db, call, tenant, mode, agent=agent_turn,
+                                       deadline=lambda: _model_deadline(started))
     return await _reply(db, call, turn, started=started, request_id=request_id)
 
 
@@ -375,13 +330,29 @@ async def answer(request: Request, call_id: str, db: AsyncSession = Depends(get_
         return twiml(vr)
 
     call.status = "in_progress"
+    if relay.enabled_for(call.language):
+        return await _connect_relay(db, call)
+    return await _greet(db, call, tenant, started)
+
+
+async def _connect_relay(db: AsyncSession, call: Call) -> Response:
+    """Hand the call to the WebSocket, which greets the caller itself (voice_relay.py)."""
+    await db.commit()
+    return twiml(relay.connect(call))
+
+
+async def _greet(db: AsyncSession, call: Call, tenant: Tenant, started: float, request_id: str = "") -> Response:
+    """The agent's first line, on either side of a call."""
+    if call.direction == "inbound":
+        return await _respond_with_turn(db, call, "inbound", started, request_id=request_id, tenant=tenant)
     # Written (and usually voiced) while the phone rang. A line still being written is
     # waited for rather than written a second time; a voice still being made is waited
     # for briefly, then the line is spoken in the provider's voice.
     prepared = await call_opening.take(call.id, wait=_remaining(started) - SAVE_RESERVE_SECONDS)
     if prepared:
-        return await _reply(db, call, prepared["turn"], prepared["audio_id"], started, synthesize=False)
-    return await _respond_with_turn(db, call, "opening", started, tenant=tenant)
+        return await _reply(db, call, prepared["turn"], prepared["audio_id"], started, synthesize=False,
+                            request_id=request_id)
+    return await _respond_with_turn(db, call, "opening", started, request_id=request_id, tenant=tenant)
 
 
 @router.post("/voice/turn")
@@ -404,54 +375,60 @@ async def turn(request: Request, call_id: str, db: AsyncSession = Depends(get_db
             return await _repeat(db, call, answered, started)
         logger.warning("Call %s: a turn arrived while another was being answered; it was not processed", call.id)
         return _listen_again(call)
-    if speech:
-        # Without machine detection (refused on trial accounts) an unanswered mobile
-        # reaches us as speech: its voicemail greeting. Leave the message instead of
-        # interviewing a recording.
-        if not prospect_spoke(call) and sounds_like_voicemail(speech):
-            return await _leave_voicemail(db, call, started, heard=speech, request_id=request_id)
-        call.silence_count = 0
-        _append(call, "prospect", speech, confidence=form.get("Confidence"))
-        if _unclear(speech, form.get("Confidence"), call):
-            # Not taken as an answer, and not as a language: the question stays where it was.
-            text, spoken = language_switch.line("didnt_catch", call.language)
-            turn = {"reply": text, "language": spoken, "intent": "continue", "is_objection": False,
-                    "callback_at": None, "meeting_at": None, "kind": "unclear", "blocked": []}
-            return await _reply(db, call, turn, started=started, request_id=request_id)
-        # Twilio reports no language, and its Confidence is about the words, so the
-        # words alone decide. The reply below is written and spoken in the result.
-        decision = language_switch.decide(call, speech)
-        language_switch.apply(call, decision)
-        if decision.action in ("clarify", "unsupported"):
-            turn = await language_question(db, call, decision, deadline=_model_deadline(started))
-            return await _reply(db, call, turn, started=started, request_id=request_id)
-        if booking.awaiting_consent(call):
-            if decision.request:
-                # "Hindi mein bolo" answers neither yes nor no, even with an "okay" in it:
-                # ask the same question again in the language they chose.
-                turn = await booking.repeat_offer(db, call, deadline=_model_deadline(started))
-                return await _reply(db, call, turn, started=started, request_id=request_id)
-            # The answer to "shall I text you the link?" is read by code, not the model.
-            turn = await booking.consent_turn(db, call, speech, deadline=_model_deadline(started))
-            return await _reply(db, call, turn, started=started, request_id=request_id)
-        mode = "wrap_up" if call.turn_count >= MAX_TURNS else "reply"
-        return await _respond_with_turn(db, call, mode, started, decision, request_id, tenant=tenant)
-    call.silence_count += 1
-    if call.silence_count >= 2:
-        if not prospect_spoke(call):
-            # Nobody has said a word. Most often that is an answering machine whose
-            # greeting finished before the agent did, so leave the message rather
-            # than a goodbye recorded into an empty mailbox.
-            return await _leave_voicemail(db, call, started, request_id=request_id)
-        vr = VoiceResponse()
-        goodbye, spoken = language_switch.line("goodbye", call.language)
-        _append(call, "agent", goodbye, lang=spoken, end=True, **({"request": request_id} if request_id else {}))
-        await apply_agent_intent(db, call, "end")
-        await _speak(vr, goodbye, spoken, started=started)
+    outcome = await call_turns.take_turn(db, call, tenant, speech, agent=agent_turn,
+                                         deadline=lambda: _model_deadline(started), confidence=form.get("Confidence"))
+    if outcome.turn is None:
+        return await _leave_voicemail(db, call, started, heard=outcome.heard, request_id=request_id)
+    return await _reply(db, call, outcome.turn, started=started, request_id=request_id)
+
+
+# ───────────────────────────── After a Conversation Relay session ─────────────────────────────
+
+
+@router.post("/voice/relay/ended")
+async def relay_ended(request: Request, call_id: str, db: AsyncSession = Depends(get_db)):
+    """Where Twilio returns when a Conversation Relay session (voice_relay.py) is over.
+
+    The session says what comes next in its handoffData. When it says nothing and the
+    caller is still there, it failed or never opened: the call goes on over <Gather>.
+    """
+    started = time.monotonic()
+    call, tenant = await _load_call(db, call_id)
+    form = await _verified_form(request, tenant, call)
+    request_id = (request.headers.get(IDEMPOTENCY_HEADER) or "")[:120]
+    answered = _answered(call, request_id)
+    if answered is not None:
+        return await _repeat(db, call, answered, started)
+    step, heard = relay.next_step(form.get("HandoffData"))
+    caller_left = form.get("SessionStatus") == "completed" or call.ended_at or call.status != "in_progress"
+    vr = VoiceResponse()
+    if caller_left or step == relay.HANG_UP:
         vr.hangup()
-        await db.commit()
         return twiml(vr)
-    return await _respond_with_turn(db, call, "silence", started, request_id=request_id, tenant=tenant)
+    if step == relay.VOICEMAIL:
+        return await _leave_voicemail(db, call, started, heard=heard, request_id=request_id)
+    if step == relay.TRANSFER and tenant.handoff_number and call.transfer_status == handoff.RINGING:
+        # The session has already said so to the prospect, and noted it on the call.
+        _dial_person(vr, call, tenant.handoff_number)
+        return twiml(vr)
+    if not step:
+        logger.warning("Call %s: Conversation Relay stopped (%.40r, error %.40r: %.300r); the call goes on over "
+                       "<Gather>", call.id, form.get("SessionStatus"), form.get("ErrorCode"), form.get("ErrorMessage"))
+    return await _resume_on_gather(db, call, tenant, started, request_id)
+
+
+async def _resume_on_gather(db: AsyncSession, call: Call, tenant: Tenant, started: float, request_id: str) -> Response:
+    """Carry on where the relay session stopped."""
+    transcript = call.transcript or []
+    last = next((i for i in range(len(transcript) - 1, -1, -1) if transcript[i].get("speaker") == "agent"), None)
+    if last is None:
+        if not await claim_call_turn(db, call):
+            return _listen_again(call)
+        return await _greet(db, call, tenant, started, request_id)
+    if transcript[last].get("interrupted"):
+        return _listen_again(call)  # the caller had cut in, so it is their turn to speak
+    # It may not have been heard, and in a language the relay does not cover it was not spoken.
+    return await _repeat(db, call, last, started)
 
 
 @router.post("/voice/status")
@@ -463,6 +440,11 @@ async def status(request: Request, call_id: Optional[str] = None, db: AsyncSessi
         duration = int(form.get("CallDuration") or 0)
     except ValueError:
         duration = 0
+    if form.get("CallStatus") == "completed" and not await claim_call_turn(db, call):
+        # The caller's last words were still being answered when they hung up. What the call
+        # came to is judged with them, so read it again now that they are saved.
+        await db.rollback()
+        await db.refresh(call)
     # SipResponseCode tells a number that does not exist (404) from a phone that is off.
     await handle_status(db, call, form.get("CallStatus", ""), duration, form.get("AnsweredBy"),
                         sip_code=str(form.get("SipResponseCode") or ""))
@@ -626,4 +608,6 @@ async def inbound(request: Request, db: AsyncSession = Depends(get_db)):
     db.add(call)
     await db.flush()
     audit(db, "call.inbound", tenant_id=tenant.id, target_type="call", target_id=call.id, detail={"from": from_number})
-    return await _respond_with_turn(db, call, "inbound", started, tenant=tenant)
+    if relay.enabled_for(call.language):
+        return await _connect_relay(db, call)
+    return await _greet(db, call, tenant, started)

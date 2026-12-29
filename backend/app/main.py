@@ -17,7 +17,7 @@ from app.routers import (
     admin, analytics, ask, auth, billing, booking, business, calls, campaigns, discovery, enrichment, integrations,
     lead_segments,
     leads, notifications,
-    cron, recovery, sms_webhooks, talent, email_webhooks, twilio_webhooks, voice, workspace,
+    cron, recovery, sms_webhooks, talent, email_webhooks, twilio_webhooks, voice, voice_relay, workspace,
 )
 from app.services import scheduler
 
@@ -90,7 +90,8 @@ async def unhandled_exception(request: Request, _exc: Exception):
 
 
 for module in (auth, business, discovery, leads, campaigns, calls, voice, workspace, notifications, analytics,
-               billing, admin, integrations, talent, twilio_webhooks, email_webhooks, sms_webhooks, recovery, cron, ask):
+               billing, admin, integrations, talent, twilio_webhooks, voice_relay, email_webhooks, sms_webhooks,
+               recovery, cron, ask):
     app.include_router(module.router, prefix=API)
 app.include_router(enrichment.router, prefix=API)
 app.include_router(lead_segments.router, prefix=API)

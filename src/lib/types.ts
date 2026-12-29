@@ -445,6 +445,8 @@ export interface TranscriptLine {
   intent?: string;
   /** Agent lines: the call's closing line. */
   end?: boolean;
+  /** Agent lines: the prospect spoke over it, and `text` is only what they heard. */
+  interrupted?: boolean;
 }
 
 /** The prospect changed the call's language; `turn` is the transcript index of what they said. */
