@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 from app.db import SessionLocal
 from app.models.db_models import Call
-from app.services import language_switch
+from app.services import language_switch, relay
 from app.services.languages import get_language
 from app.services.voice_agent import AgentContext, agent_turn, call_context
 from app.services.voice_service import voice_service
@@ -103,7 +103,8 @@ async def prepare(call_id: str) -> None:
         entry.text_ready.set()  # usable from here on, with or without the voice
         lang = get_language(entry.turn.get("language") or language)
         configured, _ = voice_service.is_configured()
-        if configured and lang["sarvam"]:
+        # Conversation Relay speaks in Twilio's own voices, so there is no audio to make for it.
+        if configured and lang["sarvam"] and not relay.enabled_for(language):
             entry.audio_id = await voice_service.synthesize_cached(entry.turn["reply"], lang["sarvam"],
                                                                    SYNTHESIS_TIMEOUT)
     except Exception:

@@ -107,6 +107,11 @@ class Settings(BaseSettings):
     # deployment anyone can register, so keep this to phones that agreed to be called.
     # Empty = no restriction. Workspaces using their own Twilio account are not limited.
     platform_call_allowlist: str = ""
+    # Hold calls over Twilio Conversation Relay (a WebSocket: the caller can interrupt)
+    # instead of <Gather> (one webhook per utterance). English and Hindi only; every other
+    # language, and any session that fails, uses <Gather>. Twilio must have the feature
+    # switched on for the account, and it speaks in Twilio's voices, not Sarvam's.
+    conversation_relay_enabled: bool = False
 
     # ── Discovery sources (optional keys unlock extra connectors) ──
     tavily_api_key: str = ""

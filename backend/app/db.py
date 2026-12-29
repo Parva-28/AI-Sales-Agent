@@ -48,7 +48,10 @@ def _engine_kwargs() -> dict[str, Any]:
     sooner that way than by traffic.
     """
     if IS_SQLITE:
-        return {"connect_args": {"check_same_thread": False}}
+        # SQLite has one write lock for the whole file, and a live call's turn holds it while the
+        # model writes (up to 8 s, routers/voice_relay.py). Another write waits for that instead
+        # of failing after the default 5 s.
+        return {"connect_args": {"check_same_thread": False, "timeout": 15}}
 
     kwargs: dict[str, Any] = {
         # No ping before every checkout: to a distant database it is a whole extra

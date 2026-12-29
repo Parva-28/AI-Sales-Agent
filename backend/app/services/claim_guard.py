@@ -102,5 +102,27 @@ def guard(reply: str, language: str, knowledge: str) -> tuple[str, str, list[str
         return reply, language, []
 
 
+def guard_sentences(reply: str, language: str, knowledge: str) -> tuple[list[str], str, list[str]]:
+    """(sentences to speak, their language, sentences blocked), each checked on its own.
+
+    For a reply that is sent to be spoken one sentence at a time. One refusal stands for
+    every sentence dropped, and an English one is used only when nothing else is left to
+    say: it must not be read out in the middle of another language.
+    """
+    spoken: list[str] = []
+    blocked: list[str] = []
+    english_refusal = ""
+    for sentence in (s.strip() for s in _SENTENCE_END.split(reply.strip()) if s.strip()):
+        text, text_language, dropped = guard(sentence, language, knowledge)
+        blocked += dropped
+        if dropped and text_language != language:
+            english_refusal = text
+        elif not (dropped and text in spoken):
+            spoken.append(text)
+    if not spoken and english_refusal:
+        return [english_refusal], "en", blocked
+    return spoken, language, blocked
+
+
 def approved_knowledge(*parts: Optional[str]) -> str:
     return "\n".join(p for p in parts if p)
