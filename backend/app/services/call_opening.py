@@ -31,7 +31,7 @@ from app.db import SessionLocal
 from app.models.db_models import Call
 from app.services import language_switch, relay
 from app.services.languages import get_language
-from app.services.voice_agent import AgentContext, agent_turn, call_context
+from app.services.voice_agent import AgentContext, agent_turn, call_context, plain_greeting
 from app.services.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
@@ -63,11 +63,9 @@ class Opening:
 _prepared: dict[str, Opening] = {}
 
 
-def plain_greeting(ctx: AgentContext) -> dict[str, Any]:
+def _fallback(ctx: AgentContext) -> dict[str, Any]:
     """The opening to use when the written one is not ready in time."""
-    recorded = " This call may be recorded for quality." if ctx.recorded else ""
-    return {"reply": (f"Hello, this is {ctx.agent_name}, an AI assistant calling on behalf of "
-                      f"{ctx.company_name}.{recorded} Is now a good time?"),
+    return {"reply": plain_greeting(ctx),
             "language": language_switch.english_for(ctx.language),  # English words need an English voice
             "intent": "continue", "is_objection": False, "callback_at": None, "meeting_at": None}
 
@@ -98,7 +96,7 @@ async def prepare(call_id: str) -> None:
         if not ctx:
             _prepared.pop(call_id, None)
             return
-        entry.fallback = plain_greeting(ctx)
+        entry.fallback = _fallback(ctx)
         entry.turn = await agent_turn(ctx, [], "opening")
         entry.text_ready.set()  # usable from here on, with or without the voice
         lang = get_language(entry.turn.get("language") or language)

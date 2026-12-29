@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import BusinessProfile, Call, Campaign, Lead, Tenant
-from app.services import claim_guard, handoff, language_switch
+from app.services import ai_disclosure, claim_guard, handoff, language_switch
 from app.services.gemini_service import gemini_service
 from app.services.languages import get_language, language_note
 from app.services.persona import default_objective, handoff_party, signoff
@@ -25,6 +25,8 @@ from app.services.timezones import valid_tz
 logger = logging.getLogger(__name__)
 
 INTENTS = {"continue", "interested", "callback", "not_interested", "do_not_call", "handoff", "end"}
+# The modes in which the agent speaks first. That line always says it is an AI (ai_disclosure.py).
+FIRST_LINES = {"opening", "inbound"}
 MAX_TURNS = 16
 # How many times a qualifying question is put, while the prospect's answers do not satisfy the
 # agent, before it is given up on. Given up on is recorded, never silently dropped.
@@ -279,6 +281,15 @@ def record_question_turn(call: Call, turn: dict[str, Any], questions: list[str])
     call.question_state = state
 
 
+def plain_greeting(ctx: AgentContext, mode: str = "opening") -> str:
+    """The first line in English, for when the model has not written one."""
+    recorded = " This call may be recorded for quality." if ctx.recorded else ""
+    if mode == "inbound":
+        return f"Hello, this is {ctx.agent_name}, an AI assistant for {ctx.company_name}.{recorded} How can I help you?"
+    return (f"Hello, this is {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name}.{recorded} "
+            f"Is now a good time?")
+
+
 async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: str = "reply",
                      deadline: Optional[float] = None, extra_instruction: str = "") -> dict[str, Any]:
     """mode: opening | reply | silence | wrap_up | language_question | booking_*
@@ -375,7 +386,9 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
     answered = raw.get("answered")
     answered = answered if isinstance(answered, bool) else None
     intent = (raw.get("intent") or "continue").strip().lower()
-    if intent not in INTENTS:
+    if intent not in INTENTS or mode in FIRST_LINES:
+        # A first line only greets: nobody has asked for anything yet, and acting on another
+        # intent could put the booking offer in the place of the introduction.
         intent = "continue"
     language = ctx.language
     fallback = not reply
@@ -383,10 +396,8 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         # Said in the call's language when there is a scripted line for it, and
         # otherwise in English — in an English voice, never an English line in a
         # Hindi voice.
-        if mode == "opening":
-            reply = (f"Hello, this is {ctx.agent_name}, an AI assistant calling on behalf of {ctx.company_name}. "
-                     f"Is now a good time?")
-            language = language_switch.english_for(ctx.language)
+        if mode in FIRST_LINES:
+            reply, language = plain_greeting(ctx, mode), language_switch.english_for(ctx.language)
         else:
             reply, language = language_switch.line("didnt_catch", ctx.language)
     if mode == "wrap_up" and intent == "continue":
@@ -397,6 +408,9 @@ async def agent_turn(ctx: AgentContext, transcript: list[dict[str, Any]], mode: 
         # approved is dropped, and the agent says it cannot promise that.
         reply, language, blocked = claim_guard.guard(reply, language, claim_guard.approved_knowledge(
             ctx.company_description, ctx.services, ctx.value_props, ctx.faqs))
+    if mode in FIRST_LINES:
+        # Last, so that nothing after it can take the introduction out again.
+        reply = ai_disclosure.ensure(reply, language, ctx.agent_name, ctx.company_name)
     return {
         "reply": reply,
         "language": language,
@@ -563,4 +577,6 @@ Rules:
     except Exception:
         logger.exception("Voicemail composition failed; using the fallback message")
         return voicemail_text(ctx, retry_at)
-    return message or voicemail_text(ctx, retry_at)
+    if not message:
+        return voicemail_text(ctx, retry_at)
+    return ai_disclosure.ensure(message, ctx.language, ctx.agent_name, ctx.company_name)
