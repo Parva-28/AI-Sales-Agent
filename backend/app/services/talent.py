@@ -11,6 +11,7 @@ import logging
 from typing import Any, Optional
 
 from app.models.db_models import BusinessProfile, TalentProfile
+from app.services import ai_disclosure
 from app.services.gemini_service import ensure_str_list, gemini_service
 from app.services.languages import get_language, language_note
 from app.services.scoring import clamp
@@ -200,6 +201,8 @@ async def agent_turn(
             if mode == "opening"
             else "Sorry, could you say that again?"
         )
+    if mode == "opening":
+        reply = ai_disclosure.ensure(reply, language, agent_name, talent_name)
     if mode == "wrap_up" and intent == "continue":
         intent = "end"
     return {"reply": reply, "intent": intent, "is_objection": bool(raw.get("is_objection"))}
