@@ -79,7 +79,7 @@ The rest of this README is the full reference.
 
 One React codebase runs on **Web, Android and iOS** (Capacitor) against a multi-tenant FastAPI backend. Every lead, call, match and metric comes from real use. There is no seeded data and no simulated flow.
 
-> Built for the Futurrizon Technologies hackathon by Parva and Jenil.
+> Built by Parva and Jenil.
 
 ---
 
