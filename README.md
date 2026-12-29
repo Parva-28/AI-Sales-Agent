@@ -1,8 +1,21 @@
 # KHOJ.AI खोज.AI
 
-**A sales team in your pocket.** AI that finds real work for companies and people, calls to qualify it, and books the meeting, from your phone.
+**Your AI sales team, on web and mobile.** AI that finds real work for companies and people, calls to qualify it, and books the meeting.
 
-**📱 Android · iOS · installable phone app · Web: one React codebase (Capacitor).**
+**🖥️ Web app · 📱 Android · iOS · installable phone app: one React codebase, with the same account and data on every screen.**
+
+### On the web
+
+| | |
+|:---:|:---:|
+| <img src="docs/screenshots/web-01-overview.png" width="430" alt="Web overview with the journey tracker, key numbers and an activity chart"> | <img src="docs/screenshots/web-02-discovery.png" width="430" alt="Lead Discovery on the web with keywords, industries, locations and public sources"> |
+| **Overview**: the journey, the numbers and what to do next | **Lead Discovery**: up to 12 public sources, with the AI's picks marked |
+| <img src="docs/screenshots/web-03-leads.png" width="430" alt="Lead list on the web with fit scores, source links, contacts and status"> | <img src="docs/screenshots/web-04-practice-call-gujarati.png" width="430" alt="A practice call in Gujarati with the AI agent in the browser"> |
+| **Lead Management**: scored, linked to the source, ready to filter and export | **Practice call in the browser**, here in Gujarati |
+| <img src="docs/screenshots/web-05-call-result.png" width="430" alt="Call page with interest score 82, AI summary, key moments, qualification and a follow-up email draft"> | <img src="docs/screenshots/web-06-campaign.png" width="430" alt="Campaign builder with agent name, language, target regions and qualifying questions"> |
+| **After the call**: score, summary, key moments, qualification and a follow-up email | **Campaign builder**: agent, language, regions and questions |
+
+### On the phone
 
 | | | |
 |:---:|:---:|:---:|
@@ -11,23 +24,40 @@
 | <img src="docs/screenshots/mobile-04-call-result.png" width="240" alt="Finished call with interest score 82, AI summary and next best action"> | <img src="docs/screenshots/mobile-05-qualification.png" width="240" alt="Need, budget, authority and timeline the AI learned on the call"> | <img src="docs/screenshots/mobile-06-hindi-menu.png" width="240" alt="The app menu in Hindi"> |
 | **After the call**: interest score, summary, next step | **Qualification** the AI learned on the call | **हिन्दी** (also ગુજરાતી and Español) |
 
-<sub>Screenshots of the real app at phone width (390 px), using the repository's fictional sample data in [samples/](samples/). Taken 15 Dec 2026.</sub>
+<sub>Screenshots of the real app with the repository's fictional sample data in [samples/](samples/); the three "Unnamed requester" rows in the lead list are public Freelancer.com posts. Web at 1440 px, taken 29–30 Dec 2026. Phone at 390 px, taken 15 Dec 2026.</sub>
 
-## The phone at the core
+## One product, on web and mobile
 
-A small business owner runs the business from a phone, and buyers answer phone calls. So KHOJ.AI puts the whole
-sales loop on the phone: the AI finds buyers, the AI makes the call, and the owner's phone rings only when a buyer
-wants to talk.
+Every screen works on both, and a lead or call you open on one is there on the other. The web app suits work at a
+desk: long lists, campaigns, analytics and settings. The phone suits everything in between: checking a lead,
+practising a call, and picking up when a buyer wants to talk. The buyer needs no app at all, only a phone that rings.
 
 ```mermaid
 flowchart LR
-    O["Owner's phone<br/>KHOJ.AI app"] -- "Call now" --> A["AI voice agent<br/>17 languages"]
-    A -- "phone call in<br/>the buyer's language" --> B["Buyer's mobile<br/>(no app needed)"]
-    B -- "wants a person:<br/>owner's phone rings" --> O
-    B -- "agrees to a text" --> S["Booking link by SMS<br/>from the owner's own SIM"]
+    W["Web app<br/>at the desk"] --> K["KHOJ.AI<br/>one account, one set of leads"]
+    M["Phone app<br/>Android and iPhone"] --> K
+    K -- "Call now, or a campaign" --> A["AI voice agent<br/>17 languages"]
+    A -- "phone call in<br/>the buyer's language" --> B["Buyer's phone<br/>(no app needed)"]
+    B -- "wants a person:<br/>your phone rings" --> T["You or your team"]
+    B -- "agrees to a text" --> S["Booking link by SMS<br/>from your own SIM"]
 ```
 
-| What the phone does | Status |
+### What the web app does
+
+| Feature | Status |
+|---|---|
+| **Discovery at a glance:** keywords, industries, locations and every public source on one screen, with the AI's choice of sources explained | ✅ Built |
+| **Bulk work on leads:** import up to 5,000 rows from CSV or Excel, search in plain words, save segments, export | ✅ Built |
+| **Practice calls in the browser:** speak (Chrome) or type; the same agent, FAQs and analysis as a real call, no phone line needed | ✅ Built |
+| **Campaigns:** choose the leads, language, regions, calling hours and questions, then follow progress live | ✅ Built. Automatic dialling ships paused |
+| **Call review:** transcript, key moments, qualification, score and a follow-up email draft side by side | ✅ Built |
+| **Analytics:** funnel, daily activity, source performance and call outcomes | ✅ Built |
+| **CRM connections:** HubSpot, Zoho CRM, Pipedrive, signed webhooks and a public API | ✅ Built. The CRMs still need checking against real accounts |
+| **Admin console:** approvals, workspaces, fraud flags and the audit log | ✅ Built |
+
+### What the phone adds
+
+| Feature | Status |
 |---|---|
 | **Microphone and speaker:** practise with your AI agent by voice and hear it answer in a natural Indian voice | ✅ Built |
 | **Phone calls:** the AI agent calls the buyer's mobile in 17 languages, including 9 Indian languages | ✅ Built. One live call completed (19 Sep 2026) |
@@ -41,19 +71,29 @@ flowchart LR
 | **Location (with permission):** "near me" leads in your state or city, and calling hours set from where you are | 🔜 Next |
 | **Fingerprint or face unlock**, because the app holds leads and call recordings | 🔜 Next |
 
-## Mobile tech stack
+## Tech stack, web and mobile
 
-| Layer | Today | Next |
+| Layer | Web | Mobile |
 |---|---|---|
-| App | React 19, TypeScript, Vite, Tailwind CSS, React Router, Recharts. Phone-first layout, slide-out menu, Noto Sans for Hindi and Gujarati script | — |
-| Native shell | **Capacitor 7**: Android project (Gradle, Android Studio) and iOS project (Xcode), app ID `com.aisalesagent.app` | Capacitor Camera, Push Notifications (FCM / APNs), Geolocation and biometric plugins; Android share target and iOS share extension |
-| Install without a store | Web app manifest (standalone, KHOJ.AI icon): **Add to Home Screen** on Android and iPhone | — |
-| Phone permissions | Microphone (Android `RECORD_AUDIO`; iOS microphone and speech recognition) | Camera, location, notifications |
-| Voice | Microphone → Sarvam speech-to-text (`saaras:v3`, automatic language detection); Sarvam `bulbul:v3` natural Indian voices, the phone's built-in speech engine as fallback; Twilio Programmable Voice for real calls | On-device speech recognition (Android and iOS) |
-| On-device AI | — | Google ML Kit text recognition; Gemma through Google AI Edge (MediaPipe LLM Inference) |
-| Backend the app talks to | FastAPI, PostgreSQL, Groq / Gemini / OpenRouter with key rotation (a live call reply in about 1 s), SMSGate, Calendly, Resend | — |
+| App | React 19, TypeScript, Vite, Tailwind CSS, React Router, Recharts, with every screen loaded on demand | The same code and screens: slide-out menu, layouts checked at 390 px, Noto Sans for Hindi and Gujarati script |
+| How you get it | Any modern browser. `vercel.json` builds it for Vercel, or the backend serves it from its own address | **Add to Home Screen** on Android and iPhone (web app manifest), or the **Capacitor 7** Android and iOS projects, app ID `com.aisalesagent.app` |
+| Voice | Microphone → Sarvam speech-to-text (`saaras:v3`, automatic language detection), or typing; Sarvam `bulbul:v3` natural Indian voices, the browser's own speech engine as fallback | The same, with the phone's built-in speech engine as fallback |
+| Permissions | Microphone | Microphone (Android `RECORD_AUDIO`; iOS microphone and speech recognition). Next: camera, location, notifications |
+| Next | — | Capacitor Camera, Push Notifications (FCM / APNs), Geolocation and biometric plugins; share target and share extension; Google ML Kit text recognition; Gemma through Google AI Edge |
+| Backend (shared) | FastAPI, PostgreSQL, Groq / Gemini / OpenRouter with key rotation (a live call reply in about 1 s), Twilio Programmable Voice, SMSGate, Calendly, Resend | The same backend, account and data |
 
-## Try it on your phone
+## Run it
+
+**On the web.** Start the backend as in [Quick start](#10-quick-start), then from the project root:
+
+```powershell
+npm install
+$env:VITE_API_BASE_URL = '/api/v1'; npm run dev
+```
+
+Open http://localhost:5173.
+
+**On your phone**, from the same PC:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/phone.ps1
@@ -64,7 +104,6 @@ KHOJ.AI then opens full screen with its own icon. For the native projects: `npm 
 `npm run mobile:android` (Android Studio) or `npm run mobile:ios` (Xcode on a Mac). Details in
 [Mobile apps](#28-mobile-apps-android--ios).
 
-The same code runs as a **web app** for desk work: bulk imports, analytics, CRM connections and the admin console.
 The rest of this README is the full reference.
 
 ---
@@ -198,7 +237,7 @@ flowchart LR
 | Area | Status |
 |---|---|
 | Registration, workspaces, trial, roles | ✅ Working |
-| Three separate interfaces (company, individual, admin) | ✅ Working, checked in a browser at desktop and phone width |
+| Three separate interfaces (company, individual, admin), on web and phone | ✅ Working, checked in a browser at desktop and phone width |
 | AI understanding of a company website, documents or a person's CV | ✅ Working |
 | Offering validation + admin approval queue | ✅ Working |
 | Lead and opportunity discovery from public sources | ✅ Working with no extra keys. Every lead links to its original post |
@@ -216,6 +255,7 @@ flowchart LR
 | Privacy notice and self-service account deletion | ✅ Working. Deletion verified to remove the person from the other side's view |
 | PostgreSQL | ✅ Full flow verified on PostgreSQL 18 (every route group, real AI) as well as SQLite |
 | **Real phone calls (Twilio)** | ✅ **Live call placed and completed (19 Sep 2026)**: 64 seconds, 7 turns, outbound to a verified number on a Twilio trial. See [The first live call](#the-first-live-call). A trial account also needs a phone number and a balance to keep calling |
+| The agent says it is an AI in its first words | ✅ Checked in code on every call, not left to the prompt. With the check in place, all 68 first lines produced with the real AI in the 17 call languages said so (30 Dec 2026) |
 | Indian-language natural voices (Sarvam) | ✅ Verified live: the key returns real synthesised audio |
 | Campaign engine (windows, retries, voicemail, recurrence) | ✅ Built. Refuses to launch without telephony, as intended. Automatic dialling ships paused (`AUTOMATIC_CALLS_PAUSED=true`) |
 | Changing language during a call | ⚠️ Built and covered by tests with mocked providers. Not yet tried on a real phone call. See [Changing language during a call](#changing-language-during-a-call) |
@@ -232,7 +272,8 @@ flowchart LR
 
 ## 3. Three interfaces
 
-The same app shows a different console depending on who signs in.
+The same app shows a different console depending on who signs in, on the web and on the phone alike: a sidebar on a
+wide screen, a slide-out menu on a phone.
 
 | Interface | Who | Menu |
 |---|---|---|
@@ -382,7 +423,7 @@ take turns the same way. See [Key chaining](#11-configuration-reference).
 - **Voicemail is written by the AI for each prospect**: who is calling, why, and when the next attempt is. It says it is an AI and may not state a number, price or deadline it was not given.
 - A claim guard drops any sentence that states something the workspace has not approved, and the call page shows what it stopped.
 - Post-call analysis: need, budget, decision-maker and timeline; interest level and score; sentiment; summary; next step; follow-up email draft.
-- Compliance: the agent says it is an AI and whether the call is recorded, and adds the number to Do-Not-Call the moment someone asks.
+- Compliance: the agent says it is an AI and whether the call is recorded, and adds the number to Do-Not-Call the moment someone asks. That it is an AI is checked in code before the first line is spoken (`services/ai_disclosure.py`): when the line does not clearly say so, one sentence is added in the call's language.
 
 **Campaigns and follow-up**
 - Time-zone-aware calling windows, attempts and retry interval, concurrency limits, recurrence.
@@ -494,7 +535,7 @@ Resend, SMSGate ──── signed webhooks (email replies and bounces, SMS rep
 │   │   │                        middleware (rate limits, headers), serializers
 │   │   ├── services/            discovery: connectors, discovery, buyer_channels, targeting, scoring, tavily
 │   │   │                        contacts: contact_discovery, website_finder, contact_scraper, hunter, safe_fetch
-│   │   │                        calling: voice_agent, call_opening, claim_guard, language_switch, handoff,
+│   │   │                        calling: voice_agent, call_opening, ai_disclosure, claim_guard, language_switch, handoff,
 │   │   │                        telephony, campaign_engine, call_analysis, voice_service (Sarvam)
 │   │   │                        follow-up: followup, booking, calendly, sms_gateway, sms_outbox, recovery,
 │   │   │                        recovery_email, reply_classifier, email/ (provider), email_outbox
@@ -1027,7 +1068,7 @@ Every guard that applies to a first call applies to a retry: Do-Not-Call, a pros
 
 When an answering machine picks up and voicemail is enabled, the AI writes the message for that prospect rather than reading a template: who is calling, why — summarised from their own posted requirement — and the exact time of the next automatic attempt, or an invitation to call back when there is no attempt left.
 
-It says it is an AI, speaks the call's language, and is forbidden from stating a phone number, email address, price, discount or deadline it was not given. A campaign may override it with a fixed message. If no AI provider is configured, a plain fallback message is used instead. The message is stored in the transcript marked `voicemail`, so what was said is always recoverable.
+It says it is an AI (checked in code, like the first line of a call), speaks the call's language, and is forbidden from stating a phone number, email address, price, discount or deadline it was not given. A campaign may override it with a fixed message, which is played exactly as written, so say in it that the caller is an AI. If no AI provider is configured, a plain fallback message is used instead. The message is stored in the transcript marked `voicemail`, so what was said is always recoverable.
 
 ### Recurring campaigns
 
@@ -1426,8 +1467,8 @@ On Windows PowerShell set the address first: `$env:VITE_API_BASE_URL = 'https://
 Or let the tunnel script do it: `scripts/phone.ps1 -Domain your-name.ngrok-free.app -Native` builds the app pointed
 at the tunnel and copies it into both projects. A native build needs an address that does not change — an ngrok
 static domain or a deployment — or it stops working when the tunnel closes. Building the APK needs Android Studio,
-and the iOS app needs a Mac with Xcode; the home-screen route above needs neither. The native projects still carry
-Capacitor's default launcher icon; the home-screen app uses the KHOJ.AI icon in `public/icon.svg`.
+and the iOS app needs a Mac with Xcode; the home-screen route above needs neither. Both routes show the
+KHOJ.AI icon.
 
 **`localhost` never works from a phone** — it means the phone itself. Use one of:
 
